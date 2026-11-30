@@ -4,11 +4,15 @@
 # el número de workers con ./lanzar-prueba.sh --workers N.
 #
 # Uso, en pcb desde lab-distribuido/cluster-bc (con el plan ya cargado: ./cargar-plan.sh):
-#   ./dimensionar.sh [--prometheus URL] [--contenedor NOMBRE] [--namespace-app NS]
+#   ./dimensionar.sh [--prometheus URL] [--contenedor NOMBRE] [--namespace-app NS] [--selector S]
 #                    [--margen PORCENTAJE] [--host IP] [--puerto N]
 #   --prometheus     Prometheus que mide la app            (por defecto http://192.168.10.1:30090, PC A)
-#   --contenedor     contenedor de la app en Prometheus    (por defecto objetivo)
+#   --contenedor     nombre de la app en Kubernetes        (por defecto objetivo): se busca el
+#                    contenedor con ese nombre y, si Prometheus no lo distingue (Docker Desktop
+#                    solo da métricas por pod), los pods que empiezan por ese nombre
 #   --namespace-app  namespace de la app                   (por defecto lab-jmeter)
+#   --selector       etiquetas de Prometheus de la app, tal cual, si lo anterior no sirve
+#                    (ejemplo: --selector 'namespace="banca",pod=~"api-.*",container=""')
 #   --margen         margen sobre lo calculado, en %       (por defecto 30)
 #   --host/--puerto  dónde está la app, como en lanzar-prueba.sh
 #
@@ -32,11 +36,13 @@ CONTENEDOR=objetivo
 NS_APP=lab-jmeter
 MARGEN=30
 OPC_APP=""
+SEL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --prometheus)    PROM="${2:?}"; shift 2 ;;
     --contenedor)    CONTENEDOR="${2:?}"; shift 2 ;;
     --namespace-app) NS_APP="${2:?}"; shift 2 ;;
+    --selector)      SEL="${2:?}"; shift 2 ;;
     --margen)        MARGEN="${2:?}"; shift 2 ;;
     --host|--puerto) OPC_APP="$OPC_APP $1 ${2:?}"; shift 2 ;;
     *) echo "Opción desconocida: $1 (ver la cabecera de dimensionar.sh)"; exit 1 ;;
@@ -56,7 +62,6 @@ prom() {  # prom <consulta> [momento en segundos epoch]
     curl -s -m 10 -G "$PROM/api/v1/query" --data-urlencode "query=$1"
   fi | sed -n 's/.*"value":\[[^,]*,"\([^"]*\)"\].*/\1/p' | grep -v -i nan | head -1
 }
-SEL="namespace=\"$NS_APP\",container=\"$CONTENEDOR\""
 
 # ============================================================ 1. NODOS DE INYECCIÓN
 ./nodos.sh
@@ -69,12 +74,26 @@ if ! curl -s -m 5 -o /dev/null "$PROM/-/ready"; then
   echo "No se llega a Prometheus en $PROM (¿PC A encendido? ¿firewall?). Cambia la URL con --prometheus."
   exit 1
 fi
-PODS_APP=$(prom "count(container_memory_working_set_bytes{$SEL})")
+# Etiquetas de la app en Prometheus (cAdvisor). Primero el contenedor por su nombre; si no hay
+# (Docker Desktop no distingue contenedores, solo pods: container=""), los pods que empiezan por ese nombre.
+if [ -n "$SEL" ]; then
+  PODS_APP=$(prom "count(container_memory_working_set_bytes{$SEL})")
+else
+  for S in "namespace=\"$NS_APP\",container=\"$CONTENEDOR\"" \
+           "namespace=\"$NS_APP\",pod=~\"$CONTENEDOR-.*\",container=\"\""; do
+    PODS_APP=$(prom "count(container_memory_working_set_bytes{$S})")
+    [ -n "$PODS_APP" ] && { SEL="$S"; break; }
+  done
+fi
 if [ -z "$PODS_APP" ]; then
-  echo "Prometheus ($PROM) no tiene métricas del contenedor '$CONTENEDOR' en el namespace '$NS_APP'."
-  echo "Comprueba el nombre (--contenedor / --namespace-app) y que la app esté desplegada."
+  echo "Prometheus ($PROM) no tiene métricas de la app '$CONTENEDOR' en el namespace '$NS_APP'."
+  echo "Pods que sí ve en ese namespace:"
+  curl -s -m 10 -G "$PROM/api/v1/query" --data-urlencode "query=count by (pod, container) (container_memory_working_set_bytes{namespace=\"$NS_APP\"})" |
+    grep -o '"pod":"[^"]*"\|"container":"[^"]*"' | paste - - | sed 's/^/  /' | sort -u
+  echo "Indica la app con --contenedor <nombre> / --namespace-app <ns>, o con --selector."
   exit 1
 fi
+echo "App en Prometheus: {$SEL}"
 # Recursos de la app: límite del contenedor (por réplica) o, si no tiene, los de la máquina
 CUOTA=$(prom "max(container_spec_cpu_quota{$SEL})")
 PERIODO=$(prom "max(container_spec_cpu_period{$SEL})")
