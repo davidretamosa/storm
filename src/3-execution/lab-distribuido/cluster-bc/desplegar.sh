@@ -2,8 +2,18 @@
 # Despliega el clúster 1 del lab distribuido (k3s con 2 nodos): JMeter master e InfluxDB y
 # Grafana en el nodo con label rol=controller (pcb) y los workers de JMeter en el de
 # rol=worker (pcc). La app (bankapp) y Prometheus NO van aquí: están en PC A (../pc-a).
-# Uso, en pcb desde lab-distribuido/cluster-bc:  ./desplegar.sh
+# Uso, en pcb desde lab-distribuido/cluster-bc:
+#   ./desplegar.sh [--worker-ram 3Gi] [--worker-cpu 2] [--worker-defecto] [--forzar]
 # Se puede repetir: aplica solo los cambios.
+#
+# Recursos de CADA worker de JMeter (cuántos workers, lo dice lanzar-prueba.sh --workers N).
+# Para saber cuánto hace falta para saturar la app: ./dimensionar.sh (solo propone; se elige aquí).
+#   --worker-ram R    memoria del pod (3Gi, 1536Mi, 2.5Gi...). Se reserva entera en el nodo y es su
+#                     límite; el heap de Java se calcula solo (~75 %). Mínimo 768Mi.
+#   --worker-cpu C    CPU del pod (2, 1.5, 500m...). Se reserva y es su límite.
+#   --worker-defecto  vuelve a los valores de siempre (heap 1 GiB; reserva 768Mi y 250m; límite 1,5 GiB)
+#   --forzar          aplica aunque el worker no quepa en ningún nodo (se quedaría en Pending)
+#   Sin ninguna opción se mantienen los recursos que ya tuvieran los workers.
 #
 # Imágenes: versiones fijas e imagePullPolicy IfNotPresent, para que la demo funcione sin
 # internet si las imágenes ya están en los nodos (ver README). Las de storm (JMeter) vienen
@@ -13,6 +23,19 @@ cd "$(dirname "$0")"
 NS=lab-jmeter
 REGISTRO=ghcr.io/davidretamosa
 ETIQUETA="${ETIQUETA:-sha-d1f458f}"
+
+WORKER_RAM=""; WORKER_CPU=""; DEFECTO=no; FORZAR=no
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --worker-ram)     WORKER_RAM="${2:?Uso: --worker-ram 3Gi}"; shift 2 ;;
+    --worker-ram=*)   WORKER_RAM="${1#*=}"; shift ;;
+    --worker-cpu)     WORKER_CPU="${2:?Uso: --worker-cpu 2}"; shift 2 ;;
+    --worker-cpu=*)   WORKER_CPU="${1#*=}"; shift ;;
+    --worker-defecto) DEFECTO=si; shift ;;
+    --forzar)         FORZAR=si; shift ;;
+    *) echo "Opción desconocida: $1 (ver la cabecera de desplegar.sh)"; exit 1 ;;
+  esac
+done
 [ "$ETIQUETA" = latest ] && echo "Aviso: ETIQUETA=latest. Para la demo fija una versión: ETIQUETA=sha-xxxxxxx ./desplegar.sh"
 
 # Cada componente va a un nodo concreto (nodeSelector rol=...): sin las labels, los pods no arrancan
@@ -22,6 +45,57 @@ for rol in controller worker; do
     exit 1
   fi
 done
+# --- Recursos de los workers de JMeter
+# Memoria a MiB enteros (3Gi, 2.5Gi, 3G, 1536Mi, 1536M) y CPU a milicores (2, 1.5, 500m); vacío si no se entiende
+a_mi() {
+  echo "$1" | awk '{ v = $0; n = v + 0
+    if (v ~ /^[0-9.]+Gi$/) print int(n * 1024); else if (v ~ /^[0-9.]+G$/) print int(n * 1000000000 / 1048576)
+    else if (v ~ /^[0-9.]+Mi$/) print int(n); else if (v ~ /^[0-9.]+M$/) print int(n * 1000000 / 1048576) }'
+}
+a_milicores() {
+  echo "$1" | awk '{ v = $0; if (v ~ /^[0-9]+m$/) print v + 0; else if (v ~ /^[0-9.]+$/) print int(v * 1000) }'
+}
+if [ -n "$WORKER_RAM$WORKER_CPU" ] && [ "$DEFECTO" = no ]; then
+  RAM_MI=1536
+  if [ -n "$WORKER_RAM" ]; then
+    RAM_MI=$(a_mi "$WORKER_RAM")
+    [ -n "$RAM_MI" ] || { echo "--worker-ram no válido: '$WORKER_RAM' (ejemplos: 3Gi, 2.5Gi, 1536Mi)"; exit 1; }
+    [ "$RAM_MI" -ge 768 ] || { echo "--worker-ram: mínimo 768Mi (JMeter no arranca bien con menos)"; exit 1; }
+  fi
+  CPU_M=250; CPU_LIMITE=""
+  if [ -n "$WORKER_CPU" ]; then
+    CPU_M=$(a_milicores "$WORKER_CPU")
+    [ -n "$CPU_M" ] && [ "$CPU_M" -ge 100 ] || { echo "--worker-cpu no válido: '$WORKER_CPU' (ejemplos: 2, 1.5, 500m; mínimo 100m)"; exit 1; }
+    CPU_LIMITE="${CPU_M}m"
+  fi
+  # Heap de Java: ~75 % del pod, dejando al menos 384 MiB fuera del heap (metaspace, hilos, red)
+  XMX=$(( RAM_MI * 75 / 100 )); [ $(( RAM_MI - 384 )) -lt "$XMX" ] && XMX=$(( RAM_MI - 384 ))
+  HEAP="-Xms$(( XMX / 2 ))m -Xmx${XMX}m -XX:MaxMetaspaceSize=256m"
+  RAM_RESERVA="${RAM_MI}Mi"; RAM_LIMITE="${RAM_MI}Mi"; CPU_RESERVA="${CPU_M}m"
+  # ¿Cabe un worker así en algún nodo de inyección? (lo libre según ./nodos.sh)
+  if ! ./nodos.sh --datos | awk -v c="$CPU_M" -v m="$RAM_MI" '$3 * 1000 >= c && $5 >= m { ok = 1 } END { exit !ok }'; then
+    echo "Un worker de ${RAM_MI} MiB y ${CPU_M}m de CPU no cabe en ningún nodo de inyección:"
+    ./nodos.sh
+    if [ "$FORZAR" = si ]; then
+      echo "Se aplica igualmente (--forzar): los workers se quedarán en Pending hasta que haya sitio."
+    else
+      echo "Pide menos (--worker-ram / --worker-cpu), amplía las VMs o añade un nodo; o repite con --forzar."
+      exit 1
+    fi
+  fi
+elif [ "$DEFECTO" = no ] && kubectl -n "$NS" get deploy jmeter-worker >/dev/null 2>&1; then
+  # Sin opciones: se mantienen los recursos que ya tienen los workers desplegados
+  j() { kubectl -n "$NS" get deploy jmeter-worker -o jsonpath="{.spec.template.spec.containers[0].$1}"; }
+  HEAP=$(j "env[?(@.name=='HEAP')].value")
+  CPU_RESERVA=$(j resources.requests.cpu); RAM_RESERVA=$(j resources.requests.memory)
+  RAM_LIMITE=$(j resources.limits.memory); CPU_LIMITE=$(j resources.limits.cpu)
+fi
+# Valores de siempre (primera vez, --worker-defecto o si no se pudieron leer)
+if [ -z "$HEAP" ] || [ -z "$RAM_RESERVA" ]; then
+  HEAP="-Xms512m -Xmx1g -XX:MaxMetaspaceSize=256m"
+  CPU_RESERVA=250m; RAM_RESERVA=768Mi; RAM_LIMITE=1536Mi; CPU_LIMITE=""
+fi
+
 echo "Clúster: $(kubectl config current-context)"
 kubectl get nodes -L rol --no-headers | awk '{print "   " $1 "  rol=" $NF}'
 
@@ -40,7 +114,11 @@ echo "2/3 Desplegando discos, InfluxDB, Grafana y workers de JMeter (imágenes s
 kubectl apply -f almacenamiento.yaml -f influxdb.yaml -f grafana.yaml
 # Workers de JMeter: se crean a 0 y lanzar-prueba.sh --workers N los arranca.
 # El Job de cada prueba (master) usa la misma imagen que ellos.
-sed "s|__IMAGEN_JMETER__|$REGISTRO/storm-lab-jmeter:$ETIQUETA|" jmeter-workers.yaml | kubectl apply -f -
+# Los recursos de cada worker (__HEAP__, __CPU_*__, __RAM_*__) salen de las opciones de arriba;
+# sin límite de CPU se quita esa línea.
+sed -e "s|__IMAGEN_JMETER__|$REGISTRO/storm-lab-jmeter:$ETIQUETA|" -e "s|__HEAP__|$HEAP|" \
+    -e "s|__CPU_RESERVA__|$CPU_RESERVA|" -e "s|__RAM_RESERVA__|$RAM_RESERVA|" -e "s|__RAM_LIMITE__|$RAM_LIMITE|" \
+    -e "s|__CPU_LIMITE__|$CPU_LIMITE|" -e '/cpu: *$/d' jmeter-workers.yaml | kubectl apply -f -
 
 echo "3/3 Esperando a que todo esté listo..."
 for d in resultados influxdb grafana; do
@@ -51,4 +129,6 @@ IP_CONTROLLER=$(kubectl get nodes -l rol=controller -o jsonpath='{.items[0].stat
 echo
 echo "Clúster 1 listo:"
 echo "  Grafana: http://$IP_CONTROLLER:30000/d/lab-jmeter-k8s  (admin / admin)"
+echo "  Cada worker de JMeter: reserva ${CPU_RESERVA} de CPU y ${RAM_RESERVA}; límite ${RAM_LIMITE}${CPU_LIMITE:+ y $CPU_LIMITE de CPU}; Java $HEAP"
+echo "  (para cambiarlo: ./dimensionar.sh propone y ./desplegar.sh --worker-ram ... --worker-cpu ... lo aplica)"
 echo "Siguiente: ./cargar-plan.sh <plan.jmx> y ./lanzar-prueba.sh <escenario> externo --workers 1"

@@ -46,8 +46,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
+            # Memoria de Java del worker y recursos del pod: los pone desplegar.sh
+            # (--worker-ram / --worker-cpu; sin opciones, 1 GiB de heap y como mucho 1,5 GiB el pod)
             - name: HEAP
-              value: "-Xms512m -Xmx1g -XX:MaxMetaspaceSize=256m"
+              value: "__HEAP__"
           # Puertos fijos (los mismos que en la prueba con 3 PCs):
           #   1099   donde el master encuentra al worker
           #   50000  por donde el worker recibe el plan y las órdenes
@@ -62,12 +64,15 @@ spec:
               port: 1099
             initialDelaySeconds: 5
             periodSeconds: 3
+          # requests: lo que Kubernetes reserva en el nodo (el pod solo va a un nodo con eso libre)
+          # limits: lo máximo que puede usar (con --worker-cpu, la CPU también queda limitada)
           resources:
             requests:
-              cpu: 250m
-              memory: 768Mi
+              cpu: __CPU_RESERVA__
+              memory: __RAM_RESERVA__
             limits:
-              memory: 1536Mi
+              memory: __RAM_LIMITE__
+              cpu: __CPU_LIMITE__
 ---
 # Service "headless" (sin IP propia): no reparte tráfico, solo sirve para que el nombre
 # jmeter-worker devuelva las IPs de todos los workers vivos.

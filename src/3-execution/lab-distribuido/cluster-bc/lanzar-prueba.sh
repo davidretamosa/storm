@@ -10,6 +10,8 @@
 #   --workers N  prueba distribuida: Kubernetes arranca N workers de JMeter (jmeter-workers.yaml),
 #                la carga se reparte entre ellos y al terminar se vuelven a apagar.
 #                Sin la opción, un solo pod de JMeter genera toda la carga (como siempre).
+#                Los recursos de cada worker se eligen con ./desplegar.sh --worker-ram/--worker-cpu;
+#                antes de arrancar se comprueba que caben N (./nodos.sh) y se muestra en qué nodo va cada uno.
 set -e
 cd "$(dirname "$0")"
 # En Git Bash (Windows) evita que rutas como pod:/resultados se conviertan a rutas de Windows
@@ -84,9 +86,39 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     NUM_WORKERS=$VUSERS
   fi
   ID="$ESCENARIO-$OBJETIVO-${NUM_WORKERS}workers-$(date +%Y%m%d-%H%M%S)"
+  # ¿Caben N workers del tamaño configurado (desplegar.sh --worker-ram/--worker-cpu)?
+  # En cada nodo de inyección caben tantos como permita lo libre (./nodos.sh). Si ya hay workers
+  # arrancados (una prueba anterior a medias), sus reservas cuentan como ocupadas: no se comprueba.
+  if [ "$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.replicas}')" = 0 ]; then
+    RESERVA=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}')
+    CABEN=$(./nodos.sh --datos | awk -v reserva="$RESERVA" '
+      function cpu(v) { if (v ~ /m$/) return substr(v, 1, length(v) - 1) / 1000; return v + 0 }
+      function mem(v,  n) { n = v + 0; if (v ~ /Ki$/) return n / 1024; if (v ~ /Mi$/) return n
+                            if (v ~ /Gi$/) return n * 1024; return n / 1048576 }
+      BEGIN { split(reserva, r, " "); c = cpu(r[1]); m = mem(r[2]) }
+      { a = (c > 0) ? int($3 / c) : 999; b = (m > 0) ? int($5 / m) : 999; total += (a < b ? a : b) }
+      END { print total + 0 }')
+    if [ "$NUM_WORKERS" -gt "$CABEN" ]; then
+      echo "Pides $NUM_WORKERS workers, pero con lo libre en los nodos de inyección solo caben $CABEN"
+      echo "(cada worker reserva: CPU ${RESERVA% *}, RAM ${RESERVA#* }):"
+      ./nodos.sh
+      echo "Usa --workers $CABEN, workers más pequeños (./desplegar.sh --worker-ram ... --worker-cpu ...),"
+      echo "amplía las VMs o añade un nodo con rol=worker. ./dimensionar.sh te propone opciones."
+      exit 1
+    fi
+  fi
   echo "Arrancando $NUM_WORKERS workers de JMeter..."
   kubectl -n "$NS" scale deploy jmeter-worker --replicas="$NUM_WORKERS" >/dev/null
-  kubectl -n "$NS" rollout status deploy jmeter-worker --timeout=180s >/dev/null
+  if ! kubectl -n "$NS" rollout status deploy jmeter-worker --timeout=180s >/dev/null; then
+    echo "Los workers no han arrancado en 3 minutos:"
+    kubectl -n "$NS" get pods -l app=jmeter-worker -o wide
+    echo "(Pending = no caben en ningún nodo; mira: kubectl -n $NS describe pod -l app=jmeter-worker)"
+    kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
+    exit 1
+  fi
+  echo "Dónde va cada worker:"
+  kubectl -n "$NS" get pods -l app=jmeter-worker --field-selector=status.phase=Running \
+    -o custom-columns='  WORKER:.metadata.name,NODO:.spec.nodeName,CPU:.spec.containers[0].resources.requests.cpu,RAM:.spec.containers[0].resources.requests.memory'
   # IPs de los workers listos, según el Service jmeter-worker (no incluye los que se están apagando)
   for i in $(seq 1 30); do
     WORKERS=$(kubectl -n "$NS" get endpointslices -l kubernetes.io/service-name=jmeter-worker \
