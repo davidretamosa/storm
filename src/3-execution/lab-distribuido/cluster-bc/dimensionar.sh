@@ -23,8 +23,8 @@
 #   2. La app: sus recursos (límites del contenedor o, si no tiene, los de la máquina) según
 #      Prometheus (métricas de cAdvisor). La pausa media de cada usuario entre peticiones se lee
 #      del plan cargado (think_time_ms, las pausas que 2-processing sacó de los logs). Después, una
-#      prueba pequeña sin pausas (escenarios/calibracion, 1 worker, ~2,5 min): pocos usuarios que
-#      piden sin parar, para medir cuánto gastan la app y JMeter por petición/s.
+#      prueba pequeña casi sin pausas (escenarios/calibracion, 1 worker, ~2 min): pocos usuarios con
+#      pausas muy cortas, para medir cuánto gastan la app y JMeter por petición/s.
 #      Con eso: capacidad estimada de la app, usuarios para llegar a ella e inyección necesaria.
 #   3. Opciones: si cabe, varias formas de repartirla (1 worker grande, varios pequeños...) con lo
 #      que ocuparía y dejaría libre en cada nodo; si no cabe, cuánto falta y qué hacer (ampliar las
@@ -171,21 +171,24 @@ calibrar() {
     echo "La prueba '$1' no ha dejado resultados. Final de su salida:"
     tail -25 "$TMP/$1.log"; exit 1
   fi
-  # Tramo estable: desde 30 s después de la rampa hasta 10 s antes del final
+  # Tramo estable: desde 20 s después de la rampa (la app ya "caliente") hasta 5 s antes del final.
+  # Si la prueba se corta antes de tiempo se mide lo que haya, con un mínimo de 20 s.
   awk -F'\t' -v rampa="$(valor "$1" rampup)" '
     NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
     { ts[NR] = $col["timeStamp"]; ms[NR] = $col["elapsed"]; ok[NR] = $col["success"]; cod[NR] = $col["responseCode"]
       if (t0 == "" || ts[NR] < t0) t0 = ts[NR]; if (ts[NR] > t1) t1 = ts[NR] }
     END {
-      desde = t0 + (rampa + 30) * 1000; hasta = t1 - 10000
+      desde = t0 + (rampa + 20) * 1000; hasta = t1 - 5000
       for (i in ts) if (ts[i] >= desde && ts[i] <= hasta) {
         n++; suma += ms[i]; if (ok[i] != "true" && cod[i] !~ /^4[0-9][0-9]$/) err++ }
       seg = (hasta - desde) / 1000
-      if (n == 0 || seg < 30) { print "ERROR"; exit }
+      if (n == 0 || seg < 20) { print "ERROR " (t1 - t0) / 1000; exit }
       printf "%d %d %.3f %.4f %.2f\n", desde / 1000, hasta / 1000, n / seg, suma / n / 1000, 100 * err / n
     }' "$JTL" > "$TMP/$1.jtl"
   if [ "$(cut -d' ' -f1 "$TMP/$1.jtl")" = ERROR ]; then
-    echo "La prueba '$1' es demasiado corta para medir (revisa $JTL)."; exit 1
+    read -r _ DURO < "$TMP/$1.jtl"
+    echo "La prueba '$1' solo tiene resultados de ${DURO} s: demasiado poco para medir (revisa $JTL)."
+    exit 1
   fi
 }
 # Media de CPU y máximo de memoria de JMeter en el tramo estable (si los relojes no cuadran, todas las muestras)
@@ -214,7 +217,7 @@ fi
 
 # Prueba pequeña sin pausas: carga suficiente para medir cuánto gastan la app y JMeter por petición/s
 USUARIOS=$(valor calibracion vusers)
-echo "Prueba pequeña: $USUARIOS usuarios sin pausas, 1 worker, ~2,5 min (escenarios/calibracion.properties)"
+echo "Prueba pequeña: $USUARIOS usuarios casi sin pausas, 1 worker, ~2 min (escenarios/calibracion.properties)"
 calibrar calibracion
 read -r DESDE HASTA X_CAL R_CAL ERR_CAL < "$TMP/calibracion.jtl"
 VENTANA=$(( HASTA - DESDE ))
@@ -268,7 +271,7 @@ BEGIN {
   while ((getline linea < ficheronodos) > 0) { split(linea, c, " "); nn++; nombre[nn] = c[1]; lc[nn] = c[3]; lm[nn] = c[5]; tot_c += c[3]; tot_m += c[5] }
 
   z = pausa + 0                                            # pausa de cada usuario entre peticiones (s), del plan
-  printf "Prueba pequeña (%d usuarios sin pausas): %.1f peticiones/s, respuesta media %d ms, %.2f %% errores del servidor\n", U, X, R * 1000, err
+  printf "Prueba pequeña (%d usuarios casi sin pausas): %.1f peticiones/s, respuesta media %d ms, %.2f %% errores del servidor\n", U, X, R * 1000, err
   if (err > 1) print "  Aviso: la app ya da errores con esta carga; la estimación puede no ser fiable (baja vusers en escenarios/calibracion.properties)."
 
   # --- La app: cuánto gasta por petición/s y hasta dónde llega
