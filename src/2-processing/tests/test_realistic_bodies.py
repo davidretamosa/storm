@@ -444,11 +444,27 @@ def test_the_search_finds_what_it_looks_for(tmp_path):
     assert app_terms([allowed]) == []
 
 
+GROOVY_LITERAL = re.compile(r"'''((?:\\.|[^\\'])*)'''")
+
+
 def plan_model(plan):
-    """El modelo (JSON) que va dentro del script de Markov del plan."""
+    """El modelo (JSON) que va dentro del script de Markov del plan.
+
+    jmx_generator/generator.py (_groovy) lo escribe como un literal '''...''' o, si es grande, como
+    ['''...''', '''...'''].join(''), con \\ y ' escapados en cada literal: aquí se deshace en las dos formas.
+    """
     script = markov_script(plan)
-    start = script.index("parseText('''") + len("parseText('''")
-    return json.loads(script[start:script.index("''')", start)])
+    start = script.index("parseText(") + len("parseText(")
+    if script.startswith("[", start):
+        end = script.index("].join(''))", start)
+        inner = script[start + 1:end]
+        chunks = GROOVY_LITERAL.findall(inner)
+        assert ", ".join(f"'''{chunk}'''" for chunk in chunks) == inner
+    else:
+        match = GROOVY_LITERAL.match(script, start)
+        assert match and script.startswith(")", match.end())
+        chunks = [match.group(1)]
+    return json.loads("".join(re.sub(r"\\(.)", r"\1", chunk, flags=re.S) for chunk in chunks))
 
 
 def test_main_with_the_flag_and_the_jar(tmp_path):

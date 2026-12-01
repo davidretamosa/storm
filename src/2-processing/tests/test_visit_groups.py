@@ -1001,13 +1001,29 @@ def groovy_value(expression):
 
 
 def embedded_literal(script):
-    """El literal del modelo general que markov_common.groovy incrusta al principio de cada script."""
-    start = script.index("parseText('''") + len("parseText('''")
-    return script[start:script.index("''')\n    vars.putObject(\"stormModel\", model)")]
+    """La expresión del modelo general que markov_common.groovy incrusta al principio de cada script.
+
+    Es un literal '''...''' o, si el modelo es grande, ['''...''', '''...'''].join('') (jmx_generator/generator.py, _groovy).
+    """
+    start = script.index("parseText(") + len("parseText(")
+    return script[start:script.index(")\n    vars.putObject(\"stormModel\", model)")]
+
+
+def model_text(expression):
+    """El texto que vale la expresión del modelo, en cualquiera de las dos formas: comprueba que no hay nada más."""
+    if not expression.startswith("["):
+        match = LITERAL.fullmatch(expression)
+        assert match, expression[:80]
+        return unescape(match.group(1))
+    assert expression.endswith("].join('')"), expression[-80:]
+    inner = expression[1:-len("].join('')")]
+    chunks = LITERAL.findall(inner)
+    assert ", ".join(f"'''{chunk}'''" for chunk in chunks) == inner
+    return "".join(unescape(chunk) for chunk in chunks)
 
 
 def embedded_model(script):
-    return json.loads(unescape(embedded_literal(script)))
+    return json.loads(model_text(embedded_literal(script)))
 
 
 def picker_expression(script):

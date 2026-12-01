@@ -264,7 +264,8 @@ def requests_table(rows):
 def split_plan(path, drop_curve=False):
     """Separa un .jmx en (resto, modelos): el texto del plan sin los modelos y los modelos.
 
-    En cada script Groovy con el modelo incrustado (parseText('''...''')), el JSON se deshace
+    En cada script Groovy con el modelo incrustado (parseText('''...''') o, si es grande,
+    parseText(['''...''', ...].join(''))), el JSON se deshace
     (al revés que jmx_generator/generator.py), se carga con json.loads y en el texto queda __MODEL__.
     Con drop_curve, antes se quitan el TestAction de la curva horaria (T-1.4) y el hashTree que lo sigue.
     """
@@ -278,13 +279,22 @@ def split_plan(path, drop_curve=False):
             parent.remove(action)
     models = []
     for prop in root.iter("stringProp"):
-        if prop.get("name") != "script" or not prop.text or "parseText('''" not in prop.text:
+        if prop.get("name") != "script" or not prop.text:
             continue
-        head, tail = prop.text.split("parseText('''", 1)
-        embedded, after = tail.split("''')", 1)
-        models.append(json.loads(embedded.replace("\\'\\'\\'", "'''").replace("\\\\", "\\")))
-        prop.text = head + "parseText('''__MODEL__''')" + after
+        match = EMBEDDED_MODEL.search(prop.text)
+        if not match:
+            continue
+        # Un literal '''...''' o, si el modelo es grande, ['''...''', '''...'''].join(''): cada literal con \ y ' escapados
+        chunks = GROOVY_LITERAL.findall(match.group(1))
+        models.append(json.loads("".join(re.sub(r"\\(.)", r"\1", chunk, flags=re.S) for chunk in chunks)))
+        prop.text = prop.text[:match.start()] + "parseText('''__MODEL__''')" + prop.text[match.end():]
     return ET.tostring(root, encoding="unicode"), models
+
+
+GROOVY_LITERAL = re.compile(r"'''((?:\\.|[^\\'])*)'''")
+# parseText( + un literal, o una lista de literales unidos con .join(''), + )
+EMBEDDED_MODEL = re.compile(r"parseText\(('''(?:\\.|[^\\'])*'''|\[(?:'''(?:\\.|[^\\'])*'''(?:, )?)+\]\.join\(''\))\)",
+                            re.S)
 
 
 def test_successful_rows_keeps_2xx_and_unknown():
