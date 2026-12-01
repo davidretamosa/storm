@@ -83,7 +83,6 @@ def get_positive_setting(name):
 
 
 def get_baseline():
-    # Optional explicit baseline.
     override = os.environ.get("STORM_BASELINE_USERS")
 
     if override is not None:
@@ -91,7 +90,6 @@ def get_baseline():
             "STORM_BASELINE_USERS"
         )
 
-    # Read baseline from the available JMX plan.
     jmx = os.environ.get("STORM_JMX")
 
     if jmx:
@@ -111,8 +109,10 @@ def get_baseline():
 
 def run_test(mode, scenario):
     """
-    Execute the selected load test using the
-    existing STORM Kubernetes launcher.
+    Execute a real load test through Kubernetes.
+
+    After execution, close STORM regardless of whether
+    the test passed, failed or was automatically stopped.
     """
 
     target = os.environ.get(
@@ -131,25 +131,34 @@ def run_test(mode, scenario):
     print("\nStarting load test...", flush=True)
 
     try:
-        subprocess.run(
+        result = subprocess.run(
             command,
             cwd=K8S_DIR,
-            check=True
+            check=False
         )
-
-    except subprocess.CalledProcessError as error:
-        print(
-            f"\nLoad test failed or was interrupted "
-            f"(exit code: {error.returncode})."
-        )
-        return
 
     except OSError as error:
         print(f"\nUnable to start load test: {error}")
-        return
+        print("\nExiting STORM.")
+        raise SystemExit(2)
 
-    print("\nLoad test completed.")
-    print("Check the execution report for the test verdict.")
+    if result.returncode == 0:
+        print("\nLoad test completed successfully.")
+
+    elif result.returncode == 3:
+        print("\nLoad test automatically or manually aborted.")
+        print("Check the execution report for the stop reason.")
+
+    else:
+        print(
+            f"\nLoad test failed "
+            f"(exit code: {result.returncode})."
+        )
+        print("Check the execution logs for details.")
+
+    print("\nExiting STORM.")
+
+    raise SystemExit(result.returncode)
 
 
 def select_ramp():
@@ -186,6 +195,61 @@ def select_ramp():
     )
 
 
+def ask_setting(
+    label,
+    current,
+    minimum=1,
+    number_type=int,
+    maximum=None
+):
+    while True:
+        raw = input(f"{label} [{current}]: ").strip()
+
+        if not raw:
+            return current
+
+        try:
+            value = number_type(raw)
+
+            if not math.isfinite(value) or value < minimum:
+                raise ValueError
+
+            if maximum is not None and value > maximum:
+                raise ValueError
+
+            return value
+
+        except ValueError:
+            print("Invalid value. Please try again.")
+
+
+def preview_steps(config, duration, max_users):
+    print("\n=== STEP LOAD PREVIEW ===")
+    print(f"{'Start (s)':<12}{'Users':<12}")
+
+    step = 1
+
+    while True:
+        info = calculate_step(config, step)
+
+        if info["start_seconds"] >= duration:
+            break
+
+        users = min(
+            max_users,
+            info["total_users"]
+        )
+
+        print(
+            f"{info['start_seconds']:<12}"
+            f"{users:<12}"
+        )
+
+        step += 1
+
+    print("\nPreview only: no load generated.")
+
+
 def select_steps():
     print("\n=== STEP LOAD TEST ===")
     print("Select a step profile:\n")
@@ -195,115 +259,212 @@ def select_steps():
 
     print("  0. Back")
 
-    selection = select_option(STEP_PROFILES)
+    selected = select_option(STEP_PROFILES)
 
-    if selection is None:
+    if selected is None:
         return
 
-    name, preset = selection
+    name, preset = selected
 
     try:
-        # Baseline users
         baseline = get_baseline()
-
-        # General safety limits
-        max_duration = get_positive_setting(
-            "STORM_MAX_DURATION"
-        )
-
-        max_users = get_positive_setting(
-            "STORM_MAX_USERS"
-        )
-
         overrides = {}
 
-        # Only Custom allows modifying step parameters.
         if preset == "custom":
             print("\n=== CUSTOM CONFIGURATION ===")
 
-            overrides["initial_multiplier"] = ask_positive(
-                "Initial multiplier: ",
+            overrides["initial_multiplier"] = ask_setting(
+                "Initial multiplier",
+                1.0,
+                0.01,
                 float
             )
 
-            overrides["increment_multiplier"] = ask_positive(
-                "Increment multiplier: ",
+            overrides["increment_multiplier"] = ask_setting(
+                "Increment multiplier",
+                0.5,
+                0.01,
                 float
             )
 
-            overrides["step_duration"] = ask_positive(
-                "Step duration (seconds): "
+            overrides["step_duration"] = ask_setting(
+                "Step duration (seconds)",
+                120
             )
 
-        # Create configuration from the selected profile.
         config = create_step_config(
             preset=preset,
             baseline_users=baseline,
             **overrides
         )
 
-        # Calculate initial load.
-        first_step = calculate_step(config, 1)
+        initial = calculate_step(
+            config, 1
+        )["total_users"]
 
-        if first_step["total_users"] > max_users:
-            raise ValueError(
-                "Initial users exceed the maximum user limit."
+        max_duration = int(
+            os.environ.get(
+                "STORM_MAX_DURATION", "3600"
             )
-
-        output = (
-            ROOT / "steps-output" / "steps.properties"
         )
 
-        # Configuration summary
+        max_users = int(
+            os.environ.get(
+                "STORM_MAX_USERS", "200"
+            )
+        )
+
+        if max_duration <= 0 or max_users < initial:
+            raise ValueError(
+                "Invalid safety limits: increase "
+                "STORM_MAX_USERS or reduce initial users"
+            )
+
+    except (ValueError, OSError) as exc:
+        print(f"Configuration error: {exc}")
+        return
+
+    state = {
+        "max_duration": max_duration,
+        "max_users": max_users,
+        "auto_stop": True,
+        "max_errors": 5.0,
+        "max_p95": 1000,
+    }
+
+    while True:
         print("\n=== CONFIGURATION SUMMARY ===")
         print("Mode: Step Load")
         print(f"Profile: {name}")
         print(f"Baseline users: {baseline}")
-        print(
-            f"Initial users: "
-            f"{first_step['total_users']}"
-        )
-        print(
-            f"Step duration: "
-            f"{config.step_duration} seconds"
-        )
+        print(f"Initial users: {initial}")
+        print(f"Step duration: {config.step_duration} seconds")
         print(
             f"Increment: "
-            f"{config.increment_multiplier * 100:g}%"
-        )
-        print(
-            f"Maximum duration: "
-            f"{max_duration} seconds"
-        )
-        print(
-            f"Maximum users: {max_users}"
+            f"{config.increment_multiplier * 100:g}% of baseline"
         )
 
+        print("\nSAFETY LIMITS")
+        print(
+            f"Maximum duration: "
+            f"{state['max_duration']} seconds"
+        )
+        print(f"Maximum users: {state['max_users']}")
+
+        print("\nAUTOMATIC STOP")
+        print(
+            f"Enabled: "
+            f"{'Yes' if state['auto_stop'] else 'No'}"
+        )
+        print(
+            f"Maximum server errors: "
+            f"{state['max_errors']}%"
+        )
+        print(
+            f"Maximum P95 latency: "
+            f"{state['max_p95']} ms"
+        )
+
+        print("\n1. Start test")
+        print("2. Edit safety limits")
+        print("3. Edit automatic stop criteria")
+        print("4. Preview test")
+        print("0. Back")
+
+        choice = input("\nEnter your choice: ").strip()
+
+        if choice == "0":
+            return
+
+        if choice == "2":
+            state["max_duration"] = ask_setting(
+                "Maximum duration (seconds)",
+                state["max_duration"]
+            )
+
+            state["max_users"] = ask_setting(
+                "Maximum users",
+                state["max_users"],
+                initial
+            )
+            continue
+
+        if choice == "3":
+            answer = input(
+                "Enable automatic stop? [Y/n]: "
+            ).strip().lower()
+
+            state["auto_stop"] = answer not in ("n", "no")
+
+            if state["auto_stop"]:
+                state["max_errors"] = ask_setting(
+                    "Maximum server errors (%)",
+                    state["max_errors"],
+                    0,
+                    float,
+                    100
+                )
+
+                state["max_p95"] = ask_setting(
+                    "Maximum P95 latency (ms)",
+                    state["max_p95"]
+                )
+
+            continue
+
+        if choice == "4":
+            preview_steps(
+                config,
+                state["max_duration"],
+                state["max_users"]
+            )
+            continue
+
+        if choice != "1":
+            print("Invalid option.")
+            continue
+
+        target = os.environ.get(
+            "STORM_TARGET", "storm"
+        )
+
+        print(f"\nTarget: {target}")
+
         confirmation = input(
-            "\nStart test? [y/N]: "
+            "Confirm real load test? [y/N]: "
         ).strip().lower()
 
         if confirmation != "y":
             print("Test cancelled.")
-            return
+            continue
 
-        # Generate the Step Load configuration.
-        export_config(
-            config=config,
-            output_path=output,
-            max_test_duration=max_duration,
-            max_virtual_users=max_users
+        try:
+            output = (
+                ROOT / "steps-output" / "steps.properties"
+            )
+
+            export_config(
+                config=config,
+                output_path=output,
+                max_test_duration=state["max_duration"],
+                max_virtual_users=state["max_users"],
+                auto_stop_enabled=state["auto_stop"],
+                max_error_percent=state["max_errors"],
+                max_p95_ms=state["max_p95"],
+            )
+
+        except (ValueError, OSError) as exc:
+            print(f"Configuration error: {exc}")
+            continue
+
+        print(f"Configuration exported: {output}")
+
+        run_test(
+            mode="steps",
+            scenario=preset
         )
 
-    except (ValueError, OSError) as error:
-        print(f"\nConfiguration error: {error}")
         return
-
-    # Execute Step Load using Kubernetes.
-    run_test(
-        mode="steps",
-        scenario=preset
-    )
 
 
 def main():
@@ -331,11 +492,6 @@ def main():
 
         else:
             print("Invalid option. Please try again.")
-            continue
-
-        input(
-            "\nPress Enter to return to the menu..."
-        )
 
 
 if __name__ == "__main__":
