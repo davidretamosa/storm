@@ -76,8 +76,73 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     "-Djava.rmi.server.hostname=$POD_IP" -Jclient.rmi.localport=60000 -Jserver.rmi.ssl.disable=true
 fi
 
-jmeter "$@" || { echo "JMeter ha terminado con error: no se puede evaluar la prueba."; exit 2; }
-[ -s "$JTL" ] || { echo "La prueba no ha generado resultados."; exit 2; }
+
+if [ "$LOAD_MODE" = "steps" ]; then
+
+  echo "Starting Step Load Test..."
+
+  STEP_CONFIG="/steps-config/steps.properties"
+
+  if [ ! -f "$STEP_CONFIG" ]; then
+    echo "Step configuration not found."
+    exit 2
+  fi
+
+  # Read the target application from the existing JMeter arguments
+  TARGET_HOST=""
+  TARGET_PORT=""
+
+  for arg in "$@"; do
+    case "$arg" in
+      -Jhost=*) TARGET_HOST="${arg#-Jhost=}" ;;
+      -Jport=*) TARGET_PORT="${arg#-Jport=}" ;;
+    esac
+  done
+
+  if [ -z "$TARGET_HOST" ] || [ -z "$TARGET_PORT" ]; then
+    echo "Target host or port is missing."
+    exit 2
+  fi
+
+  CLASSPATH="/opt/storm/classes:/opt/jmeter/bin/ApacheJMeter.jar:/opt/jmeter/lib/*:/opt/jmeter/lib/ext/*"
+
+  java -Xms1g -Xmx2g \
+    -Djmeter.home=/opt/jmeter \
+    -Dtarget.host="$TARGET_HOST" \
+    -Dtarget.port="$TARGET_PORT" \
+    -Dresults.path="$JTL" \
+    -cp "$CLASSPATH" \
+    DynamicLoadController \
+    "$COPIA" "$STEP_CONFIG" || {
+      echo "Step Load Test failed."
+      exit 2if [ "$LOAD_MODE" = "steps" ]
+    }
+
+  # Generate the HTML report in a writable directory.
+  if [ -s "$JTL" ]; then
+    (
+      cd "$RESULTADOS" || exit 2
+
+      jmeter -g "$JTL" \
+        -o "$RESULTADOS/informe" \
+        -j "$RESULTADOS/jmeter-report.log" \
+        -Jjmeter.reportgenerator.temp_dir=/tmp/informe
+    ) || {
+      echo "HTML report generation failed."
+      exit 2
+    }
+  fi
+
+else
+
+  # Existing Continuous Ramp execution
+  jmeter "$@" || {
+    echo "JMeter execution failed."
+    exit 2
+  }
+
+fi
+
 
 evaluar() {
   TIEMPOS=/tmp/tiempos.txt

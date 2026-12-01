@@ -14,6 +14,7 @@ import org.apache.jmeter.timers.JSR223Timer;
 import org.apache.jmeter.util.JMeterUtils;
 import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.SearchByClass;
+import org.apache.jmeter.control.LoopController;
 
 public class DynamicLoadController {
 
@@ -275,6 +276,20 @@ public class DynamicLoadController {
 
         ThreadGroup group =
             search.getSearchResults().iterator().next();
+        
+        // Keep virtual users running throughout the load test.
+        // The dynamic controller decides when the test ends.
+        if (!(group.getSamplerController() instanceof LoopController)) {
+            throw new IllegalStateException(
+                "Step Load requires a LoopController"
+            );
+        }
+
+        LoopController loopController =
+            (LoopController) group.getSamplerController();
+
+        loopController.setLoops(-1);
+        loopController.setContinueForever(true);
 
         // 9. Configure initial load
         group.setNumThreads(initialUsers);

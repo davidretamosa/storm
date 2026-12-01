@@ -1,0 +1,41 @@
+services:
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.realworld
+    image: lab-realworld
+
+    volumes:
+      - ./app/opentelemetry-javaagent.jar:/otel/agent.jar:ro
+
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/otel/agent.jar"
+      OTEL_SERVICE_NAME: "realworld"
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_LOGS_EXPORTER: "none"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.138.0
+    container_name: otel-collector
+
+    command: ["--config=/etc/otelcol/config.yaml"]
+
+    volumes:
+      - ./otel/config.yaml:/etc/otelcol/config.yaml:ro
+      - ./resultados/otel:/data
+    
+    networks:
+      - lab-net	
+
+  jmeter:
+    command:
+      - "-n"
+      - "-t"
+      - "/test/realworld.jmx"
+      - "-l"
+      - "/resultados/realworld.jtl"
+      - "-f"
+      - "-Jhost=app"

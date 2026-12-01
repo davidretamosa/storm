@@ -28,6 +28,8 @@ spec:
           imagePullPolicy: Never
           command: ["sh", "/scripts/ejecutar-y-evaluar.sh"]
           env:
+            - name: LOAD_MODE
+              value: "__LOAD_MODE__"
             - name: MAX_ERRORES_PCT
               value: "__MAX_ERRORES_PCT__"
             - name: MAX_P95_MS
@@ -65,6 +67,9 @@ spec:
               mountPath: /scripts
             - name: resultados
               mountPath: /resultados
+            - name: steps-config
+              mountPath: /steps-config
+              readOnly: true
           resources:
             requests:
               cpu: 500m
@@ -84,3 +89,7 @@ spec:
         - name: resultados
           persistentVolumeClaim:
             claimName: jmeter-resultados
+        - name: steps-config
+          configMap:
+            name: storm-steps-config
+            optional: true

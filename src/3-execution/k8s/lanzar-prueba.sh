@@ -16,26 +16,75 @@ NS=lab-jmeter
 
 # Argumentos: escenario y objetivo por posición; --workers N en cualquier sitio
 NUM_WORKERS=0
+LOAD_MODE=ramp
 POSICIONALES=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --workers)   NUM_WORKERS="${2:?Uso: --workers N}"; shift 2 ;;
-    --workers=*) NUM_WORKERS="${1#--workers=}"; shift ;;
-    *)           POSICIONALES="$POSICIONALES $1"; shift ;;
+    --workers)
+      NUM_WORKERS="${2:?Usage: --workers N}"
+      shift 2
+      ;;
+    --workers=*)
+      NUM_WORKERS="${1#--workers=}"
+      shift
+      ;;
+    --mode)
+      LOAD_MODE="${2:?Usage: --mode ramp|steps}"
+      shift 2
+      ;;
+    --mode=*)
+      LOAD_MODE="${1#--mode=}"
+      shift
+      ;;
+    *)
+      POSICIONALES="$POSICIONALES $1"
+      shift
+      ;;
   esac
 done
 set -- $POSICIONALES
+case "$LOAD_MODE" in
+  ramp|steps) ;;
+  *)
+    echo "Invalid load mode: $LOAD_MODE"
+    echo "Available modes: ramp, steps"
+    exit 1
+    ;;
+esac
 ESCENARIO="${1:-humo}"
 OBJETIVO="${2:-app}"
 case "$NUM_WORKERS" in
   ''|*[!0-9]*) echo "--workers necesita un número (0 = sin workers)"; exit 1 ;;
 esac
 
-if [ ! -f "escenarios/$ESCENARIO.properties" ]; then
-  echo "No existe el escenario '$ESCENARIO'. Disponibles:"
-  ls escenarios | sed 's/\.properties$//; s/^/  /'
-  exit 1
+
+if [ "$LOAD_MODE" = "ramp" ]; then
+
+  # Existing Continuous Ramp scenarios
+  if [ ! -f "escenarios/$ESCENARIO.properties" ]; then
+    echo "Unknown ramp scenario: $ESCENARIO"
+    exit 1
+  fi
+
+else
+
+  # Step Load profiles
+  case "$ESCENARIO" in
+    gentle|standard|fast|custom) ;;
+    *)
+      echo "Unknown step profile: $ESCENARIO"
+      exit 1
+      ;;
+  esac
+
+  # Dynamic controller currently uses one JMeter engine.
+  if [ "$NUM_WORKERS" -gt 0 ]; then
+    echo "Distributed workers are not supported for Step Load."
+    exit 1
+  fi
+
 fi
+
 
 # Plan (ConfigMap), app a la que apunta JMeter y criterios de aprobado de cada objetivo
 case "$OBJETIVO" in
@@ -92,18 +141,53 @@ fi
 IMAGEN=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
 POLITICA=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}' 2>/dev/null || true)
 
+# Select the JMeter image according to the load mode
+if [ "$LOAD_MODE" = "steps" ]; then
+  IMAGEN="${STORM_STEPS_IMAGE:-storm-jmeter-steps:latest}"
+  POLITICA="${STORM_STEPS_PULL_POLICY:-Never}"
+fi
+
+# Load Step configuration into Kubernetes
+if [ "$LOAD_MODE" = "steps" ]; then
+  STEP_CONFIG="../steps-output/steps.properties"
+
+  if [ ! -f "$STEP_CONFIG" ]; then
+    echo "Step configuration not found: $STEP_CONFIG"
+    exit 1
+  fi
+
+  kubectl -n "$NS" create configmap storm-steps-config \
+    --from-file=steps.properties="$STEP_CONFIG" \
+    --dry-run=client -o yaml | kubectl apply -f -
+
+  echo "Step configuration loaded."
+fi
+
 # Un Job no se puede volver a ejecutar: se borra el anterior y se crea otro
 kubectl -n "$NS" delete job jmeter --ignore-not-found
-sed -e "s/__ESCENARIO__/$ESCENARIO/g" -e "s/__PLAN__/$PLAN/g" -e "s/__HOST__/$HOST/g" -e "s/__ID__/$ID/g" \
+sed -e "s/__LOAD_MODE__/$LOAD_MODE/g" \
+    -e "s/__ESCENARIO__/$ESCENARIO/g" -e "s/__PLAN__/$PLAN/g" -e "s/__HOST__/$HOST/g" -e "s/__ID__/$ID/g" \
     -e "s/__PUERTO__/$PUERTO/g" \
     -e "s/__WORKERS__/$WORKERS/g" \
     -e "s|image: lab-jmeter:latest|image: ${IMAGEN:-lab-jmeter:latest}|" \
     -e "s|imagePullPolicy: Never|imagePullPolicy: ${POLITICA:-Never}|" \
     -e "s/__MAX_ERRORES_PCT__/$MAX_ERRORES_PCT/g" -e "s/__MAX_P95_MS__/$MAX_P95_MS/g" jmeter-job.yaml | kubectl apply -f -
 
-echo "Escenario '$ESCENARIO' contra $OBJETIVO en marcha:"
-grep -v '^#' "escenarios/$ESCENARIO.properties" | grep . | sed 's/^/  /'
+
+echo "Starting load test..."
+echo "Mode: $LOAD_MODE"
+echo "Profile: $ESCENARIO"
+
+if [ "$LOAD_MODE" = "steps" ]; then
+  echo "Step configuration:"
+  grep -v '^#' "../steps-output/steps.properties" | grep . || true
+else
+  echo "Ramp configuration:"
+  grep -v '^#' "escenarios/$ESCENARIO.properties" | grep . || true
+fi
+
 echo "Dashboard: http://localhost:30000/d/lab-jmeter-k8s"
+
 kubectl -n "$NS" wait --for=condition=ready pod -l job-name=jmeter --timeout=120s >/dev/null 2>&1 || true
 # Si la prueba se para a la fuerza (se borra el Job) los logs se cortan con error:
 # se sigue igual para copiar lo que haya dado tiempo a guardar
