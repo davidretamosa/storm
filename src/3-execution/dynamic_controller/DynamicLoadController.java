@@ -71,6 +71,7 @@ public class DynamicLoadController {
         try (FileInputStream input = new FileInputStream(configFile)) {
             config.load(input);
         }
+
         String[] requiredProperties = {
             "baseline_users",
             "initial_multiplier",
@@ -203,7 +204,8 @@ public class DynamicLoadController {
         );
 
         File resultsFile = new File(resultsPath);
-        File resultsDirectory = resultsFile.getAbsoluteFile().getParentFile();
+        File resultsDirectory =
+            resultsFile.getAbsoluteFile().getParentFile();
 
         if (resultsDirectory != null
                 && !resultsDirectory.exists()
@@ -289,6 +291,12 @@ public class DynamicLoadController {
         StandardJMeterEngine engine =
             new StandardJMeterEngine();
 
+        // Listen for external shutdown commands
+        ShutdownListener shutdownListener =
+            new ShutdownListener();
+
+        shutdownListener.start();
+
         String stopReason = "UNKNOWN";
 
         try {
@@ -303,7 +311,9 @@ public class DynamicLoadController {
 
             Thread.sleep(1000);
 
-            if (!engine.isActive()) {
+            if (!engine.isActive()
+                    && !shutdownListener.isStopRequested()) {
+
                 throw new IllegalStateException(
                     "JMeter stopped unexpectedly"
                 );
@@ -333,20 +343,46 @@ public class DynamicLoadController {
                 long remainingNanos =
                     wakeTime - System.nanoTime();
 
-                if (remainingNanos > 0) {
-                    Thread.sleep(
-                        (remainingNanos + 999_999L) / 1_000_000L
+                // Check external stop every 200 ms
+                while (remainingNanos > 0
+                        && !shutdownListener.isStopRequested()
+                        && engine.isActive()) {
+
+                    long sleepMillis = Math.min(
+                        200L,
+                        Math.max(
+                            1L,
+                            remainingNanos / 1_000_000L
+                        )
                     );
+
+                    Thread.sleep(sleepMillis);
+
+                    remainingNanos =
+                        wakeTime - System.nanoTime();
+                }
+
+                // External stop requested
+                if (shutdownListener.isStopRequested()) {
+
+                    stopReason =
+                        shutdownListener.isForceStopRequested()
+                        ? "EXTERNAL_FORCE_STOP"
+                        : "EXTERNAL_SHUTDOWN";
+
+                    break;
                 }
 
                 // Maximum test duration
                 if (System.nanoTime() >= deadline) {
+
                     stopReason = "MAX_DURATION_REACHED";
                     break;
                 }
 
                 // Check JMeter engine
                 if (!engine.isActive()) {
+
                     stopReason = "ENGINE_STOPPED";
                     break;
                 }
@@ -361,6 +397,7 @@ public class DynamicLoadController {
 
                 // Maximum virtual users
                 if (totalUsers > maxVirtualUsers) {
+
                     stopReason = "MAX_USERS_REACHED";
                     break;
                 }
@@ -370,12 +407,25 @@ public class DynamicLoadController {
                 // 13. Add new users dynamically
                 for (int i = 0; i < newUsers; i++) {
 
+                    // Do not add users after external stop
+                    if (shutdownListener.isStopRequested()) {
+
+                        stopReason =
+                            shutdownListener.isForceStopRequested()
+                            ? "EXTERNAL_FORCE_STOP"
+                            : "EXTERNAL_SHUTDOWN";
+
+                        break;
+                    }
+
                     if (System.nanoTime() >= deadline) {
+
                         stopReason = "MAX_DURATION_REACHED";
                         break;
                     }
 
                     if (!engine.isActive()) {
+
                         stopReason = "ENGINE_STOPPED";
                         break;
                     }
@@ -413,13 +463,86 @@ public class DynamicLoadController {
 
             System.out.println("Stopping JMeter...");
 
-            if (engine.isActive()) {
-                engine.stopTest();
-            }
+            try {
 
-            engine.awaitTermination(
-                Duration.ofSeconds(15)
-            );
+                boolean forced =
+                    shutdownListener.isForceStopRequested();
+
+                if (engine.isActive()) {
+
+                    // false = graceful shutdown
+                    // true = immediate shutdown
+                    engine.stopTest(forced);
+                }
+
+                // Allow parada.py to escalate a graceful stop
+                // to StopTestNow if necessary
+                long waitSeconds =
+                    "EXTERNAL_SHUTDOWN".equals(stopReason)
+                    ? 50L
+                    : 15L;
+
+                long stopDeadline = System.nanoTime()
+                    + Duration.ofSeconds(waitSeconds).toNanos();
+
+                while (engine.isActive()
+                        && System.nanoTime() < stopDeadline) {
+
+                    if (!forced
+                            && shutdownListener.isForceStopRequested()) {
+
+                        forced = true;
+
+                        System.out.println(
+                            "Escalating to immediate stop"
+                        );
+
+                        engine.stopTest(true);
+                    }
+
+                    
+                    try {
+                        engine.awaitTermination(
+                            Duration.ofMillis(200)
+                        );
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        // JMeter is still shutting down.
+                        // Continue checking for forced stop requests.
+                    }
+
+                }
+
+                if (engine.isActive()) {
+
+                    System.err.println(
+                        "Graceful stop timed out; forcing stop"
+                    );
+
+                    engine.stopTest(true);
+
+                    
+                    try {
+                        engine.awaitTermination(
+                            Duration.ofSeconds(5)
+                        );
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        System.err.println(
+                            "JMeter did not terminate within 5 seconds"
+                        );
+                    }
+
+                }
+
+                if (engine.isActive()) {
+                    System.err.println(
+                        "JMeter remains active after forced stop"
+                    );
+                }
+
+            } finally {
+
+                shutdownListener.close();
+            }
         }
     }
 }
