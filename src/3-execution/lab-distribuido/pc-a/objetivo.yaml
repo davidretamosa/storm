@@ -3,6 +3,7 @@
 # (una imagen de cualquier lenguaje o un .jar):
 #   __IMAGEN__    imagen de la app             __POLITICA__  cuándo descargarla
 #   __PUERTO__    puerto en el que escucha     __SONDA__     cómo saber que está lista
+#   __REPLICAS__  cuántas réplicas (pods)      __CPU__       CPU de cada réplica (límite)
 # Se llama siempre "objetivo". JMeter (clúster 1) la ataca desde fuera por el NodePort:
 # host=192.168.10.1 port=30081.
 apiVersion: apps/v1
@@ -11,7 +12,7 @@ metadata:
   name: objetivo
   namespace: lab-jmeter
 spec:
-  replicas: 1
+  replicas: __REPLICAS__
   selector:
     matchLabels:
       app: objetivo
@@ -36,13 +37,16 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
-          # La bankapp llegó a ~1-1,4 GB en las pruebas pico y estrés: 2 GiB da margen a una app
-          # mediana. Para apps más grandes, cambiar el límite aquí.
+          # Recursos de CADA réplica (en total: réplicas × esto). La CPU la elige desplegar.sh
+          # (--cpu, por defecto 1): se reserva y es también el máximo, como en producción, donde
+          # cada réplica tiene su límite. La bankapp llegó a ~1-1,4 GB en las pruebas pico y
+          # estrés: 2 GiB da margen a una app mediana. Para apps más grandes, cambiar aquí.
           resources:
             requests:
-              cpu: 500m
+              cpu: __CPU__
               memory: 512Mi
             limits:
+              cpu: __CPU__
               memory: 2Gi
 ---
 apiVersion: v1
