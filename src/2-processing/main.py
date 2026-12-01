@@ -14,7 +14,7 @@ from jar_parser.parser import compare_with_logs, parse_jar, read_jar_classes
 from jmx_generator.generator import generate_jmx
 from log_parser.parser import parse_logs
 from traffic_model.body_rules import hide_unique_values, learn_body_rules
-from traffic_model.correlation import build_correlation
+from traffic_model.correlation import build_correlation, strip_own_ids, unlinked_params
 from traffic_model.habitual import concurrency_curve, write_side_file
 from traffic_model.dto_bodies import add_dto_bodies
 from traffic_model.markov import build_markov_model
@@ -148,11 +148,20 @@ def main() -> None:
     profile = predict_traffic_scale(df_logs)
     curve = concurrency_curve(df_logs) if opts.habitual_traffic else None
     correlation = build_correlation(model, bodies)
+    # Los POST que crean algo no mandan su propio id (lo pone la app)
+    bodies = strip_own_ids(bodies, correlation)
     print(f"{len(model['states'])} estados en la cadena de Markov; {profile['vusers']} usuarios virtuales.")
     print(f"{len(path_params)} peticiones con parámetros de ruta; "
       f"{len(query_params)} con parámetros de consulta; "
       f"{len(bodies)} con cuerpo JSON.")
     print(f"Correlación: {len(correlation['creates'])} peticiones crean algo; sus ids se reutilizan en la sesión.")
+    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba
+    sin_origen = unlinked_params(model, correlation, path_params)
+    if sin_origen:
+        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree) "
+              "y se saltarán en la prueba:")
+        for state in sin_origen:
+            print(f"   - {state}")
 
     print("--- 3. GENERACIÓN DEL ESCENARIO ---")
     generate_jmx(
