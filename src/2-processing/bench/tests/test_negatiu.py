@@ -1,9 +1,10 @@
 """Prova en negatiu (RUMB § 4.1): sense cap flag, el .jmx de main.py és byte a byte el de la base.
 
-Els 5 hashos es van mesurar sobre f4a299f (la reforma de la Maria, base de feature/processing-ia2), dues
-vegades en processos separats (van coincidir), amb PYTHONHASHSEED=0, en un entorn virtual nou fet amb
-src/2-processing/requirements.txt (+ scipy, que només fa servir el banc), el 2026-11-17. Si un hash canvia,
-o alguna cosa ha tocat la cadena amb els flags apagats, o l'entorn no és el mateix: mira MEASURED_WITH.
+La base és dc84d42 (la punta de la Nerea, origin/feature/processing-nc, que ja porta la reforma de la Maria;
+Addenda 3 de la D-8). Els 5 hashos es van mesurar sobre dc84d42, dues vegades en processos separats (van
+coincidir), amb PYTHONHASHSEED=0, en un entorn virtual nou amb les versions de MEASURED_WITH (+ scikit-learn
+1.9.1), el 2026-12-01. Si un hash canvia, o alguna cosa ha tocat la cadena amb els flags apagats, o l'entorn
+no és el mateix: mira MEASURED_WITH.
 """
 import importlib.metadata
 import platform
@@ -13,14 +14,14 @@ import pytest
 from bench.tests.support import INPUTS, generate, sha256
 
 # On es van mesurar els hashos
-MEASURED_WITH = {"python": "3.15.1", "numpy": "2.5.5", "pandas": "3.1.1", "scipy": "1.18.1", "jinja2": "3.1.6"}
+MEASURED_WITH = {"python": "3.15.2", "numpy": "2.5.5", "pandas": "3.1.2", "scipy": "1.18.1", "jinja2": "3.1.6"}
 
 EXPECTED = {
-    "logs": "b37cdb5251e2274c74fb38398c01aed1971353e6fcc41d959ab243b0ffc4b769",
-    "jar": "6d20f1afbe9f4a970a78702b047c88fc82dfaf7cbc6a98d44c599d734ce95853",
-    "logs+jar": "b8ec350eb6ccbf0ede1116e9332af38d715c08db268ed053717fee3332968e4e",
-    "logs+jar+session": "c49dd6ff79d6af3dcafa39fe7940e571c1245207de2bc35bddb358647a0b51e8",
-    "bankapp+session": "bc455ae7a2a6ab7f6d526bcd9efdaa753796cac39c21512faa533208355f37ee",
+    "logs": "376b158e6eeae148e27faa1b0d41dd75226e915027a30da96193961986cb5804",
+    "jar": "b44e2bdd7cf5a89ee138d5798df1f9ed27759d81eaa655c533d650ba173a26a9",
+    "logs+jar": "a5125c1a70e45f6ad63a4acceae22ce83f513cf8b433a9a972d588a6c4ab677d",
+    "logs+jar+session": "262e60cd34c754c43adf936a2a2a6239fb21be1526d2663139ae4aa01f78d606",
+    "bankapp+session": "b832ba53f86cb736f3165c165960b1bb4a10994089627ab8c019075616e7abdf",
 }
 
 
