@@ -1380,3 +1380,22 @@ def test_picker_json_is_ascii_and_needs_its_keys(tmp_path):
             generator._visit_group_script("{}", [group])
     finally:
         generator._groovy = real
+
+
+def test_embedded_model_reads_a_model_in_pieces(tmp_path):
+    """Un modelo general de más de MAX_LITERAL_CHARS va en trozos (['''...''', ...].join(''), _groovy de
+    jmx_generator/generator.py): embedded_model lo recupera idéntico, con ' y \\ partidos entre trozos."""
+    from jmx_generator.generator import MAX_LITERAL_CHARS
+    model, think_times, profile = small_inputs()
+    # Las comillas y las barras se repiten hasta pasar del límite: los cortes caen sobre ellas
+    note = ("a'b''' c\\d \\' é\U0001F600 " * (MAX_LITERAL_CHARS // 10))
+    model = {**model, "note": note}
+    plan = tmp_path / "pieces.jmx"
+    generate_jmx(copy.deepcopy(model), think_times, profile, str(plan))
+    script = jsr223_scripts(plan)[FIRST]
+    expression = embedded_literal(script)
+    assert expression.startswith("[") and expression.endswith("].join('')")
+    assert len(LITERAL.findall(expression)) > 1                     # de verdad va en trozos
+    general = embedded_model(script)
+    assert general["note"] == note
+    assert general["states"] == model["states"]
