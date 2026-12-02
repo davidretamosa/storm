@@ -11,6 +11,7 @@ import groovy.json.JsonOutput
 import javax.script.Compilable
 import javax.script.ScriptEngineManager
 import org.apache.jmeter.samplers.SampleResult
+import org.apache.jmeter.threads.JMeterContextService
 import org.apache.jmeter.threads.JMeterVariables
 
 def dir = new File(args[0])
@@ -40,6 +41,7 @@ def run = { name ->
     def bindings = engine.createBindings()
     bindings.put("vars", vars)
     bindings.put("props", props)
+    bindings.put("ctx", JMeterContextService.getContext())   // como en JMeter (hilo 0): next_request.groovy lo lee
     bindings.put("prev", prev)
     bindings.put("log", log)
     compiled[name].eval(bindings)
