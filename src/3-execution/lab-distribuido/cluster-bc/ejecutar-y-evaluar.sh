@@ -39,8 +39,10 @@ fi
 # Los planes de 2-processing esperan entre petición y petición la pausa observada en los
 # logs (stormThinkMs). La propiedad factor_pausa del escenario la escala: 1 = pausas reales
 # (por defecto), 0 = sin pausas, cada usuario aprieta al máximo (escenario rotura).
+# Opcional (lo usa la calibración de dimensionar.sh): los primeros usuarios_rapidos usuarios de
+# cada worker usan factor_rapido en vez de factor_pausa (pausas cortas), y el resto, factor_pausa.
 if grep -q 'Long.parseLong(vars.get("stormThinkMs") ?: "0")' "$COPIA"; then
-  sed -i 's|Long.parseLong(vars.get("stormThinkMs") ?: "0")|Math.round(Long.parseLong(vars.get("stormThinkMs") ?: "0") * Double.parseDouble(props.getProperty("factor_pausa", "1")))|' "$COPIA"
+  sed -i 's|Long.parseLong(vars.get("stormThinkMs") ?: "0")|Math.round(Long.parseLong(vars.get("stormThinkMs") ?: "0") * Double.parseDouble(Integer.parseInt(props.getProperty("usuarios_rapidos", "0")) > ctx.getThreadNum() ? props.getProperty("factor_rapido", "1") : props.getProperty("factor_pausa", "1")))|' "$COPIA"
 fi
 
 # Modo distribuido: WORKERS trae las IPs de los workers separadas por comas (vacío = normal)

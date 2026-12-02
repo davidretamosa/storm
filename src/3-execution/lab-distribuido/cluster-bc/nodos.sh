@@ -21,7 +21,7 @@ esac
 
 NODOS=$(kubectl get nodes -l rol=worker -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
 if [ -z "$NODOS" ]; then
-  echo "Ningún nodo tiene la label rol=worker: kubectl label node <nodo> rol=worker" >&2
+  echo "No node has the label rol=worker: kubectl label node <node> rol=worker" >&2
   exit 1
 fi
 
@@ -62,9 +62,9 @@ done > /tmp/nodos.$$
 if [ "$DATOS" = si ]; then
   cat /tmp/nodos.$$
 else
-  echo "=== NODOS DE INYECCIÓN (rol=worker) ==="
+  echo "=== INJECTION NODES (rol=worker) ==="
   awk '
-    BEGIN { printf "%-12s %10s %11s %11s %12s\n", "Nodo", "CPU total", "CPU libre", "RAM total", "RAM libre" }
+    BEGIN { printf "%-12s %10s %11s %11s %12s\n", "Node", "CPU total", "CPU free", "RAM total", "RAM free" }
     { printf "%-12s %10.1f %11.1f %8.1f GB %9.1f GB\n", $1, $2, $3, $4 / 1024, $5 / 1024
       c += $3; m += $5 }
     END { printf "%-12s %10s %11.1f %11s %9.1f GB\n", "TOTAL", "", c, "", m / 1024 }' /tmp/nodos.$$
