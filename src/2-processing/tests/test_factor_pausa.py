@@ -3,6 +3,7 @@
 Con JMeter real contra el servidor eco: un log de sesiones con pausas de 1 s entre peticiones, y se miden
 en el .jtl los huecos entre una petición y la siguiente del mismo hilo.
 """
+import html
 import json
 import subprocess
 import sys
@@ -94,7 +95,11 @@ def run_plan(plan, name, properties):
 
 
 def test_plan_has_no_lab_text(plan):
-    assert plan[0].read_text(encoding="utf-8").count(LAB_TEXT) == 0
+    # Tal cual (lo que ve el sed) y desescapado (lo que ve Groovy: Jinja escribe las " como &#34;)
+    text = plan[0].read_text(encoding="utf-8")
+    assert text.count(LAB_TEXT) == 0
+    assert html.unescape(text).count(LAB_TEXT) == 0
+    assert "factor_pausa" in html.unescape(text)
 
 
 @needs_jmeter

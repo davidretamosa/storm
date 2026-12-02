@@ -376,7 +376,7 @@ jmeter -n -t plan.jmx -Jcurva_horaria=1 -Jrampup=0 -Jduration=300 -Jvusers=10
 ### `factor_pausa` y `factor_rapido`
 
 Propiedades de JMeter que usa el laboratorio (`3-execution`) para escalar las pausas entre peticiones. Las aplica el propio plan (`next_request.groovy`), **siempre**, con o sin capa de IA:
-- `factor_pausa` (por defecto `1`): multiplica la pausa observada. `0` = sin pausas, cada usuario aprieta al máximo (escenario `rotura`).
+- `factor_pausa` (por defecto `1`): multiplica la pausa entre peticiones (la observada en los logs o la de `--default-pause`). `0` = sin pausas, cada usuario aprieta al máximo (escenario `rotura`).
 - `usuarios_rapidos` (por defecto `0`) y `factor_rapido` (por defecto `1`): los hilos con número por debajo de `usuarios_rapidos` usan `factor_rapido` en vez de `factor_pausa` (la calibración de `dimensionar.sh`).
 
 Sin ninguna de estas propiedades, la pausa es exactamente la de antes. Ejemplo: `-Jfactor_pausa=0`.
@@ -389,7 +389,7 @@ PYTHONHASHSEED=0 .venv/Scripts/python.exe -m pytest tests bench/tests       # + 
 ```
 
 - `pytest` solo ejecuta `tests/`. Los tests del banco y la prueba en negativo están en `bench/tests` y hay que pasarlos con `PYTHONHASHSEED=0`.
-- Los tests con JMeter real (`tests/test_habitual_traffic.py`, `test_realistic_bodies.py`, `test_visit_groups.py`, `test_factor_pausa.py`) se saltan si no hay JMeter (`~/jmeter/apache-jmeter-5.6.3/bin/jmeter` o `JMETER_BIN`); `test_factor_pausa.py`, también si no hay Java.
+- Los tests con JMeter real (`tests/test_habitual_traffic.py`, `test_realistic_bodies.py`, `test_visit_groups.py`, `test_factor_pausa.py`) se saltan si no hay JMeter (`~/jmeter/apache-jmeter-5.6.3/bin/jmeter` o `JMETER_BIN`); algunos (p. ej. `test_factor_pausa.py`, o los de Groovy de `test_realistic_bodies.py`), también si no hay Java.
 - La prueba en negativo compara 5 hashes del `.jmx`, que **dependen de las versiones de las librerías**: están anotadas en `MEASURED_WITH` (`bench/tests/test_negatiu.py`). Con otras versiones puede fallar sin que nada esté mal.
 
 ### El banco (`bench/`)

@@ -307,6 +307,7 @@ Cuando decidáis una, apuntad la decisión aquí y pasadla a la [sección 7](#7-
 **Recomendación:** b). Es la forma más clara de que el `.jar` aporte algo al `.jmx`.
 
 > **Ahora:** con `--realistic-bodies` y `--jar`, las peticiones sin campos en los logs salen del DTO del `.jar`, con valores sintéticos que respetan sus validaciones estándar (`traffic_model/dto_bodies.py`; `README.md`, sección 7).
+
 **Hay que decidir también:** qué valores por defecto usar para cada tipo (número, texto, fecha, booleano).
 
 ### D4. Correlación entre peticiones
