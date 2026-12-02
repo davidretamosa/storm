@@ -12,7 +12,7 @@ eco) i, per als fils actius, el .jtl de JMeter. Distàncies: 0 = idèntic.
 - seqüències: Jensen-Shannon entre els parells (petició, següent) incloent-hi l'inici i el final de sessió;
 - fils actius: sessions simultànies del log contra fils actius del .jtl (mitjana i pic).
 
-scipy es carrega aquí dins: no és al requirements.txt de l'equip i només el banc el necessita.
+scipy es carrega aquí dins: només el banc el necessita (és al requirements.txt).
 """
 import numpy as np
 import pandas as pd

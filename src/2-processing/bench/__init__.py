@@ -8,8 +8,8 @@
 - bankapp.py:     la bankapp d'origin/develop, treta amb git archive a l'espai temporal;
 - run.py:         R execucions (aparellades si es comparen dos plans) amb interval de confiança.
 
-Els plans es fan amb main.py. Les mètriques necessiten scipy, que no és al requirements.txt de l'equip:
-s'instal·la a part a l'entorn virtual (pip install scipy).
+Els plans es fan amb main.py. Les mètriques necessiten scipy, que és al requirements.txt
+(pip install -r requirements.txt).
 
 Ús, des de src/2-processing: python -m bench --help
 """
