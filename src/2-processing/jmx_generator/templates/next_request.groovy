@@ -35,6 +35,14 @@ def pauses = model.think_time_ms[current]?.get(next)
 long pauseMs = pauses ?
     (pauses[ThreadLocalRandom.current().nextInt(pauses.size())] as long) : 0L
 
+// Escalar la pausa con las propiedades del laboratorio (por defecto 1 = pausa observada):
+// los primeros usuarios_rapidos hilos usan factor_rapido y el resto factor_pausa (0 = sin pausas)
+double pauseFactor = Double.parseDouble(
+    Integer.parseInt(props.getProperty("usuarios_rapidos", "0")) > ctx.getThreadNum()
+        ? props.getProperty("factor_rapido", "1")
+        : props.getProperty("factor_pausa", "1"))
+pauseMs = Math.round(pauseMs * pauseFactor)
+
 if (pauseMs > 0) {
     try {
         Thread.sleep(pauseMs)
