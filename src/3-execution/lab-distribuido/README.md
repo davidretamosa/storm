@@ -42,11 +42,13 @@ la construye GitHub Actions), `src/1-input/java-app-mock/logs/bankapp.jsonl` (lo
 | Ubuntu Server (pcb, pcc) | 26.04.1 LTS |
 | k3s | v1.37.2+k3s1 (sin traefik ni servicelb) |
 | Imágenes storm (`ghcr.io/davidretamosa/storm-bankapp`, `storm-lab-jmeter`) | `sha-d1f458f` (develop, 13/11/2026). Recetas: `src/3-execution/bankapp/Dockerfile` y `src/3-execution/lab-jmeter/jmeter/Dockerfile`, publicadas por `.github/workflows/imagenes.yml` |
+| Imagen de la parada (`ghcr.io/davidretamosa/storm-parada`) | `sha-cbc0b85` (develop, 26/11/2026). Receta: `cluster-bc/parada/` (copia de la de develop, que es la que publica `.github/workflows/imagenes.yml`) |
 | Grafana / InfluxDB / Prometheus / busybox | 11.3.0 / 1.8.10 / v2.53.0 / 1.36 |
 | Docker Desktop Kubernetes (PC A) | v1.36.1 |
 
 Todas las imágenes usan `imagePullPolicy: IfNotPresent`: si ya están en la máquina, no se descargan.
 Otra versión de las de storm: `ETIQUETA=sha-xxxxxxx ./desplegar.sh` (en `pc-a/` y `cluster-bc/`).
+Otra versión de la parada: `ETIQUETA_PARADA=sha-xxxxxxx ./desplegar.sh` (en `cluster-bc/`).
 
 ## Montarlo (fase actual: todo en un PC con Windows 11 Pro)
 
@@ -149,11 +151,29 @@ sus pods; otros cuellos de botella (base de datos, red, autoescalado) no los ve.
 Los escenarios aceptan dos propiedades opcionales, que usa la calibración: `usuarios_rapidos` (cuántos
 usuarios de cada worker usan `factor_rapido` en vez de `factor_pausa`) y `factor_rapido`.
 
+## Parada de la prueba (botón rojo)
+
+`desplegar.sh` despliega también el servicio de parada (`parada.yaml`, en pcb). Para la prueba en
+marcha subiendo de nivel (parada ordenada, inmediata y, si hace falta, borrar el Job), y la prueba
+queda como **ABORTADA** (no cuenta como superada; `lanzar-prueba.sh` sale con código 3).
+
+- Botón en Grafana: panel "Parada de JMeter" (parada normal y parada fuerte).
+- A mano, desde cualquier PC de la red del lab:
+  ```bash
+  curl -X POST http://192.168.10.2:30082/parar          # parada ordenada
+  curl -X POST http://192.168.10.2:30082/parar-fuerte   # borra el Job ya (puede no haber informe HTML)
+  curl http://192.168.10.2:30082/estado
+  ```
+- Autoparada por métricas (apagada por defecto; en pruebas):
+  `curl -X POST http://192.168.10.2:30082/autoparada -d '{"activa": true}'`. Ver la cabecera de
+  `cluster-bc/parada/parada.py`. Los criterios de pods de la app (`reinicios_pods`,
+  `pods_no_listos`) no funcionan aquí porque la app está en otro clúster (PC A).
+
 ## Demo sin internet
 
 Las imágenes se descargan la primera vez que se usan en cada máquina; después basta con `IfNotPresent`.
 Antes de la demo, con internet: desplegar todo y lanzar al menos una prueba con `--workers 1`
-(así pcb tiene la imagen de JMeter del master y pcc la del worker). Comprobar con
+(así pcb tiene la imagen de JMeter del master y de la parada, y pcc la del worker). Comprobar con
 `sudo k3s crictl images` en pcb y pcc y `docker images` en PC A. Ensayo: apagar el wifi y repetir
 una prueba completa.
 
@@ -177,9 +197,10 @@ Copiados de **develop @ `0851916`** ("Añade escenarios lento, moderado y rapido
 | `cluster-bc/*.yaml`, `*.sh`, `backend-listener.xml`, `escenarios/`, `criterios/objetivo.properties`, `grafana/lab-jmeter-k8s.json` | `src/3-execution/k8s/` (mismo nombre) |
 | `cluster-bc/grafana/datasources.yml`, `dashboards.yml` | `src/3-execution/lab-jmeter/grafana/provisioning/` |
 | `pc-a/desplegar.sh` | `src/3-execution/k8s/desplegar-objetivo.sh` |
+| `cluster-bc/parada.yaml`, `cluster-bc/parada/`, panel "Parada de JMeter" del dashboard y lo de `abortada.txt` en `lanzar-prueba.sh` / `ejecutar-y-evaluar.sh` | **develop @ `cbc0b85`** (botón rojo), `src/3-execution/k8s/` |
 | `pc-a/objetivo.yaml`, `prometheus.yaml`, `almacenamiento.yaml`, `00-namespace.yaml`, `quitar.sh` | `src/3-execution/k8s/` |
 
 ## Pendiente
 
-- Botón rojo (`feature/3-execution-red-button-proxy`) y escenarios nuevos (carga indefinida), cuando lleguen a develop.
+- Escenarios por escalones (`feature/step-scenarios`), cuando se adapten a los workers distribuidos.
 - Réplicas de la bankapp (HPA + metrics-server en PC A).

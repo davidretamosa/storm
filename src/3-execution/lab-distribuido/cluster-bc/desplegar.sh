@@ -23,6 +23,8 @@ cd "$(dirname "$0")"
 NS=lab-jmeter
 REGISTRO=ghcr.io/davidretamosa
 ETIQUETA="${ETIQUETA:-sha-d1f458f}"
+# La parada (botón rojo) se publicó después: va con su propia etiqueta
+ETIQUETA_PARADA="${ETIQUETA_PARADA:-sha-cbc0b85}"
 
 WORKER_RAM=""; WORKER_CPU=""; DEFECTO=no; FORZAR=no
 while [ $# -gt 0 ]; do
@@ -109,8 +111,9 @@ configmap jmeter-escenarios --from-file=escenarios/
 configmap jmeter-scripts --from-file=ejecutar-y-evaluar.sh --from-file=backend-listener.xml
 configmap grafana-datasources --from-file=grafana/datasources.yml
 configmap grafana-dashboards --from-file=grafana/dashboards.yml --from-file=grafana/lab-jmeter-k8s.json
+configmap parada-codigo --from-file=parada/parada.py
 
-echo "2/3 Desplegando discos, InfluxDB, Grafana y workers de JMeter (imágenes storm: $ETIQUETA)..."
+echo "2/3 Desplegando discos, InfluxDB, Grafana, workers de JMeter y parada (imágenes storm: $ETIQUETA, parada: $ETIQUETA_PARADA)..."
 kubectl apply -f almacenamiento.yaml -f influxdb.yaml -f grafana.yaml
 # Workers de JMeter: se crean a 0 y lanzar-prueba.sh --workers N los arranca.
 # El Job de cada prueba (master) usa la misma imagen que ellos.
@@ -119,9 +122,13 @@ kubectl apply -f almacenamiento.yaml -f influxdb.yaml -f grafana.yaml
 sed -e "s|__IMAGEN_JMETER__|$REGISTRO/storm-lab-jmeter:$ETIQUETA|" -e "s|__HEAP__|$HEAP|" \
     -e "s|__CPU_RESERVA__|$CPU_RESERVA|" -e "s|__RAM_RESERVA__|$RAM_RESERVA|" -e "s|__RAM_LIMITE__|$RAM_LIMITE|" \
     -e "s|__CPU_LIMITE__|$CPU_LIMITE|" -e '/cpu: *$/d' jmeter-workers.yaml | kubectl apply -f -
+# Servicio de parada (botón rojo): en el nodo controller, NodePort 30082
+sed "s|__IMAGEN_PARADA__|$REGISTRO/storm-parada:$ETIQUETA_PARADA|" parada.yaml | kubectl apply -f -
+# Reinicia la parada para que cargue parada.py si ha cambiado (no se hace durante una prueba)
+kubectl -n "$NS" rollout restart deploy/parada >/dev/null
 
 echo "3/3 Esperando a que todo esté listo..."
-for d in resultados influxdb grafana; do
+for d in resultados influxdb grafana parada; do
   kubectl -n "$NS" rollout status deploy/"$d" --timeout=300s
 done
 
@@ -129,6 +136,7 @@ IP_CONTROLLER=$(kubectl get nodes -l rol=controller -o jsonpath='{.items[0].stat
 echo
 echo "Clúster 1 listo:"
 echo "  Grafana: http://$IP_CONTROLLER:30000/d/lab-jmeter-k8s  (admin / admin)"
+echo "  Parada:  http://$IP_CONTROLLER:30082/estado  (POST /parar; botón rojo en Grafana)"
 echo "  Cada worker de JMeter: reserva ${CPU_RESERVA} de CPU y ${RAM_RESERVA}; límite ${RAM_LIMITE}${CPU_LIMITE:+ y $CPU_LIMITE de CPU}; Java $HEAP"
 echo "  (para cambiarlo: ./dimensionar.sh propone y ./desplegar.sh --worker-ram ... --worker-cpu ... lo aplica)"
 echo "Siguiente: ./cargar-plan.sh <plan.jmx> y ./lanzar-prueba.sh <escenario> externo --workers 1"

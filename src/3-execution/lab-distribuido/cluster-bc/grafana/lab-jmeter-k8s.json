@@ -611,6 +611,148 @@
         "minVizHeight": 75
       },
       "description": "Memoria que usa ahora cada pod (app de prueba, app objetivo y JMeter), sobre 2 GiB (el límite de la app objetivo). Naranja a partir del 70 %, rojo a partir del 90 %."
+    },
+    {
+      "id": 14,
+      "datasource": {"type": "datasource", "uid": "grafana"},
+      "targets": [{"refId": "A", "datasource": {"type": "datasource", "uid": "grafana"}, "queryType": "randomWalk"}],
+      "title": "Parada de JMeter",
+      "type": "canvas",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "inlineEditing": false,
+        "root": {
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "border": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "elements": [
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "dark-green"
+                }
+              },
+              "config": {
+                "align": "center",
+                "api": {
+                  "contentType": "application/json",
+                  "data": "{\"motivo\":\"desde grafana\"}",
+                  "endpoint": "http://192.168.10.2:30082/parar",
+                  "headerParams": [],
+                  "method": "POST",
+                  "queryParams": []
+                },
+                "color": {
+                  "fixed": "#F0F4FD"
+                },
+                "size": 20,
+                "style": {
+                  "variant": "primary"
+                },
+                "text": {
+                  "fixed": "PARADA ORDENADA",
+                  "mode": "fixed"
+                }
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "Parada ordenada",
+              "placement": {
+                "height": 58,
+                "left": 16,
+                "top": 70,
+                "width": 245
+              },
+              "type": "button"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "dark-red"
+                }
+              },
+              "config": {
+                "align": "center",
+                "api": {
+                  "contentType": "application/json",
+                  "data": "{\"motivo\":\"desde grafana parada fuerte\"}",
+                  "endpoint": "http://192.168.10.2:30082/parar-fuerte",
+                  "headerParams": [],
+                  "method": "POST",
+                  "queryParams": []
+                },
+                "color": {
+                  "fixed": "#F0F4FD"
+                },
+                "size": 20,
+                "style": {
+                  "variant": "destructive"
+                },
+                "text": {
+                  "fixed": "PARADA FUERTE",
+                  "mode": "fixed"
+                }
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "Parada fuerte",
+              "placement": {
+                "height": 58,
+                "left": 280,
+                "top": 70,
+                "width": 245
+              },
+              "type": "button"
+            }
+          ],
+          "name": "Controles de parada",
+          "placement": {
+            "height": 100,
+            "left": 0,
+            "rotation": 0,
+            "top": 0,
+            "width": 100
+          },
+          "type": "frame"
+        },
+        "showAdvancedTypes": true,
+        "tooltip": {
+          "disableForOneClick": false,
+          "mode": "single"
+        },
+        "zoomToContent": false
+      },
+      "description": "Parada ordenada: conserva el flujo de cierre del test. Parada fuerte: borra el Job y fuerza la eliminación del pod; puede perderse el informe HTML."
     }
   ],
   "templating": {
