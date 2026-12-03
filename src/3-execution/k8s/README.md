@@ -153,6 +153,7 @@ siempre el mismo.
 |---|---|---|---|---|
 | `humo`   | 2   | 5 s   | 30 s  | ¿Funciona todo? |
 | `normal` | 20  | 30 s  | 3 min | ¿Aguanta el día a día con holgura? |
+| `habitual` | 20, con la curva horaria del log (plan de `2-processing` con la capa de IA) | 0 s | 15 min | ¿Aguanta un día con la forma real del log (valle-pico-valle)? |
 | `pico`   | 80  | 10 s  | 2 min | ¿Qué notan los usuarios con 4 veces más tráfico de golpe? |
 | `estres` | 150 | 4 min | 5 min | ¿En qué punto se dispara el tiempo de respuesta o aparecen errores? |
 | `rotura` | 400, sin pausas | 10 min | 10 min | ¿Dónde está el límite de la app y qué se rompe primero? |

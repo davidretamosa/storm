@@ -10,15 +10,20 @@ import argparse
 
 import numpy as np
 
-from jar_parser.parser import compare_with_logs, parse_jar
+from jar_parser.parser import compare_with_logs, parse_jar, read_jar_classes
 from jmx_generator.generator import generate_jmx
 from log_parser.parser import parse_logs
-from traffic_model.correlation import build_correlation
+from traffic_model.body_rules import hide_unique_values, learn_body_rules
+from traffic_model.correlation import build_correlation, strip_own_ids, unlinked_params
+from traffic_model.habitual import concurrency_curve, write_side_file
+from traffic_model.dto_bodies import add_dto_bodies
 from traffic_model.markov import build_markov_model
-from traffic_model.payloads import build_body_models, build_path_params
+from traffic_model.payloads import build_body_models, build_path_params, build_query_params
 from traffic_model.scaling import predict_traffic_scale
 from traffic_model.session import build_session_config, remove_session_requests
 from traffic_model.think_time import add_default_pauses, build_think_times
+from traffic_model.visit_groups import build_group_models, describe, describe_models, find_visit_groups
+from traffic_model.headers import build_header_models
 
 
 def pause_range(text):
@@ -28,6 +33,31 @@ def pause_range(text):
         return [int(low * 1000)]
     return [int(round(v)) for v in np.linspace(low * 1000, high * 1000, 5)]
     #dona 5 números repartits igualment entre low y high i després jmeter agafa un a latzar a cada pausa
+
+def resolve_ai_flags(opts) -> None:
+    """Deja cada mejora de la capa de IA a True o False (D-8, Addenda 5).
+
+    1. Si la opción se ha pasado explícitamente (--x o --no-x), se queda así.
+    2. Si no, con --sin-ia, False.
+    3. Si no, True, salvo los bodies sin --logs: con el .jar solo empeoran el plan.
+    """
+    for name in ("habitual_traffic", "visit_groups", "realistic_bodies"):
+        if getattr(opts, name) is not None:
+            continue
+        if opts.sin_ia:
+            setattr(opts, name, False)
+        elif name == "realistic_bodies" and not opts.logs:
+            setattr(opts, name, False)
+        else:
+            setattr(opts, name, True)
+
+
+def ai_summary(opts) -> str:
+    """La línea del resumen con el estado de la capa de IA."""
+    yes_no = lambda on: "sí" if on else "no"
+    return (f"Capa de IA: grupos {yes_no(opts.visit_groups)}, bodies {yes_no(opts.realistic_bodies)}, "
+            f"habitual {yes_no(opts.habitual_traffic)}")
+
 
 def main() -> None:
     args = argparse.ArgumentParser(description="Genera un plan de JMeter a partir de logs y/o del .jar de la aplicación.")
@@ -48,7 +78,30 @@ def main() -> None:
                       help="ruta del POST que inicia sesión, si no es /api/sessions")
     args.add_argument("--session-users",
                       help="usuarios con los que iniciar sesión, p. ej. 1,2,3 (por defecto, los de los logs)")
+    args.add_argument(
+        "--allowed-headers",
+        default="",
+        help="Cabeceras HTTP permitidas, separadas por comas"
+    )
+    args.add_argument("--habitual-traffic", action=argparse.BooleanOptionalAction, default=None,
+                      help="tráfico habitual (capa de IA): los {id} de las rutas solo de las respuestas 2xx, "
+                           "el fichero <plan>.jmx.ai.json (duraciones p50/p95, errores 4xx/5xx y curva horaria) "
+                           "y la curva horaria en el plan, apagada salvo -Jcurva_horaria=1. "
+                           "Por defecto: sí; se apaga con --no-habitual-traffic o --sin-ia")
+    args.add_argument("--visit-groups", action=argparse.BooleanOptionalAction, default=None,
+                      help="agrupa las sesiones del log en tipos de visita y hace un modelo para cada uno. "
+                           "Por defecto: sí; se apaga con --no-visit-groups o --sin-ia")
+    args.add_argument("--realistic-bodies", action=argparse.BooleanOptionalAction, default=None,
+                      help="cuerpos JSON realistas (capa de IA): el modelo de los bodies sale solo de las peticiones 2xx; "
+                           "con --jar, las peticiones sin campos en los logs salen del DTO; "
+                           "aprende cuantiles, campos distintos y campos únicos, "
+                           "y JMeter corrige cada body justo antes de enviarlo. "
+                           "Por defecto: sí con --logs, no con el .jar solo; se apaga con --no-realistic-bodies o --sin-ia")
+    args.add_argument("--sin-ia", action="store_true",
+                      help="apaga las tres mejoras de la capa de IA: el plan del equipo, byte a byte. "
+                           "Por defecto: no. Una mejora pedida explícitamente (p. ej. --visit-groups) manda sobre --sin-ia")
     opts = args.parse_args()
+    resolve_ai_flags(opts)
 
     if not opts.logs and not opts.jar:
         args.error("hace falta --logs, --jar o los dos")
@@ -74,6 +127,8 @@ def main() -> None:
         for request in coverage["unknown"]:
             print(f"  - En los logs pero no en el .jar: {request}")
 
+    # El log tal como se ha leído, con las peticiones de sesión: duraciones y errores de --habitual-traffic
+    df_read = df_logs
     # Si la app pide iniciar sesión, JMeter lo hará al principio de cada sesión:
     # las peticiones de sesión no forman parte del modelo
     session = None
@@ -88,18 +143,73 @@ def main() -> None:
     model = build_markov_model(df_logs, opts.min_probability, opts.max_steps,
                                endpoints=endpoints, jar_weight=opts.jar_weight)
     think_times = add_default_pauses(build_think_times(df_logs), model, pause_range(opts.default_pause))
-    path_params = build_path_params(df_logs)
-    bodies = build_body_models(df_logs, endpoints)
+    visit_groups = None
+    if opts.visit_groups:
+        chain = {"min_probability": opts.min_probability, "endpoints": endpoints, "jar_weight": opts.jar_weight}
+        groups, report = find_visit_groups(df_logs, chain)
+        print(f"Grupos de visita: {describe(report)}")
+        if len(set(groups.values())) > 1:
+            visit_groups = build_group_models(df_logs, groups, model, chain, pause_range(opts.default_pause))
+            print(f"  {describe_models(visit_groups)}")
+    path_params = build_path_params(df_logs, only_2xx=opts.habitual_traffic)
+    query_params = build_query_params(df_logs)
+    allowed_headers = [
+        name.strip().lower()
+        for name in opts.allowed_headers.split(",")
+        if name.strip()
+    ]
+    
+    header_models = build_header_models(
+        df_logs,
+        allowed_headers
+    )
+    print(f"{len(header_models)} peticiones con cabeceras HTTP.")
+    bodies = build_body_models(df_logs, endpoints, only_2xx=opts.realistic_bodies)
+    dto_unique = {}
+    if opts.realistic_bodies and opts.jar:
+        replaced, dto_unique = add_dto_bodies(bodies, df_logs, endpoints, read_jar_classes(opts.jar))
+        print(f"Bodies realistas: {len(replaced)} peticiones con el body del DTO del .jar.")
+    body_rules = None
+    if opts.realistic_bodies:
+        body_rules = learn_body_rules(df_logs, bodies, dto_unique)
+        hide_unique_values(bodies, body_rules)
+        print(f"Bodies realistas: reglas en {len(body_rules)} peticiones "
+              f"({sum(1 for r in body_rules.values() if r['numbers'])} con cuantiles, "
+              f"{sum(1 for r in body_rules.values() if r['different'])} con campos distintos, "
+              f"{sum(1 for r in body_rules.values() if r['unique'])} con campos únicos).")
     profile = predict_traffic_scale(df_logs)
+    curve = concurrency_curve(df_logs) if opts.habitual_traffic else None
     correlation = build_correlation(model, bodies)
+    # Los POST que crean algo no mandan su propio id (lo pone la app)
+    bodies = strip_own_ids(bodies, correlation)
     print(f"{len(model['states'])} estados en la cadena de Markov; {profile['vusers']} usuarios virtuales.")
-    print(f"{len(path_params)} peticiones con parámetros de ruta; {len(bodies)} con cuerpo JSON.")
+    print(f"{len(path_params)} peticiones con parámetros de ruta; "
+      f"{len(query_params)} con parámetros de consulta; "
+      f"{len(bodies)} con cuerpo JSON.")
     print(f"Correlación: {len(correlation['creates'])} peticiones crean algo; sus ids se reutilizan en la sesión.")
+    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba
+    sin_origen = unlinked_params(model, correlation, path_params)
+    if sin_origen:
+        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree) "
+              "y se saltarán en la prueba:")
+        for state in sin_origen:
+            print(f"   - {state}")
 
     print("--- 3. GENERACIÓN DEL ESCENARIO ---")
-    generate_jmx(model, think_times, profile, opts.output, opts.host, opts.port, path_params, bodies, correlation,
-                 session)
+    generate_jmx(
+        model, think_times, profile, opts.output,
+        opts.host, opts.port, path_params, bodies,
+        correlation, session, query_params=query_params, 
+        header_models=header_models,
+        hourly_curve=curve["values"] if curve else None,
+        visit_groups=visit_groups,
+        body_rules=body_rules,
+    )
     print(f"Plan generado: {opts.output}")
+    if opts.habitual_traffic:
+        side_file = write_side_file(opts.output, df_read, curve)
+        print(f"Tráfico habitual: {side_file}")
+    print(ai_summary(opts))
 
 
 if __name__ == "__main__":
