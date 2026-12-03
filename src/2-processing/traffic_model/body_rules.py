@@ -1,4 +1,4 @@
-"""Bodies realistas (capa de IA, flag --realistic-bodies): las tres reglas que se aprenden del log.
+"""Bodies realistas (capa de IA, por defecto con --logs; se apaga con --no-realistic-bodies o --sin-ia): las tres reglas que se aprenden del log.
 
 Solo de las peticiones que la aplicación aceptó (2xx, traffic_model/status_filter.py). Son genéricas:
 ningún nombre de campo ni de ruta de ninguna aplicación.

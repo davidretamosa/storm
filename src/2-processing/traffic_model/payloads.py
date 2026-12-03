@@ -71,7 +71,7 @@ def build_path_params(df, only_2xx=False):
 
     {"GET /api/accounts/{id}": {"id": [["3", 0.4], ["1", 0.3], ...]}, ...}
 
-    Con only_2xx=True (--habitual-traffic), los valores salen solo de las respuestas 2xx
+    Con only_2xx=True (tráfico habitual, por defecto; se apaga con --no-habitual-traffic o --sin-ia), los valores salen solo de las respuestas 2xx
     (y de las líneas sin código), salvo en las peticiones que no tienen ninguna 2xx.
 
     Sin logs devuelve {}: JMeter usará 1.

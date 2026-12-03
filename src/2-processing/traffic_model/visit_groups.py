@@ -16,7 +16,7 @@ Con más de un grupo, build_group_models() hace un modelo para cada uno (inicio,
 transiciones por código HTTP) con las mismas funciones de la cadena, pero solo con las sesiones del
 grupo. Las transiciones por código solo se guardan si tienen al menos MIN_STATUS_CASES casos.
 
-La función que usa main.py (con --visit-groups) es find_visit_groups(), y describe() es el texto
+La función que usa main.py (por defecto; se apaga con --no-visit-groups o --sin-ia) es find_visit_groups(), y describe() es el texto
 que escribe. Si el log no tiene sesiones no se hacen grupos: el plan es el de la cadena.
 """
 from collections import Counter
@@ -119,7 +119,7 @@ def cluster_sessions(matrix, seed=SEED, max_groups=MAX_GROUPS):
     Devuelve (labels, k, silhouettes), con silhouettes = {k: silueta}. Si no se puede agrupar
     (top < 2), todo es un grupo: (ceros, 1, {}).
     """
-    # Dentro de la función: con --visit-groups apagado, main.py no carga scikit-learn
+    # Dentro de la función: con los grupos apagados (--no-visit-groups o --sin-ia), main.py no carga scikit-learn
     from sklearn.cluster import KMeans
     from sklearn.metrics import silhouette_score
     from sklearn.preprocessing import StandardScaler

@@ -98,10 +98,10 @@ Tests:
 │   ├── payloads.py
 │   ├── scaling.py
 │   ├── status_filter.py      ← capa de IA: solo las peticiones 2xx
-│   ├── habitual.py           ← capa de IA (--habitual-traffic): duraciones, errores y curva horaria
-│   ├── visit_groups.py       ← capa de IA (--visit-groups): grupos de visita
-│   ├── dto_bodies.py         ← capa de IA (--realistic-bodies): bodies desde el DTO del .jar
-│   └── body_rules.py         ← capa de IA (--realistic-bodies): reglas de los bodies
+│   ├── habitual.py           ← capa de IA (tráfico habitual, por defecto): duraciones, errores y curva horaria
+│   ├── visit_groups.py       ← capa de IA (grupos de visita, por defecto)
+│   ├── dto_bodies.py         ← capa de IA (bodies realistas, por defecto): bodies desde el DTO del .jar
+│   └── body_rules.py         ← capa de IA (bodies realistas, por defecto): reglas de los bodies
 │
 ├── jmx_generator/           PASO 3: generar el plan de JMeter
 │   ├── generator.py
@@ -110,9 +110,9 @@ Tests:
 │       ├── markov_common.groovy
 │       ├── session_start.groovy
 │       ├── next_request.groovy
-│       ├── hourly_curve.groovy   ← capa de IA (--habitual-traffic): curva horaria
-│       ├── visit_group.groovy    ← capa de IA (--visit-groups): elige el grupo de cada visita
-│       └── body_fix.groovy       ← capa de IA (--realistic-bodies): corrige el body antes de enviarlo
+│       ├── hourly_curve.groovy   ← capa de IA (tráfico habitual): curva horaria, apagada salvo curva_horaria=1
+│       ├── visit_group.groovy    ← capa de IA (grupos de visita): elige el grupo de cada visita
+│       └── body_fix.groovy       ← capa de IA (bodies realistas): corrige el body antes de enviarlo
 │
 ├── bench/                   CAPA DE IA: banco de pruebas (plan A contra plan B con JMeter real)
 │   └── tests/                 ← incluye la prueba en negativo (test_negatiu.py)
@@ -146,9 +146,10 @@ Lee las opciones de la terminal y ejecuta los 3 pasos. No calcula nada: solo lla
 | `--default-pause` | `1-3` | Pausa en segundos (al azar en ese rango) cuando no hay datos en los logs. `0-0` = sin pausa |
 | `--output` | `output/generated_scenario.jmx` | Dónde se guarda el plan |
 | `--host`, `--port` | `localhost`, `8080` | Contra qué servidor lanzará JMeter las peticiones |
-| `--habitual-traffic` | no | Capa de IA: tráfico habitual (ver [sección 7](#7-capa-de-ia-opcional)) |
-| `--visit-groups` | no | Capa de IA: grupos de visita (ver sección 7) |
-| `--realistic-bodies` | no | Capa de IA: bodies realistas (ver sección 7) |
+| `--habitual-traffic` | sí | Capa de IA: tráfico habitual (ver [sección 7](#7-capa-de-ia-encendida-por-defecto)). Se apaga con `--no-habitual-traffic` |
+| `--visit-groups` | sí | Capa de IA: grupos de visita (ver sección 7). Se apaga con `--no-visit-groups` |
+| `--realistic-bodies` | sí con `--logs`; no con el `.jar` solo | Capa de IA: bodies realistas (ver sección 7). Se apaga con `--no-realistic-bodies` |
+| `--sin-ia` | no | Apaga las tres mejoras de la capa de IA: el plan del equipo, byte a byte. Una mejora pedida explícitamente manda (`--sin-ia --visit-groups` = solo los grupos) |
 
 Al lanzar JMeter se pueden cambiar sin regenerar el plan: `-Jhost=... -Jport=...` (servidor) y `-Jvusers=... -Jrampup=... -Jduration=...` (usuarios virtuales, rampa y duración en segundos).
 | `--min-probability` | `0` (no quita nada) | Opcional: ignorar los caminos muy poco frecuentes |
@@ -322,12 +323,19 @@ Thread Group
 
 ---
 
-## 7. Capa de IA (opcional)
+## 7. Capa de IA (encendida por defecto)
 
-Tres mejoras que van **encima** de la cadena de arriba. Cada una se enciende con su opción de `main.py` y **todas están apagadas por defecto**: sin ninguna de las tres, el `.jmx` es byte a byte el mismo que el de la cadena (lo comprueba la prueba en negativo, `bench/tests/test_negatiu.py`). Se pueden encender juntas.
+Tres mejoras que van **encima** de la cadena de arriba, **encendidas por defecto**: `main.py` sin opciones ya hace el plan con las tres (cada una actúa si hay datos para ella: con el `.jar` solo no hay log ni sesiones, y el `.jmx` sale como el del equipo; solo se añade el `.jmx.ai.json`). La única excepción: sin `--logs` (con el `.jar` solo), los bodies realistas no se encienden por defecto, porque empeoran el plan (ver «Limitaciones de la capa de IA»); con `--realistic-bodies` se encienden igual.
+
+- **`--sin-ia`** apaga las tres: el `.jmx` es byte a byte el mismo que el de la cadena del equipo. Es lo que compara la prueba en negativo (`bench/tests/test_negatiu.py`).
+- **Cada una se apaga sola** con `--no-habitual-traffic`, `--no-visit-groups` o `--no-realistic-bodies`.
+- **Las opciones de antes siguen valiendo** (`--habitual-traffic`, `--visit-groups`, `--realistic-bodies`), y una mejora pedida explícitamente manda sobre `--sin-ia`: `--sin-ia --visit-groups` hace solo los grupos.
+- `main.py` escribe al final del resumen qué lleva el plan: `Capa de IA: grupos sí|no, bodies sí|no, habitual sí|no`.
+- **La curva horaria** va dentro del plan, pero **apagada**: se enciende con el escenario `habitual` del laboratorio (`3-execution/k8s/escenarios/habitual.properties`) o con `-Jcurva_horaria=1 -Jrampup=0`.
 
 ```bash
-.venv/Scripts/python.exe main.py --logs logs/access.log --jar app.jar --habitual-traffic --visit-groups --realistic-bodies
+.venv/Scripts/python.exe main.py --logs logs/access.log --jar app.jar            # con las tres mejoras
+.venv/Scripts/python.exe main.py --logs logs/access.log --jar app.jar --sin-ia   # el plan del equipo
 ```
 
 ### `--habitual-traffic` — tráfico habitual
@@ -337,7 +345,7 @@ Tres mejoras que van **encima** de la cadena de arriba. Cada una se enciende con
 - **Qué cambia en el `.jmx`:** los `path_params` (solo 2xx) y, si el log tiene sesiones, un `Flow Control Action` «STORM-IA: curva horaria» con un temporizador Groovy que solo actúa con `-Jcurva_horaria=1`.
 - **Ficheros:** `traffic_model/habitual.py`, `traffic_model/status_filter.py`, `traffic_model/payloads.py` (`only_2xx`), `jmx_generator/templates/hourly_curve.groovy`.
 
-**La curva horaria.** Apagada salvo que JMeter se lance con `-Jcurva_horaria=1` (cualquier otro valor, o ninguno: apagada, y el plan hace la carga constante de siempre). Encendida:
+**La curva horaria.** Apagada salvo que JMeter se lance con `-Jcurva_horaria=1`, que es lo que hace el escenario `habitual` del laboratorio (cualquier otro valor, o ninguno: apagada, y el plan hace la carga constante de siempre). Encendida:
 - el log entero se comprime en `duration` (la duración de la prueba), en franjas iguales;
 - en cada franja solo trabajan tantos hilos como sesiones abiertas tenía el log, en proporción a la franja más llena, que tiene todos los hilos: **el pico sigue siendo `vusers`**;
 - un hilo al que no le toca espera a la primera franja en la que le toca, o acaba si ya no le toca ninguna; una sesión empezada no se corta;
@@ -347,6 +355,7 @@ Las franjas se cuentan **desde el inicio de la prueba**, no desde que arranca ca
 
 ```bash
 jmeter -n -t plan.jmx -Jcurva_horaria=1 -Jrampup=0 -Jduration=300 -Jvusers=10
+jmeter -n -t plan.jmx -q ../3-execution/k8s/escenarios/habitual.properties   # la curva con el escenario del laboratorio (20 usuarios, 15 min)
 ```
 
 **El fichero `<plan>.jmx.ai.json`** (no lo lee JMeter; es para las personas y el laboratorio):
@@ -400,16 +409,16 @@ Mide con JMeter real si una mejora cambia el tráfico: el plan A (sin la mejora)
 
 ```bash
 PYTHONHASHSEED=0 .venv/Scripts/python.exe -m bench --log samples/access_sample.log --runs 5 --out salida/ \
-    --plan "--logs samples/access_sample.log" --vs "--logs samples/access_sample.log --realistic-bodies"
+    --plan "--logs samples/access_sample.log --sin-ia" --vs "--logs samples/access_sample.log --sin-ia --realistic-bodies"
 ```
 
 El resumen sale en `<--out>/resum.md` (y `resum.json`); sin `--out`, en una carpeta temporal. `python -m bench --help` da todas las opciones.
 
 ### Limitaciones de la capa de IA
 
-- **`--realistic-bodies` con un `.jar` con validaciones y sin logs empeora el plan:** pierde los objetos anidados y pone fechas en un formato equivocado. Con logs (el caso normal) no pasa.
+- **`--realistic-bodies` con un `.jar` con validaciones y sin logs empeora el plan:** pierde los objetos anidados y pone fechas en un formato equivocado. Con logs (el caso normal) no pasa. Por eso, sin `--logs`, los bodies realistas **no se encienden por defecto** (solo si se pide `--realistic-bodies`).
 - **Con `samples/demo-bankapp.jar`**, `POST /api/users` envía un email que no es válido para la bankapp de `develop` (el DTO de prueba no lleva `@Email`).
-- **`3-execution` no enciende la curva horaria** (no pasa `curva_horaria=1`). Y en modo distribuido las `-J` no llegan a los workers: hay que pasarla con `-G` o en el fichero del escenario.
+- **`3-execution` solo enciende la curva horaria con el escenario `habitual`** (`curva_horaria=1` y `rampup=0` en el fichero); los demás escenarios no la encienden. En modo distribuido las `-J` no llegan a los workers: hay que pasarla con `-G` o en el fichero del escenario.
 - **Las reglas del `body_fix` van en un solo literal de Groovy**, que tiene un límite de 65.535 bytes: con reglas muy grandes el script no compilaría.
 
 ---
@@ -418,7 +427,7 @@ El resumen sale en `<--out>/resum.md` (y `resum.json`); sin `--out`, en una carp
 
 - **Correlación (hecha, versión sencilla):** cuando una petición crea algo (`POST /api/users`, `POST /api/accounts`…) y la app responde con `{"id": ...}`, JMeter **apunta ese id** y lo reutiliza en el resto de la sesión: en los `{id}` de las rutas de ese recurso (`/api/accounts/{id}/deposit`) y en los campos id del body (`userId`, `fromAccountId`; `toAccountId` no, porque es la cuenta de otro). Qué se relaciona con qué se deduce de las rutas (`traffic_model/correlation.py`). Si la respuesta no trae `id`, todo sigue como antes. Limitaciones: el id tiene que llamarse `id` y estar en la raíz del JSON; los valores únicos (emails) se siguen repitiendo.
 - **Los nombres de los campos de los `body` del log de ejemplo son supuestos**: hay que ajustarlos cuando estén los DTOs de `java-app-mock`.
-- **Perfil horario:** por defecto la intensidad es constante durante la prueba. Con `--habitual-traffic` el plan lleva la curva horaria del log, apagada salvo `-Jcurva_horaria=1` (sección 7).
+- **Perfil horario:** por defecto la intensidad es constante durante la prueba. Con el tráfico habitual (por defecto; se apaga con `--no-habitual-traffic` o `--sin-ia`) el plan lleva la curva horaria del log, apagada salvo `-Jcurva_horaria=1` o el escenario `habitual` (sección 7).
 - **`scaling.py`**: usuarios virtuales = pico real de sesiones a la vez (reproduce el peor momento del log). Para pruebas de estrés se sube al lanzar JMeter con `-Jvusers`.
 - **`jar_parser`**: ver la sección 5 (decisiones pendientes).
 - **Kubernetes**: el despliegue de JMeter es cosa de `3-execution`; hay que acordar con ellos cómo les pasamos el `.jmx`.

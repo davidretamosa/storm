@@ -1,5 +1,5 @@
 
-// Grupos de visita (--visit-groups): al empezar cada sesión elige un grupo según su peso y pone
+// Grupos de visita (por defecto; se apagan con --no-visit-groups o --sin-ia): al empezar cada sesión elige un grupo según su peso y pone
 // su modelo en stormModel. Los demás scripts lo leen de ahí (markov_common.groovy) y usan su
 // start, transitions, status_transitions y think_time_ms. Variables del hilo:
 //   stormGroups  pesos y modelos de los grupos (se preparan una vez por hilo)

@@ -1,4 +1,4 @@
-// STORM-IA (capa de IA, flag --realistic-bodies): corrige el body de la petición actual justo antes de enviarla.
+// STORM-IA (capa de IA, bodies realistas; por defecto con --logs, se apaga con --no-realistic-bodies o --sin-ia): corrige el body de la petición actual justo antes de enviarla.
 // Va como JSR223 PreProcessor, primer hijo del While: corre antes de cada petición, cuando el PostProcessor
 // «Elegir siguiente petición (Markov)» (o «Elegir primera petición») ya ha dejado stormState y stormBody.
 // Reglas aprendidas del log y del .jar (traffic_model/body_rules.py), por petición:

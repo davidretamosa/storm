@@ -1,4 +1,4 @@
-"""Bodies realistas (capa de IA, flag --realistic-bodies): el body de una petición desde su DTO del .jar.
+"""Bodies realistas (capa de IA, por defecto con --logs; se apaga con --no-realistic-bodies o --sin-ia): el body de una petición desde su DTO del .jar.
 
 Cuando los logs solo guardan bodies vacíos ({}), no se puede aprender nada de ellos. Entonces el
 body se construye con los campos de la clase que espera la aplicación (el DTO), con valores

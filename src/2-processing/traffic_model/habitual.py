@@ -1,4 +1,4 @@
-"""Tráfico habitual (capa de IA, --habitual-traffic): cómo es el día normal de la aplicación según el log.
+"""Tráfico habitual (capa de IA, por defecto; se apaga con --no-habitual-traffic o --sin-ia): cómo es el día normal de la aplicación según el log.
 
 Se escribe en un fichero al lado del plan, <plan>.jmx.ai.json, para las personas y el laboratorio:
 - reference_durations(df): p50 y p95 de la duración de cada petición (ms);
@@ -7,7 +7,7 @@ Se escribe en un fichero al lado del plan, <plan>.jmx.ai.json, para las personas
   en proporción a la franja más llena (1 = la más llena, que en el plan serán los vusers).
 
 El plan .jmx no cambia: la curva se calcula aquí y se pondrá en el plan aparte, apagada salvo que
-se lance JMeter con -Jcurva_horaria=1.
+se lance JMeter con -Jcurva_horaria=1 (el escenario habitual del laboratorio).
 """
 import json
 import math
