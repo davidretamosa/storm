@@ -93,6 +93,62 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe main.py --jar ../../entrada/bank
 ./lanzar-prueba.sh normal externo --workers 1
 ```
 
+## Recursos de la app y de los workers
+
+**App (PC A)**, en `pc-a/`:
+```bash
+./desplegar.sh --cpu 1 --replicas 2
+```
+- `--cpu`: CPU de **cada** réplica (`1`, `0.5`, `200m`...); se reserva y es su límite. Por defecto 1.
+- `--replicas`: réplicas fijas. Por defecto 1.
+- La memoria es 2 GiB por réplica (`objetivo.yaml`). Si no caben en Docker Desktop (5 GB), avisa.
+- En total la app puede usar réplicas × CPU y réplicas × 2 GiB.
+
+**Workers de JMeter (clúster 1)**, en pcb desde `cluster-bc/`:
+```bash
+./nodos.sh                                          # nodos rol=worker y su CPU/RAM libre
+./desplegar.sh --worker-ram 1280Mi --worker-cpu 0.5 # tamaño de CADA worker
+./lanzar-prueba.sh <escenario> externo --workers 2  # cuántos workers
+```
+- `nodos.sh`: "libre" = lo que el nodo ofrece a los pods menos lo que ya tienen reservado.
+- `--worker-ram` / `--worker-cpu`: se reservan y son el límite del pod; el heap de Java es ~75 % de la RAM.
+  Si no cabe en ningún nodo, no se aplica (salvo con `--forzar`). `--worker-defecto` vuelve a los
+  valores de siempre; sin opciones se mantienen los que hubiera.
+- `lanzar-prueba.sh --workers N` comprueba antes que caben N y muestra en qué nodo va cada uno
+  (Kubernetes los reparte entre los nodos `rol=worker`).
+
+## Cuánta inyección hace falta: dimensionar.sh
+
+Antes de una prueba de capacidad, en pcb desde `cluster-bc/` (con el plan cargado):
+```bash
+./dimensionar.sh
+```
+Calcula los recursos de inyección necesarios para saturar la app y **propone** cómo desplegar los
+workers; no cambia nada. La salida está en inglés y se guarda en `resultados/<prueba>/dimensionado.txt`.
+
+1. **Nodos de inyección**: la tabla de `nodos.sh`.
+2. **App**: réplicas vivas y sus recursos según Prometheus de PC A (límite del contenedor × réplicas;
+   sin límite, los de la máquina). La pausa media de los usuarios se lee del plan cargado
+   (`think_time_ms`).
+3. **Prueba pequeña** (`escenarios/calibracion.properties`, 1 worker, ~2 min): 5 usuarios con
+   pausas muy cortas miden cuánto gastan la app y JMeter por petición/s; 300 con las pausas reales
+   miden cuánta memoria gasta JMeter por usuario.
+4. **Cálculo**: capacidad de la app (recursos ÷ gasto por petición/s), usuarios necesarios con las
+   pausas reales (ley de Little) e inyección necesaria (+30 % de margen).
+5. **Opciones**: si hay suficiente, los workers a desplegar con sus comandos y lo que queda libre
+   en cada nodo; si no, cuánto falta y qué hacer (ampliar las VMs, añadir un nodo o probar igualmente).
+
+Requisitos: Prometheus de PC A accesible (`192.168.10.1:30090`), metrics-server de k3s (`kubectl top`)
+y ningún worker arrancado. Opciones: `--prometheus URL`, `--contenedor` / `--namespace-app` /
+`--selector` (cómo encontrar la app en Prometheus; por defecto los pods `objetivo-*` de `lab-jmeter`),
+`--margen` y `--host` / `--puerto`.
+
+Es una **estimación**: supone que la app escala en línea recta hasta agotar CPU o memoria y solo ve
+sus pods; otros cuellos de botella (base de datos, red, autoescalado) no los ve.
+
+Los escenarios aceptan dos propiedades opcionales, que usa la calibración: `usuarios_rapidos` (cuántos
+usuarios de cada worker usan `factor_rapido` en vez de `factor_pausa`) y `factor_rapido`.
+
 ## Demo sin internet
 
 Las imágenes se descargan la primera vez que se usan en cada máquina; después basta con `IfNotPresent`.
