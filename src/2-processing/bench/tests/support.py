@@ -11,13 +11,15 @@ LOG = "samples/access_sample.log"
 JAR = "samples/demo-bankapp.jar"
 BANKAPP = "../1-input/java-app-mock/logs/bankapp.jsonl"   # el log de la bankapp
 
-# Les 5 entrades de la prova en negatiu: arguments de main.py, amb camins relatius a src/2-processing
+# Les 5 entrades de la prova en negatiu: arguments de main.py, amb camins relatius a src/2-processing.
+# Porten --sin-ia: des de l'Addenda 5 de la D-8 les millores van enceses per defecte, i la prova en negatiu
+# compara el pla amb totes apagades (--sin-ia) amb el de l'equip.
 INPUTS = {
-    "logs": ["--logs", LOG],
-    "jar": ["--jar", JAR],
-    "logs+jar": ["--logs", LOG, "--jar", JAR],
-    "logs+jar+session": ["--logs", LOG, "--jar", JAR, "--session", "--session-users", "1,2,3"],
-    "bankapp+session": ["--logs", BANKAPP, "--session"],
+    "logs": ["--logs", LOG, "--sin-ia"],
+    "jar": ["--jar", JAR, "--sin-ia"],
+    "logs+jar": ["--logs", LOG, "--jar", JAR, "--sin-ia"],
+    "logs+jar+session": ["--logs", LOG, "--jar", JAR, "--session", "--session-users", "1,2,3", "--sin-ia"],
+    "bankapp+session": ["--logs", BANKAPP, "--session", "--sin-ia"],
 }
 
 

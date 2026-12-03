@@ -169,8 +169,8 @@ def generate(args, output):
 
 
 def test_main_with_the_flag_uses_the_2xx_model(tmp_path):
-    off = markov_script(generate(["--logs", LOG], tmp_path / "off.jmx"))
-    on = markov_script(generate(["--logs", LOG, "--realistic-bodies"], tmp_path / "on.jmx"))
+    off = markov_script(generate(["--logs", LOG, "--sin-ia"], tmp_path / "off.jmx"))
+    on = markov_script(generate(["--logs", LOG, "--sin-ia", "--realistic-bodies"], tmp_path / "on.jmx"))
     # El modelo va en compacto (separators=(",", ":")), como lo escribe generator.py
     assert '"max":4917.51' in off
     assert '"max":188.05' in on
@@ -717,8 +717,8 @@ def write_log(path, bodies, endpoint="/items"):
 def test_unique_log_values_do_not_reach_the_plan(tmp_path):
     codes = [f"lot-{i:03d}z{i * 3 % 7}" for i in range(25)]
     log = write_log(tmp_path / "items.jsonl", [{"code": code} for code in codes])
-    off = markov_script(generate(["--logs", str(log)], tmp_path / "off.jmx"))
-    on = markov_script(generate(["--logs", str(log), "--realistic-bodies"], tmp_path / "on.jmx"))
+    off = markov_script(generate(["--logs", str(log), "--sin-ia"], tmp_path / "off.jmx"))
+    on = markov_script(generate(["--logs", str(log), "--sin-ia", "--realistic-bodies"], tmp_path / "on.jmx"))
     assert all(code in off for code in codes)
     assert not [code for code in codes if code in on]
     assert fixed_value({"prefix": "lot-0", "suffix": ""}) in on
@@ -735,7 +735,7 @@ def run_main(args, output):
 
 def test_main_prints_the_rules_only_with_the_flag(tmp_path):
     on = run_main(["--logs", LOG, "--realistic-bodies"], tmp_path / "on.jmx")
-    off = run_main(["--logs", LOG], tmp_path / "off.jmx")
+    off = run_main(["--logs", LOG, "--sin-ia"], tmp_path / "off.jmx")
     assert "Bodies realistas: reglas en" in on
     assert "Bodies realistas: reglas en" not in off
     # Dos peticiones: /items con cuantiles y un campo único; /pairs con cuantiles y dos campos distintos
@@ -858,8 +858,8 @@ def test_the_script_has_no_jmeter_expressions(tmp_path):
 
 def test_main_with_the_flag_on_the_reference_log(tmp_path):
     args = ["--logs", str(REFERENCE), "--session", "--session-users", "1,2,3"]
-    on = generate([*args, "--realistic-bodies"], tmp_path / "on.jmx")
-    off = generate(args, tmp_path / "off.jmx")
+    on = generate([*args, "--sin-ia", "--realistic-bodies"], tmp_path / "on.jmx")
+    off = generate([*args, "--sin-ia"], tmp_path / "off.jmx")
     assert len(fix_nodes(on)) == 1
     rules = json.loads(embedded_rules(fix_script(on)).replace("\\\\", "\\"))
     assert rules["POST /api/transfers"]["different"] == [["fromAccountId", "toAccountId"]]
@@ -1257,7 +1257,7 @@ def jmeter_against_echo(tmp_path, log, flag):
     """Pla de main.py (con el flag o sin) y JMeter real contra el servidor eco: (bodies recibidos, jmeter.log)."""
     port = free_port()
     name = "on" if flag else "off"
-    plan = generate(["--logs", str(log), *(["--realistic-bodies"] if flag else []),
+    plan = generate(["--logs", str(log), "--sin-ia", *(["--realistic-bodies"] if flag else []),
                      "--host", "127.0.0.1", "--port", str(port)], tmp_path / f"{name}.jmx")
     received = tmp_path / f"rebut_{name}.jsonl"
     server = subprocess.Popen([sys.executable, "-m", "bench.echo_server", "--out", str(received),

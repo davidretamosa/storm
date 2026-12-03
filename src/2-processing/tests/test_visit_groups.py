@@ -312,8 +312,8 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
     log = str(write_log(tmp_path / "log.jsonl", sessions, without_id=range(len(sessions))))
 
     for inputs in (["--logs", log], ["--jar", JAR]):
-        plain = generate(inputs, tmp_path / "plain.jmx")
-        grouped = generate([*inputs, "--visit-groups"], tmp_path / "grouped.jmx")
+        plain = generate([*inputs, "--sin-ia"], tmp_path / "plain.jmx")
+        grouped = generate([*inputs, "--sin-ia", "--visit-groups"], tmp_path / "grouped.jmx")
         assert sha256(plain) == sha256(grouped)
 
     # Sin el flag, main.py no carga scikit-learn, no escribe nada en stderr ni crea otros ficheros; con el
@@ -328,11 +328,13 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         assert result.returncode == 0, result.stderr
         assert result.stderr == "", result.stderr
         assert [path.name for path in folder.iterdir()] == ["plan.jmx"]
-        return result.stdout.replace(str(folder), "<out>").splitlines()
+        # La línea «Capa de IA: …» del resumen (D-8, Addenda 5) dice «grupos no» o «grupos sí»: no cuenta
+        return [line for line in result.stdout.replace(str(folder), "<out>").splitlines()
+                if not line.startswith("Capa de IA: ")]
 
     for n, inputs in enumerate((["--logs", BANKAPP, "--session"], ["--jar", JAR], ["--logs", log])):
-        off = run(inputs, tmp_path / f"off{n}")
-        on = run([*inputs, "--visit-groups"], tmp_path / f"on{n}")
+        off = run([*inputs, "--sin-ia"], tmp_path / f"off{n}")
+        on = run([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"on{n}")
         assert "SKLEARN False" in off
         assert not any("Grupos de visita" in line for line in off)
         extra = [line for line in on if line.startswith("Grupos de visita: ")]
@@ -925,7 +927,7 @@ def test_main_prints_the_group_models(tmp_path, monkeypatch):
     argumentos del plan; con dos grupos, el .jmx lleva el selector de grupo (T-2.4)."""
     log = str(write_log(tmp_path / "log.jsonl", two_kinds_same_status()))
     env = {**os.environ, "PYTHONHASHSEED": "0"}
-    result = subprocess.run([sys.executable, "main.py", "--logs", log, "--visit-groups",
+    result = subprocess.run([sys.executable, "main.py", "--logs", log, "--sin-ia", "--visit-groups",
                              "--output", str(tmp_path / "grouped.jmx")],
                             cwd=ROOT, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
@@ -936,7 +938,7 @@ def test_main_prints_the_group_models(tmp_path, monkeypatch):
     two_codes = {"GET /a": {"200": {END: 1.0}, "404": {END: 1.0}}, "GET /b": {"200": {END: 1.0}}}
     assert describe_models([{"status_transitions": two_codes}, {"status_transitions": {}}]) == \
         "2 modelos de grupo; estados con distribución propia por código (al menos 20 casos): 2, 0"
-    assert sha256(generate(["--logs", log], tmp_path / "plain.jmx")) != sha256(tmp_path / "grouped.jmx")
+    assert sha256(generate(["--logs", log, "--sin-ia"], tmp_path / "plain.jmx")) != sha256(tmp_path / "grouped.jmx")
     assert (tmp_path / "grouped.jmx").read_text(encoding="utf-8").count('testname="Elegir grupo de visita"') == 1
 
     # Los argumentos que main.py da a build_group_models (en el mismo proceso, con un espía)
@@ -1058,8 +1060,8 @@ def same_status_log(tmp_path, name="same.jsonl", **kinds):
 
 def plans(tmp_path, inputs, name="plan"):
     """El plan sin --visit-groups y con."""
-    plain = generate(inputs, tmp_path / f"{name}_plain.jmx")
-    grouped = generate([*inputs, "--visit-groups"], tmp_path / f"{name}_grouped.jmx")
+    plain = generate([*inputs, "--sin-ia"], tmp_path / f"{name}_plain.jmx")
+    grouped = generate([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"{name}_grouped.jmx")
     return plain, grouped
 
 

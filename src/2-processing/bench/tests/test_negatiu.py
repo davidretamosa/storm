@@ -1,11 +1,15 @@
-"""Prova en negatiu (RUMB § 4.1): sense cap flag, el .jmx de main.py és byte a byte el de la base.
+"""Prova en negatiu (RUMB § 4.1): amb --sin-ia, el .jmx de main.py és byte a byte el de la base.
+
+Des de l'Addenda 5 de la D-8 (2026-12-03), les tres millores de la capa d'IA van enceses per defecte, i la
+prova en negatiu es fa amb --sin-ia (que les apaga totes): les 5 entrades de support.INPUTS el porten.
 
 La base és «dc84d42 + el factor_pausa de next_request.groovy» (Addenda 4 de la D-8, 2026-12-03): la punta de
 la Nerea (origin/feature/processing-nc, que ja porta la reforma de la Maria; Addenda 3) amb el mateix canvi de
 next_request.groovy que porta aquesta branca (diff buit entre els dos fitxers). Els 5 hashos es van mesurar
 sobre aquesta base, dues vegades en processos separats (van coincidir), amb PYTHONHASHSEED=0, amb les versions
-de MEASURED_WITH, el 2026-12-03. Si un hash canvia, o alguna cosa ha tocat la cadena amb els flags apagats, o
-l'entorn no és el mateix: mira MEASURED_WITH.
+de MEASURED_WITH, el 2026-12-03; el mateix dia (T-DEF) es van tornar a mesurar dues vegades amb --sin-ia i són
+els mateixos. Si un hash canvia, o alguna cosa ha tocat la cadena amb els flags apagats, o l'entorn no és el
+mateix: mira MEASURED_WITH.
 """
 import importlib.metadata
 import platform
@@ -14,7 +18,7 @@ import pytest
 
 from bench.tests.support import INPUTS, generate, sha256
 
-# On es van mesurar els hashos
+# On es van mesurar els hashos (amb --sin-ia a les 5 entrades, Addenda 5 de la D-8)
 MEASURED_WITH = {"python": "3.15.2", "numpy": "2.5.5", "pandas": "3.1.2", "scipy": "1.18.1", "jinja2": "3.1.6",
                  "scikit-learn": "1.9.1"}
 
