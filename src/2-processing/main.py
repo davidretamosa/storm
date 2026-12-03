@@ -34,6 +34,31 @@ def pause_range(text):
     return [int(round(v)) for v in np.linspace(low * 1000, high * 1000, 5)]
     #dona 5 números repartits igualment entre low y high i després jmeter agafa un a latzar a cada pausa
 
+def resolve_ai_flags(opts) -> None:
+    """Deja cada mejora de la capa de IA a True o False (D-8, Addenda 5).
+
+    1. Si la opción se ha pasado explícitamente (--x o --no-x), se queda así.
+    2. Si no, con --sin-ia, False.
+    3. Si no, True, salvo los bodies sin --logs: con el .jar solo empeoran el plan.
+    """
+    for name in ("habitual_traffic", "visit_groups", "realistic_bodies"):
+        if getattr(opts, name) is not None:
+            continue
+        if opts.sin_ia:
+            setattr(opts, name, False)
+        elif name == "realistic_bodies" and not opts.logs:
+            setattr(opts, name, False)
+        else:
+            setattr(opts, name, True)
+
+
+def ai_summary(opts) -> str:
+    """La línea del resumen con el estado de la capa de IA."""
+    yes_no = lambda on: "sí" if on else "no"
+    return (f"Capa de IA: grupos {yes_no(opts.visit_groups)}, bodies {yes_no(opts.realistic_bodies)}, "
+            f"habitual {yes_no(opts.habitual_traffic)}")
+
+
 def main() -> None:
     args = argparse.ArgumentParser(description="Genera un plan de JMeter a partir de logs y/o del .jar de la aplicación.")
     args.add_argument("--logs", help="access.log de la aplicación (cómo la usa la gente)")
@@ -58,18 +83,25 @@ def main() -> None:
         default="",
         help="Cabeceras HTTP permitidas, separadas por comas"
     )
-    args.add_argument("--habitual-traffic", action="store_true",
+    args.add_argument("--habitual-traffic", action=argparse.BooleanOptionalAction, default=None,
                       help="tráfico habitual (capa de IA): los {id} de las rutas solo de las respuestas 2xx, "
                            "el fichero <plan>.jmx.ai.json (duraciones p50/p95, errores 4xx/5xx y curva horaria) "
-                           "y la curva horaria en el plan, apagada salvo -Jcurva_horaria=1")
-    args.add_argument("--visit-groups", action="store_true",
-                      help="agrupa las sesiones del log en tipos de visita y hace un modelo para cada uno")
-    args.add_argument("--realistic-bodies", action="store_true",
+                           "y la curva horaria en el plan, apagada salvo -Jcurva_horaria=1. "
+                           "Por defecto: sí; se apaga con --no-habitual-traffic o --sin-ia")
+    args.add_argument("--visit-groups", action=argparse.BooleanOptionalAction, default=None,
+                      help="agrupa las sesiones del log en tipos de visita y hace un modelo para cada uno. "
+                           "Por defecto: sí; se apaga con --no-visit-groups o --sin-ia")
+    args.add_argument("--realistic-bodies", action=argparse.BooleanOptionalAction, default=None,
                       help="cuerpos JSON realistas (capa de IA): el modelo de los bodies sale solo de las peticiones 2xx; "
                            "con --jar, las peticiones sin campos en los logs salen del DTO; "
                            "aprende cuantiles, campos distintos y campos únicos, "
-                           "y JMeter corrige cada body justo antes de enviarlo")
+                           "y JMeter corrige cada body justo antes de enviarlo. "
+                           "Por defecto: sí con --logs, no con el .jar solo; se apaga con --no-realistic-bodies o --sin-ia")
+    args.add_argument("--sin-ia", action="store_true",
+                      help="apaga las tres mejoras de la capa de IA: el plan del equipo, byte a byte. "
+                           "Por defecto: no. Una mejora pedida explícitamente (p. ej. --visit-groups) manda sobre --sin-ia")
     opts = args.parse_args()
+    resolve_ai_flags(opts)
 
     if not opts.logs and not opts.jar:
         args.error("hace falta --logs, --jar o los dos")
@@ -177,6 +209,7 @@ def main() -> None:
     if opts.habitual_traffic:
         side_file = write_side_file(opts.output, df_read, curve)
         print(f"Tráfico habitual: {side_file}")
+    print(ai_summary(opts))
 
 
 if __name__ == "__main__":
