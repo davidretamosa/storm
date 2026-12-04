@@ -95,6 +95,16 @@ def test_requests_under_a_nested_creator_take_the_parent_id_from_the_parent():
     assert pr["GET /api/accounts/{id}/transactions"] == {"id": "/api/accounts"}
 
 
+def test_only_a_nested_creator_keeps_the_rest_route_for_the_parent():
+    """Si el único creador es el niado, el padre se queda como sin creadores (la ruta REST, como antes):
+    no se pierde el DELETE del padre (tercera pasada del verificador)."""
+    states = ["POST /api/owners/{ownerId}/pets", "GET /api/owners/{ownerId}", "DELETE /api/owners/{ownerId}"]
+    corr = correlation_of(states)
+    for state in states:
+        assert corr["path_resources"][state] == {"ownerId": "/api/owners"}, state
+    assert corr["deletes"] == {"DELETE /api/owners/{ownerId}": {"resource": "/api/owners", "param": "ownerId"}}
+
+
 def test_named_param_with_two_creators_goes_to_the_closest():
     """Regresión que encontró el verificador: {orderId} con dos creadores de pedidos se quedaba sin origen."""
     states = ["POST /api/orders", "POST /api/users/{userId}/orders", "POST /api/users",

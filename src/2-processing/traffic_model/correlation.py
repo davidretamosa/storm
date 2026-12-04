@@ -277,8 +277,9 @@ def resource_of_param(endpoint, param, resources=None):
         if not _is_parent_param(endpoint, param, resource)
     ]
 
+    # Si no queda ningún creador, lo mismo que sin creadores: la ruta REST
     if not resources:
-        return None
+        return endpoint.split("{" + param + "}")[0].rstrip("/")
 
     # 1. Intentar identificar el recurso mediante el nombre del parámetro.
     param_name = _param_resource_name(param)
