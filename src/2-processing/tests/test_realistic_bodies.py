@@ -1207,6 +1207,12 @@ def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
     assert all(body["contact"] == {"id": 5} for body in bodies[:20])
     assert all(str(body["contact"]).startswith("storm.") for body in bodies[20:])
+    # Con dos recursos, también si la sesión solo tiene el segundo (verificador, tercera pasada)
+    model["correlation"]["nested_body_resources"][ITEMS]["contact"]["resources"] = ["/agents", "/contacts"]
+    cases = [case(nested, ids={"/contacts": 5})] * 20 + [case(nested, ids={"/agents": 3})] * 20 + [case(nested)] * 20
+    bodies, _, _ = run_fix(tmp_path, cases, model=model)
+    assert all(body["contact"] == {"id": 5} for body in bodies[:40])
+    assert all(str(body["contact"]).startswith("storm.") for body in bodies[40:])
 
 
 @needs_groovy
