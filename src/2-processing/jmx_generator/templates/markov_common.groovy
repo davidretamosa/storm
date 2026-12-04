@@ -185,6 +185,27 @@ def pickNested = { String state ->
     return chosen
 }
 
+// #5 (T-B8): registro compartido del padre de cada hijo creado durante la prueba, en todos los hilos:
+// [recursoHijo: [idHijo: [recursoPadre: idPadre]]] (ids como texto). Lo llena rememberCreatedId.
+def parentOf = props.get("stormParentOf")
+
+if (parentOf == null) {
+    synchronized (props) {
+        parentOf = props.get("stormParentOf")
+
+        if (parentOf == null) {
+            parentOf = new java.util.concurrent.ConcurrentHashMap()
+            props.put("stormParentOf", parentOf)
+        }
+    }
+}
+
+// #5 (T-B8): ¿el recurso `child` es hijo de `parent`? (correlation.children: algún POST que crea `child` lleva
+// el id de `parent`)
+def isChildOf = { String child, String parent ->
+    (correlation.children?.get(parent) ?: [:]).keySet().any { correlation.creates?.get(it) == child }
+}
+
 // Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
 // (entonces la petición no se puede hacer). No cambia ninguna variable del hilo.
 def pickPathParams = { String state ->
@@ -224,10 +245,87 @@ def pickPathParams = { String state ->
         }
     }
 
+    // #5 (T-B8): rutas con padre e hijo (/owners/{ownerId}/pets/{petId}). routeParents[hijo] = [param del padre:
+    // recurso del padre]. Primero se elige el hijo y después el padre es el que el hijo tiene apuntado
+    // (stormParentOf): si no, el owner era el último de la sesión y el pet de otro, la app daba 404, el #4 daba
+    // el pet por borrado y el DELETE del owner daba 500 (FK). Los hijos van antes que sus padres en el bucle.
+    def routeParents = [:]
+    for (c in links) {
+        for (p in links) {
+            if (c.key != p.key && params.containsKey(c.key) && params.containsKey(p.key) && isChildOf(c.value, p.value)) {
+                if (routeParents[c.key] == null) {
+                    routeParents[c.key] = [:]
+                }
+                routeParents[c.key][p.key] = p.value
+            }
+        }
+    }
+    def order = []
+    def pending = new ArrayList(params.keySet())
+    while (pending) {
+        // listo: ningún hijo pendiente lo tiene como padre
+        def ready = pending.find { name -> !pending.any { other -> routeParents[other]?.containsKey(name) } }
+        if (ready == null) {
+            ready = pending[0]   // un ciclo (no debería haberlo): el orden de la ruta
+        }
+        order << ready
+        pending.remove(ready)
+    }
+    def ordered = new LinkedHashMap()
+    for (name in order) {
+        ordered[name] = params[name]
+    }
+    params = ordered
+
+    // ¿Se puede usar `id` para el hijo `name`? No si un padre que tiene apuntado está eliminado, o no coincide con
+    // el que ya se ha elegido para su {param} (por un hijo más profundo de la ruta).
+    def acceptChild = { String name, def id ->
+        def mine = routeParents[name]
+        if (!mine) {
+            return true
+        }
+        def recorded = parentOf[links[name]]?.get(String.valueOf(id))
+        for (pp in mine) {
+            def parentId = recorded?.get(pp.value)
+            if (parentId == null) {
+                continue
+            }
+            if ((deletedIds[pp.value] ?: []).contains(parentId)) {
+                return false
+            }
+            if (chosen.containsKey(pp.key) && String.valueOf(chosen[pp.key]) != parentId) {
+                return false
+            }
+        }
+        return true
+    }
+    // Tras elegir el hijo, sus padres de la ruta que aún no tienen valor son los que tiene apuntados
+    // y así hacia arriba: el pet que pone la visita pone después su owner (rutas de tres niveles)
+    def fillParents
+    fillParents = { String name ->
+        if (!routeParents[name]) {
+            return
+        }
+        def recorded = parentOf[links[name]]?.get(String.valueOf(chosen[name]))
+        for (pp in routeParents[name]) {
+            def parentId = recorded?.get(pp.value)
+            if (parentId != null && !chosen.containsKey(pp.key)) {
+                chosen[pp.key] = parentId
+                fillParents(pp.key)
+            }
+        }
+    }
+
     for (param in params) {
+        // #5 (T-B8): ya elegido como padre de un hijo de la ruta
+        if (chosen.containsKey(param.key)) {
+            continue
+        }
+
         // #5: el id que borra el DELETE sale solo de la lista de la sesión (nunca de los logs ni de otro hilo)
         if (deletion != null && param.key == deletion.param) {
             chosen[param.key] = deletable.id
+            fillParents(param.key)
             continue
         }
 
@@ -243,7 +341,7 @@ def pickPathParams = { String state ->
 
         // Identificadores aprendidos que no han sido eliminados
         def candidates = (param.value ?: []).findAll {
-            !removed.contains(String.valueOf(it[0]))
+            !removed.contains(String.valueOf(it[0])) && acceptChild(param.key, it[0])
         }
 
         // #5 (T-B7b, addendas 1 y 2): el padre del hijo que crea este POST sale de la sesión o, si no tiene
@@ -252,9 +350,12 @@ def pickPathParams = { String state ->
         // de ese padre se encontraría hijos que su sesión no conoce. Si no hay ninguno, la petición se salta.
         if (resource && parentParams.contains(param.key)) {
             def own = ids[resource]
-            if (own != null && !removed.contains(String.valueOf(own))) {
+            if (own != null && !removed.contains(String.valueOf(own)) && acceptChild(param.key, own)) {
                 chosen[param.key] = own
+                fillParents(param.key)
             } else if (candidates) {
+                // Un id de los logs: sus padres no se toman de stormParentOf (si coincide con un id que ha
+                // creado otro hilo, serían de ese hilo, y el padre de un hijo nunca sale de otro hilo: T-B7b)
                 def total = candidates.sum { it[1] }
                 chosen[param.key] = pickValue(candidates.collect { [it[0], it[1] / total] })
             } else {
@@ -267,7 +368,7 @@ def pickPathParams = { String state ->
         def available = resource ? (availableIds[resource] ?: []) : []
 
         def dynamicCandidates = available.findAll {
-            !removed.contains(String.valueOf(it))
+            !removed.contains(String.valueOf(it)) && acceptChild(param.key, it)
         }.toList()
 
         def createdId = resource ? ids[resource] : null
@@ -275,7 +376,8 @@ def pickPathParams = { String state ->
 
         // 1. Priorizar el identificador de la sesión
         if (createdId != null &&
-            !removed.contains(String.valueOf(createdId))) {
+            !removed.contains(String.valueOf(createdId)) &&
+            acceptChild(param.key, createdId)) {
 
             value = createdId
 
@@ -304,6 +406,7 @@ def pickPathParams = { String state ->
             return null
         }
         chosen[param.key] = value
+        fillParents(param.key)
     }
     return chosen
 }
@@ -427,14 +530,10 @@ def rememberCreatedId = { String state, def result ->
             ids[resource] = createdId
             vars.putObject("stormIds", ids)
 
-            // Registrar el recurso como disponible
+            // Registrar el recurso como disponible (más abajo, después de apuntar su padre)
             def id = String.valueOf(createdId)
 
             deletedIds[resource]?.remove(id)
-
-            availableIds.computeIfAbsent(resource) {
-                java.util.concurrent.ConcurrentHashMap.newKeySet()
-            }.add(id)
 
             // #5: a la lista de la sesión, con el id de cada padre que lleva esta petición (correlation.children)
             def parents = [:]
@@ -477,6 +576,17 @@ def rememberCreatedId = { String state, def result ->
             }
             created[resource] << [id: id, parents: parents]
             vars.putObject("stormCreatedIds", created)
+            // #5 (T-B8): y en el registro compartido, para los hijos de otros hilos
+            if (parents) {
+                parentOf.computeIfAbsent(resource) {
+                    new java.util.concurrent.ConcurrentHashMap()
+                }.put(id, parents)
+            }
+            // Disponible para los demás hilos solo después de apuntar su padre (T-B8: si no, otro hilo lo podía
+            // coger sin padre apuntado y volver a la elección de antes)
+            availableIds.computeIfAbsent(resource) {
+                java.util.concurrent.ConcurrentHashMap.newKeySet()
+            }.add(id)
 
             log.info("STORM: ID registrado para " + resource + ": " + id)
         }

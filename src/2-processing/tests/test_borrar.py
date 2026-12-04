@@ -397,9 +397,10 @@ def test_a_delete_with_two_params_takes_the_parent_of_the_child(tmp_path):
 
 
 @needs_groovy
-def test_the_parent_of_the_child_is_only_for_deletes(tmp_path):
-    """La addenda 1 solo vale para los DELETE: un GET /owners/{ownerId}/pets/{petId} sigue eligiendo cada
-    parámetro por separado, como antes (el owner es el último de la sesión, no el del pet)."""
+def test_a_get_with_parent_and_child_takes_the_parent_of_the_child(tmp_path):
+    """T-B8 (antes «la addenda 1 solo vale para los DELETE»): en GET /owners/{ownerId}/pets/{petId} se elige
+    primero el pet y el owner es el suyo (stormParentOf), también si el pet es de otra visita (otro hilo).
+    Antes el owner era el último de la sesión: la app daba 404."""
     get_child = "GET /api/owners/{ownerId}/pets/{petId}"
     model = {"states": [OWNERS, PETS, get_child], "max_steps": 30,
              "start": {OWNERS: 1.0},
@@ -407,7 +408,9 @@ def test_the_parent_of_the_child_is_only_for_deletes(tmp_path):
                              PETS: {OWNERS: 0.4, get_child: 0.4, END: 0.2},
                              get_child: {OWNERS: 0.4, PETS: 0.3, END: 0.3}}}
     walks = walk(tmp_path, model, sessions=40)
-    gets = 0
+    owner_of = {str(step["id"]): step["params"]["ownerId"]
+                for visit in walks for step in visit["steps"] if step["state"] == PETS}
+    gets = not_last = 0
     for visit in walks:
         last_owner = None
         for step in visit["steps"]:
@@ -415,8 +418,9 @@ def test_the_parent_of_the_child_is_only_for_deletes(tmp_path):
                 last_owner = str(step["id"])
             if step["state"] == get_child:
                 gets += 1
-                assert step["params"]["ownerId"] == last_owner, step
-    assert gets > 0
+                assert step["params"]["ownerId"] == owner_of[step["params"]["petId"]], step
+                not_last += step["params"]["ownerId"] != last_owner
+    assert gets > 0 and not_last > 0     # hay casos en los que el owner no es el último de la sesión
 
 
 @needs_groovy
