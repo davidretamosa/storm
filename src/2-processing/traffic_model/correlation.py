@@ -207,6 +207,33 @@ def _shared_prefix(endpoint, resource):
     return count
 
 
+def _is_parent_param(endpoint, param, resource):
+    """¿El {param} de la petición es el padre que lleva en su ruta el creador niado `resource`?
+
+    Lo es si la ruta del creador empieza igual que la petición hasta {param} incluido
+    (los mismos trozos, y un {parámetro} donde la petición tiene {param}) y sigue después.
+    """
+    mine = [part for part in endpoint.strip("/").split("/") if part]
+    theirs = [part for part in resource.strip("/").split("/") if part]
+    target = "{" + param + "}"
+
+    if target not in mine:
+        return False
+
+    end = mine.index(target) + 1
+
+    if len(theirs) <= end:
+        return False
+
+    for a, b in zip(mine[:end], theirs[:end]):
+        if PATH_PARAM.fullmatch(a) and PATH_PARAM.fullmatch(b):
+            continue
+        if a.lower() != b.lower():
+            return False
+
+    return True
+
+
 def _closest_by_prefix(endpoint, resources):
     """De varios creadores empatados, los que comparten más trozos iniciales con la petición."""
     if len(resources) < 2:
@@ -242,6 +269,16 @@ def resource_of_param(endpoint, param, resources=None):
     if not resources:
         before = endpoint.split("{" + param + "}")[0]
         return before.rstrip("/")
+
+    # Un creador niado no es nunca el origen del {id} de su propio padre:
+    # en /api/owners/{id}/pets/..., el {id} es del dueño, no de la mascota.
+    resources = [
+        resource for resource in resources
+        if not _is_parent_param(endpoint, param, resource)
+    ]
+
+    if not resources:
+        return None
 
     # 1. Intentar identificar el recurso mediante el nombre del parámetro.
     param_name = _param_resource_name(param)
@@ -394,12 +431,8 @@ def build_correlation(model, bodies):
     for state in model["states"]:
         endpoint = state.split(" ", 1)[1]
 
-        # Un POST niado no saca el id de su padre de lo que crea él mismo
-        # (POST /api/owners/{id}/pets: el {id} es del dueño, no de la mascota)
-        candidates = resources - {creates.get(state)}
-
         for param in PATH_PARAM.findall(endpoint):
-            resource = resource_of_param(endpoint, param, candidates)
+            resource = resource_of_param(endpoint, param, resources)
 
             if resource:
                 path_resources.setdefault(state, {})[param] = resource

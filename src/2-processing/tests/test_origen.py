@@ -80,6 +80,21 @@ def test_nested_creator_does_not_take_its_parent_id_from_itself():
         assert pr[f"POST {parent}/{{id}}/{child}"] == {"id": parent}
 
 
+def test_requests_under_a_nested_creator_take_the_parent_id_from_the_parent():
+    """Las hermanas del POST niado (GET/PUT/DELETE bajo /owners/{id}/pets) tampoco cogen el id de la mascota
+    para el dueño (segunda pasada del verificador)."""
+    states = ["POST /api/owners", "POST /api/owners/{id}/pets", "GET /api/owners/{id}/pets",
+              "PUT /api/owners/{id}/pets", "DELETE /api/owners/{id}/pets/{petId}",
+              "POST /api/owners/{id}/pets/{petId}/visits", "POST /api/accounts",
+              "POST /api/accounts/{id}/transactions", "GET /api/accounts/{id}/transactions"]
+    pr = correlation_of(states)["path_resources"]
+    for state in ("POST /api/owners/{id}/pets", "GET /api/owners/{id}/pets", "PUT /api/owners/{id}/pets"):
+        assert pr[state] == {"id": "/api/owners"}, state
+    for state in ("DELETE /api/owners/{id}/pets/{petId}", "POST /api/owners/{id}/pets/{petId}/visits"):
+        assert pr[state] == {"id": "/api/owners", "petId": "/api/owners/{id}/pets"}, state
+    assert pr["GET /api/accounts/{id}/transactions"] == {"id": "/api/accounts"}
+
+
 def test_named_param_with_two_creators_goes_to_the_closest():
     """Regresión que encontró el verificador: {orderId} con dos creadores de pedidos se quedaba sin origen."""
     states = ["POST /api/orders", "POST /api/users/{userId}/orders", "POST /api/users",
