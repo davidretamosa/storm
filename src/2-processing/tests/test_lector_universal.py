@@ -240,7 +240,7 @@ def test_main_sin_ia_diagnostic_on_stdout_only(tmp_path):
     plan = tmp_path / "plan.jmx"
     result = run_main("--logs", "samples/access_sample.log", "--sin-ia", "--output", plan)
     assert result.returncode == 0, result.stderr
-    assert "Diagnóstico de mejoras: grupos: no (apagada (--sin-ia))" in result.stdout
+    assert "Diagnóstico de mejoras: grupos: no (apagada con --sin-ia)" in result.stdout
     assert "AVISO" not in result.stdout
     assert sorted(p.name for p in tmp_path.iterdir()) == ["plan.jmx"]
 

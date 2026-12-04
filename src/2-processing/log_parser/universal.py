@@ -265,7 +265,7 @@ def improvements_report(opts, df_logs, endpoints, groups_report, visit_groups, b
     from traffic_model.payloads import build_body_models, build_path_params
 
     def off_reason(flag):
-        return "apagada (--sin-ia)" if opts.sin_ia else f"apagada (--no-{flag.replace('_', '-')})"
+        return "apagada con --sin-ia" if opts.sin_ia else f"apagada con --no-{flag.replace('_', '-')}"
 
     has_logs = df_logs is not None and len(df_logs) > 0
 

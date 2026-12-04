@@ -544,7 +544,8 @@ def test_side_file_path():
 def test_side_file_with_the_flag(tmp_path):
     plan = generate(INPUTS["bankapp+session"] + ["--habitual-traffic"], tmp_path / "plan.jmx")
     content = json.loads(side_file_path(plan).read_text(encoding="utf-8"))
-    assert list(content) == ["flag", "curve_property", "curve", "reference_durations", "error_rates"]
+    # "diagnostico" lo añade main.py (T-L) después de write_side_file
+    assert list(content) == ["flag", "curve_property", "curve", "reference_durations", "error_rates", "diagnostico"]
     assert content["flag"] == "--habitual-traffic"
     assert content["curve_property"] == "-Jcurva_horaria=1"
     assert len(content["curve"]["values"]) == 51
