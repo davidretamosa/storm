@@ -358,3 +358,14 @@ def test_negative_other_params_still_take_available_ids(tmp_path):
                  available={"/api/events/addevent": ["5"]})
     for w in walks:
         assert [(step["state"], step["params"]) for step in w["steps"]] == [(get_event, {"event_id": "5"})]
+
+
+@needs_groovy
+def test_negative_a_deleted_own_parent_is_not_used(tmp_path):
+    """T-B7b (verificador, mutante MG): la sesión ha creado el dueño 7, pero otro hilo lo borra mientras se
+    espera antes de la mascota. POST /api/owners/{ownerId}/pets no va contra el 7 eliminado: se salta."""
+    deleted = ('deletedIds.computeIfAbsent("/api/owners") '
+               '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("7")')
+    walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={OWNERS: {PETS: [1]}}, during_pause=deleted)
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [OWNERS]
