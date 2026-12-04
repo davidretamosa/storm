@@ -229,9 +229,11 @@ def body_quantile_distance(original, generated):
     """Per a cada camp numèric de l'original (amb prou valors), la distància entre els seus quantils.
 
     Distància d'un camp = mitjana de |quantil original - quantil generat| sobre QUANTILES, dividida per
-    l'amplada de l'original (quantil 90 - quantil 10; si és 0, el valor absolut de la mediana, o 1): 0 =
-    els mateixos quantils. `mean` és la mitjana sobre els camps que surten als dos; `missing`, els camps de
-    l'original que el trànsit generat no porta (o no prou vegades).
+    l'amplada de l'original (quantil 90 - quantil 10; si és 0, el valor absolut de la mediana, o 1), amb un
+    topall d'1: 0 = els mateixos quantils, 1 = res a veure. Un camp de l'original que el trànsit generat no
+    porta (o no prou vegades) val 1, perquè deixar de fer una petició no millori la nota (`missing`).
+    `mean` és la mitjana sobre tots els camps de l'original amb prou valors; `mean_present`, només sobre els
+    que surten als dos.
     """
     a, b = body_numbers(original), body_numbers(generated)
     fields, missing = {}, []
@@ -245,10 +247,12 @@ def body_quantile_distance(original, generated):
         qb = np.percentile(b[field], QUANTILES)
         width = qa[-1] - qa[0] or abs(qa[2]) or 1.0
         fields[f"{field[0]} · {field[1]}"] = {
-            "distance": float(np.mean(np.abs(qa - qb)) / width),
+            "distance": float(min(1.0, np.mean(np.abs(qa - qb)) / width)),
             "original": [float(q) for q in qa], "generated": [float(q) for q in qb]}
-    distances = [f["distance"] for f in fields.values()]
-    return {"mean": float(np.mean(distances)) if distances else float("nan"), "fields": fields,
+    present = [f["distance"] for f in fields.values()]
+    every = present + [1.0] * len(missing)
+    return {"mean": float(np.mean(every)) if every else float("nan"),
+            "mean_present": float(np.mean(present)) if present else float("nan"), "fields": fields,
             "missing": missing}
 
 

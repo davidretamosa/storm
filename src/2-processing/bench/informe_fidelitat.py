@@ -9,9 +9,11 @@ Un sol fitxer, sense res de fora (els gràfics són SVG fets aquí: el banc no a
 - per a cada dimensió, un gràfic amb l'original (la part que cap pla no ha vist) i el trànsit simulat de la
   primera execució de cada pla, superposats.
 
-El semàfor compara cada distància amb el sostre (dues meitats del mateix log, el millor possible):
-verd si no passa de 1,25 vegades el límit alt del sostre (més un marge), groc fins a 3 vegades, vermell
-més enllà. Els colors només ajuden a llegir; les xifres són a la cel·la.
+El semàfor compara cada distància amb la referència: el més alt del sostre (dues meitats del mateix log) i
+del perfecte (n sessions reals, tantes com en genera el pla amb IA, contra la mateixa part de prova; amb
+poques sessions les distàncies pugen per pur atzar). Verd si no passa de 1,25 vegades el límit alt de la
+referència (més un marge), groc fins a 3 vegades, vermell més enllà. Els colors només ajuden a llegir; les
+xifres són a la cel·la.
 """
 import html
 import json
@@ -20,7 +22,7 @@ import sys
 from pathlib import Path
 
 COLORS = {"original": "#222222", "ingenu": "#d9822b", "sense_ia": "#2b6cd9", "amb_ia": "#1f9d55",
-          "sostre": "#777777"}
+          "sostre": "#777777", "perfecte": "#777777"}
 SERIES = ("original", "ingenu", "sense_ia", "amb_ia")
 MARGIN = {"pct_2xx_gap": 1.0}   # en punts; la resta de distàncies, 0,01
 GREEN, AMBER, RED = "#c9efd2", "#fbe8b0", "#f6c6c6"
@@ -48,12 +50,21 @@ def cell(ci):
     return text + f" <small>n={ci['n']}</small>"
 
 
-def light(key, ci, ceiling):
-    """El color de la cel·la, comparat amb el sostre."""
-    if not ci or ci.get("n", 0) == 0 or not ceiling or ceiling.get("n", 0) == 0:
+def reference_top(*references):
+    """El límit alt més gran de les referències que hi són (sostre, perfecte); None si no n'hi ha cap."""
+    tops = []
+    for ref in references:
+        if ref and ref.get("n", 0) > 0 and not math.isnan(ref["mean"]):
+            high = ref["high"] if not math.isnan(ref["high"]) else ref["mean"]
+            tops.append(max(high, ref["mean"]))
+    return max(tops) if tops else None
+
+
+def light(key, ci, ceiling, perfect=None):
+    """El color de la cel·la, comparat amb la referència (sostre o perfecte, el més alt)."""
+    top = reference_top(ceiling, perfect)
+    if not ci or ci.get("n", 0) == 0 or top is None or math.isnan(ci["mean"]):
         return ""
-    top = ceiling["high"] if not math.isnan(ceiling["high"]) else ceiling["mean"]
-    top = max(top, ceiling["mean"])
     margin = MARGIN.get(key, 0.01)
     if ci["mean"] <= 1.25 * top + margin:
         return GREEN
@@ -207,19 +218,26 @@ def charts(report):
 
 def table(report):
     summary = report.get("summary", {})
-    columns = [c for c in ("ingenu", "sense_ia", "amb_ia", "sostre") if c in summary]
+    columns = [c for c in ("ingenu", "sense_ia", "amb_ia", "sostre", "perfecte") if c in summary]
     names = report.get("names", {})
     head = "".join(f"<th>{esc(names.get(c, c))}</th>" for c in columns)
     rows = []
     for key, name in report.get("dimensions", []):
         ceiling = summary.get("sostre", {}).get(key)
+        perfect = summary.get("perfecte", {}).get(key)
         cells = []
         for column in columns:
             ci = summary[column].get(key)
-            color = light(key, ci, ceiling) if column != "sostre" else ""
+            color = light(key, ci, ceiling, perfect) if column not in ("sostre", "perfecte") else ""
             style = f' style="background:{color}"' if color else ""
             cells.append(f"<td{style}>{cell(ci)}</td>")
         rows.append(f"<tr><th>{esc(name)}</th>{''.join(cells)}<td>{predicted_order(summary, key)}</td></tr>")
+    if report.get("contra") == "eco":
+        no_2xx = fmt(report.get("original", {}).get("pct_no_2xx_log"))
+        cells = "".join(f"<td>{no_2xx} %</td>" if c not in ("sostre", "perfecte") else "<td>—</td>"
+                        for c in columns)
+        rows.append(f"<tr><th>% no 2xx de l'original <small>({esc(report['original'].get('eco_note', ''))})"
+                    f"</small></th>{cells}<td></td></tr>")
     return (f'<table><tr><th>Dimensió (0 = idèntic)</th>{head}<th>Ordre predit?</th></tr>{"".join(rows)}</table>'
             "<p><small>Mitjana [interval de confiança del 95 %, t de Student] i n. «Ordre predit?»: sí si la "
             "mitjana de l'ingenu ≥ la de sense IA ≥ la d'amb IA.</small></p>")
@@ -232,7 +250,8 @@ def conditions(report):
         f"{report.get('runs')} execucions de {report.get('duration_s')} s per pla; partició "
         f"{report.get('split')} / {round(1 - report.get('split', 0), 2)} per sessions amb la llavor "
         f"<strong>{report.get('seed')}</strong>; sostre amb {report.get('sostre_runs')} particions 50/50 "
-        f"(llavors {report.get('seed')}…).</li>",
+        f"(llavors {report.get('seed')}…); perfecte amb {report.get('perfecte', {}).get('runs', 0)} mostres de "
+        f"{report.get('perfecte', {}).get('sessions', 0)} sessions reals de l'entrenament.</li>",
         f"<li>Partició: <code>{esc(json.dumps(report.get('partition', {}), ensure_ascii=False))}</code></li>",
         f"<li>Propietats de JMeter (les mateixes per als 3 plans): "
         f"<code>{esc(json.dumps(report.get('properties', {})))}</code>; arguments comuns de main.py: "

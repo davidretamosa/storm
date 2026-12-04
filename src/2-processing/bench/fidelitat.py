@@ -10,6 +10,9 @@ S'executa des de src/2-processing. Fa això:
    `--ignorar` treu de la comparació peticions que cap pla no fa (p. ej. un inici de sessió que no és
    /api/sessions, si es corre sense --session contra l'eco).
    Tots tres corren amb els mateixos usuaris (els del pla de STORM, -Jvusers) i la mateixa durada.
+   `--curva-horaria` passa a tots tres `curva_horaria=1` i `rampup=0` (com l'escenari «habitual» del
+   laboratori): només el pla amb IA porta la corba, i sense aquesta opció la forma al llarg del temps del
+   pla amb IA es mesura amb el pic constant.
 3. Els passa `--runs` vegades contra l'eco o contra la bankapp, alternant l'ordre (a cada execució el
    primer passa a l'últim: A B C, B C A, C A B...), i compara el trànsit de cada execució amb la part
    que cap pla no ha vist.
@@ -18,6 +21,11 @@ S'executa des de src/2-processing. Fa això:
      que escriu la mateixa bankapp (`<carpeta>/logs/bankapp.jsonl`), i a més se'n dona el % de 2xx del .jtl.
 4. El sostre: `--sostre` particions 50/50 a l'atzar (llavors seed, seed+1...), sense JMeter; per a cada
    dimensió, la distància entre les dues meitats, amb la mitjana i l'interval.
+   El PERFECTE: el sostre a la mida de la comparació de debò (verificador del T-FID). Les meitats tenen
+   moltes més sessions que una execució de JMeter, i amb poques sessions les distàncies pugen per pur
+   atzar. El perfecte fa de generador perfecte: `--sostre` vegades, n sessions reals de la part
+   d'entrenament, triades a l'atzar, contra la part de prova; n = la mediana de sessions que ha generat el
+   pla amb IA (o `--perfecte-sessions`). El semàfor es mesura contra el més alt dels dos.
 5. Escriu `resum.json`, `execucions.json` i l'informe HTML (bench/informe_fidelitat.py) a `--out`.
 
 Contra l'eco, al costat de cada resultat surt el % de respostes no 2xx de l'original, amb la nota ECO_NOTE.
@@ -42,7 +50,9 @@ from bench.run import ROOT, acceptance_run, fidelity_run, generate_plan, instrum
 
 PORTS = range(8190, 8200)
 LABELS = ("ingenu", "sense_ia", "amb_ia")
-NAMES = {"ingenu": "Ingenu", "sense_ia": "Sense IA", "amb_ia": "Amb IA", "sostre": "Sostre"}
+NAMES = {"ingenu": "Ingenu", "sense_ia": "Sense IA", "amb_ia": "Amb IA", "sostre": "Sostre",
+         "perfecte": "Perfecte (n sessions reals)"}
+HEALTH = "GET /actuator/health"   # la bankapp el registra: és la petició de salut de bench.bankapp, no trànsit
 
 ECO_NOTE = ("el eco solo es válido si el original es 2xx; las transiciones por código (`status_transitions`) "
             "no se ejercitan")
@@ -146,6 +156,24 @@ def ceiling(log, fraction_runs, seed, ignore, folder):
     return results
 
 
+def perfect(train_df, test_df, sessions_n, repeats, seed, ignore, types):
+    """El generador perfecte: `repeats` vegades, `sessions_n` sessions reals de l'entrenament contra la prova."""
+    import numpy as np
+
+    train = metrics.requests(train_df, ignore).dropna(subset=["session_id"])
+    ids = sorted(train["session_id"].astype(str).unique())
+    if not ids or sessions_n < 1:
+        return []
+    results = []
+    for i in range(repeats):
+        rng = np.random.default_rng(seed + i)
+        chosen = set(rng.choice(ids, size=min(sessions_n, len(ids)), replace=False))
+        sample = train[train["session_id"].astype(str).isin(chosen)]
+        results.append(with_gap({"seed": seed + i, "sessions": len(chosen),
+                                 "fidelity": metrics.fidelity(test_df, sample, None, ignore, types)}))
+    return results
+
+
 def summarize(results):
     return {key: metrics.confidence_interval([scalar(r, path) for r in results])
             for key, _, path in DIMENSIONS} | \
@@ -206,7 +234,12 @@ def main(argv=None):
                              "final de sessió de --session ja no compten")
     parser.add_argument("--duration", type=int, default=300, help="segons de cada execució de JMeter")
     parser.add_argument("--prop", action="append", default=[], help="més propietats de JMeter, p. ej. rampup=10")
-    parser.add_argument("--sostre", type=int, default=20, help="quantes particions 50/50 per al sostre (0 = cap)")
+    parser.add_argument("--sostre", type=int, default=20,
+                        help="quantes particions 50/50 per al sostre, i quantes mostres per al perfecte (0 = cap)")
+    parser.add_argument("--perfecte-sessions", type=int,
+                        help="sessions de cada mostra del perfecte (per defecte, la mediana de les del pla amb IA)")
+    parser.add_argument("--curva-horaria", action="store_true",
+                        help="curva_horaria=1 i rampup=0 per als tres plans (la corba del pla amb IA, encesa)")
     parser.add_argument("--bankapp-jar", help="el .jar de la bankapp (--contra bankapp)")
     parser.add_argument("--bankapp-build", action="store_true",
                         help="treure la bankapp d'origin/develop amb git archive i compilar-la (--contra bankapp)")
@@ -240,6 +273,8 @@ def main(argv=None):
     train, test = out / "entrenament.jsonl", out / "prova.jsonl"
     report["partition"] = particio.split_file(log, train, test, opts.split, opts.seed)
     ignore = session_requests(plan_options(opts.plan_args_list)) + opts.ignorar
+    if opts.contra == "bankapp":
+        ignore.append(HEALTH)
     test_df = parse_logs(str(test))
     full_df = parse_logs(str(log))
     report["original"] = {"pct_2xx_prova": metrics.pct_2xx(test_df), "pct_2xx_log": metrics.pct_2xx(full_df),
@@ -251,6 +286,7 @@ def main(argv=None):
     plans = build_plans(train, out, opts.plan_args_list, opts.seed, opts.ignorar)
     vusers = plans["amb_ia"]["vusers_del_pla"]
     properties = {"vusers": vusers, "duration": opts.duration,
+                  **({"curva_horaria": 1, "rampup": 0} if opts.curva_horaria else {}),
                   **dict(p.split("=", 1) for p in opts.prop)}
     report["plans"], report["properties"] = plans, properties
     if jar:
@@ -271,6 +307,12 @@ def main(argv=None):
     if sostre:
         report["summary"]["sostre"] = summarize(sostre)
     report["sostre_runs"] = len(sostre)
+    generated = sorted(run["amb_ia"]["fidelity"]["sessions_generated"] for run in runs)
+    sessions_n = opts.perfecte_sessions or (generated[len(generated) // 2] if generated else 0)
+    perfecte = perfect(parse_logs(str(train)), test_df, sessions_n, opts.sostre, opts.seed, ignore, types)
+    if perfecte:
+        report["summary"]["perfecte"] = summarize(perfecte)
+    report["perfecte"] = {"sessions": sessions_n, "runs": len(perfecte)}
     hourly_bins = runs[0]["amb_ia"]["fidelity"]["hourly_bins"] if runs else 1
     report["profiles"] = {"original": metrics.profile(test_df, hourly_bins, ignore),
                           **{label: runs[0][label]["profile"] for label in LABELS if runs}}

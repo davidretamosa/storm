@@ -114,11 +114,15 @@ def test_body_quantiles(tmp_path):
     assert same["mean"] == pytest.approx(0) and list(same["fields"]) == ["POST /t · amount"]   # el booleà no
     shifted = metrics.requests(frame([line(f"s{i}", "/t", "POST", i, {"amount": i + 19.0}) for i in range(20)],
                                      tmp_path, "b.jsonl"))
-    # quantils desplaçats 19 sobre una amplada (q90 - q10) de 15,2
-    assert metrics.body_quantile_distance(df, shifted)["mean"] == pytest.approx(19 / 15.2)
+    # quantils desplaçats 9 sobre una amplada (q90 - q10) de 15,2; desplaçats 19, el topall d'1
+    shifted_9 = metrics.requests(frame([line(f"s{i}", "/t", "POST", i, {"amount": i + 9.0}) for i in range(20)],
+                                       tmp_path, "b9.jsonl"))
+    assert metrics.body_quantile_distance(df, shifted_9)["mean"] == pytest.approx(9 / 15.2)
+    assert metrics.body_quantile_distance(df, shifted)["mean"] == 1
     nothing = metrics.requests(frame([line("s", "/t", "POST", 0, None)], tmp_path, "c.jsonl"))
     result = metrics.body_quantile_distance(df, nothing)
-    assert result["missing"] == ["POST /t · amount"] and np.isnan(result["mean"])
+    # deixar de fer la petició no millora la nota: el camp que falta val 1
+    assert result["missing"] == ["POST /t · amount"] and result["mean"] == 1 and np.isnan(result["mean_present"])
 
 
 def test_pct_2xx(tmp_path):
@@ -192,6 +196,7 @@ def test_bench_without_jmeter_end_to_end(tmp_path):
     assert set(report["plans"]) == set(fidelitat.LABELS)
     assert report["properties"]["vusers"] == report["plans"]["amb_ia"]["vusers_del_pla"]
     assert report["summary"]["sostre"]["endpoint_js"]["n"] == 2
+    assert "perfecte" not in report["summary"] and report["perfecte"]["sessions"] == 0   # sense execucions
     assert report["original"]["eco_note"] == fidelitat.ECO_NOTE
     saved = json.loads((tmp_path / "resum.json").read_text(encoding="utf-8"))
     assert saved["partition"]["seed"] == 0
@@ -206,6 +211,9 @@ def test_semaphore_colours():
     assert informe_fidelitat.light("endpoint_js", {"n": 5, "mean": 0.06}, ceiling) == informe_fidelitat.AMBER
     assert informe_fidelitat.light("endpoint_js", {"n": 5, "mean": 0.5}, ceiling) == informe_fidelitat.RED
     assert informe_fidelitat.light("endpoint_js", {"n": 0}, ceiling) == ""
+    # amb el perfecte més alt que el sostre, la referència és el perfecte
+    perfect = {"n": 20, "mean": 0.06, "low": 0.055, "high": 0.065}
+    assert informe_fidelitat.light("endpoint_js", {"n": 5, "mean": 0.06}, ceiling, perfect) == informe_fidelitat.GREEN
 
 
 def test_report_renders_with_runs():
@@ -235,3 +243,20 @@ def test_ignored_requests_are_out_of_the_comparison_and_of_the_naive_plan(tmp_pa
     assert report["plans"]["ingenu"]["endpoints"] == ["GET /a"]
     assert "GET /api/login" not in report["profiles"]["original"]["endpoints"]
     assert set(report["profiles"]["original"]["endpoints"]) == {"GET /a"}
+
+
+def test_perfect_reference_uses_real_sessions_of_the_training_part(tmp_path):
+    report = fidelitat.main(["--log", LOG, "--contra", "eco", "--runs", "0", "--sostre", "3",
+                             "--perfecte-sessions", "5", "--out", str(tmp_path)])
+    assert report["perfecte"] == {"sessions": 5, "runs": 3}
+    assert report["summary"]["perfecte"]["endpoint_js"]["n"] == 3
+    assert "Perfecte" in (tmp_path / "informe_fidelitat.html").read_text(encoding="utf-8")
+
+
+def test_perfect_sample_is_only_training_sessions(tmp_path):
+    train = frame([line(f"t{i}", "/a", second=i) for i in range(10)], tmp_path, "t.jsonl")
+    test = frame([line(f"p{i}", "/a", second=i) for i in range(10)], tmp_path, "p.jsonl")
+    results = fidelitat.perfect(train, test, 4, 2, 0, [], None)
+    assert [r["sessions"] for r in results] == [4, 4]
+    assert results[0]["fidelity"]["sessions_generated"] == 4
+    assert results[0]["fidelity"]["endpoint_js"] == pytest.approx(0, abs=1e-9)
