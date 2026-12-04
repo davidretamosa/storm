@@ -1,7 +1,7 @@
 """La cadena borrado (#4-#7) de punta a punta: el pla «només amb el .jar», JMeter real i el stub amb estat.
 
 Per a cada app de tests/stub_apps.py: es genera el pla amb main.py com fa la Nerea (sense logs; el .jar és
-el model fals de tests/stub_endpoints.py), s'engega el stub, i JMeter hi passa 30 s amb 5 usuaris. Després
+el model fals de tests/stub_endpoints.py), s'engega el stub, i JMeter hi passa 30 s amb 5 usuaris (petclinic, 60 s amb 10: vegeu LOAD). Després
 es compten les respostes del log del stub i es comproven els objectius de #4-#7:
 
 - petclinic: 0 × 404 a POST /api/owners/{ownerId}/pets i a POST /api/visits (#6, #7, #4/#5);
@@ -30,6 +30,10 @@ from tests.stub_endpoints import endpoints_of
 PORTS = {"petclinic": 8140, "event": 8141, "emp": 8142, "niats": 8143}
 DURATION_S = 30
 VUSERS = 5
+# T-B7b (decidit per la central): a petclinic una visita només surt si la mateixa sessió fa owner → pet →
+# visita (el pare d'un fill només surt de la sessió, #5). Amb 30 s i 5 usuaris de vegades no en surt cap:
+# petclinic passa 60 s amb 10 usuaris (com la prova de la Nerea, que és de 2 min i 10 usuaris).
+LOAD = {"petclinic": (60, 10)}
 
 
 class ObjectivesNotMet(AssertionError):
@@ -65,8 +69,8 @@ def run_against_stub(app, folder, monkeypatch):
     with StubServer(app, port, received):
         code, output = bench_jmeter.run(
             plan, folder / f"{app}.jtl", folder / f"{app}_jmeter.log",
-            properties={"host": "127.0.0.1", "port": port, "vusers": VUSERS, "duration": DURATION_S,
-                        "rampup": 1},
+            properties={"host": "127.0.0.1", "port": port, "vusers": LOAD.get(app, (DURATION_S, VUSERS))[1],
+                        "duration": LOAD.get(app, (DURATION_S, VUSERS))[0], "rampup": 1},
         )
     assert code == 0, output
     lines = [json.loads(line) for line in received.read_text(encoding="utf-8").splitlines()]
