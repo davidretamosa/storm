@@ -366,6 +366,37 @@ def test_a_nested_reference_only_hangs_from_the_resource_the_session_used(tmp_pa
 
 
 @needs_groovy
+def test_a_delete_with_two_params_takes_the_parent_of_the_child(tmp_path):
+    """E1b del verificador (addenda 1): la sesión crea el owner 7, el pet 12 con ownerId=7 y el owner 8.
+    DELETE /api/owners/{ownerId}/pets/{petId} con el pet 12 lleva ownerId=7 (su padre), no el 8 (el último).
+    Si llevara el 8, la app respondería 404, el pet 12 quedaría por borrado (T-B4) y el owner 7 se borraría
+    con su hijo vivo."""
+    del_child = "DELETE /api/owners/{ownerId}/pets/{petId}"
+    model = {"states": [OWNERS, PETS, del_child, DEL_OWNER], "max_steps": 30,
+             "start": {OWNERS: 1.0},
+             "transitions": {OWNERS: {OWNERS: 0.3, PETS: 0.4, del_child: 0.3},
+                             PETS: {OWNERS: 0.4, del_child: 0.4, END: 0.2},
+                             del_child: {OWNERS: 0.3, PETS: 0.3, del_child: 0.2, DEL_OWNER: 0.1, END: 0.1},
+                             DEL_OWNER: {OWNERS: 0.5, END: 0.5}}}
+    walks = walk(tmp_path, model, sessions=40)
+    deletes = not_last = 0
+    for visit in walks:
+        owner_of = {}
+        last_owner = None
+        for step in visit["steps"]:
+            if step["state"] == OWNERS:
+                last_owner = str(step["id"])
+            if step["state"] == PETS:
+                owner_of[str(step["id"])] = step["params"]["ownerId"]
+            if step["state"] == del_child:
+                deletes += 1
+                pet = step["params"]["petId"]
+                assert step["params"]["ownerId"] == owner_of[pet], step
+                not_last += step["params"]["ownerId"] != last_owner
+    assert deletes > 0 and not_last > 0     # hay casos en los que el padre no es el último owner
+
+
+@needs_groovy
 def test_a_delete_whose_resource_is_unknown_is_skipped(tmp_path):
     """DELETE /api/carts/{cartId}/items no dice qué borra (no está en correlation.deletes): nunca se envía."""
     carts = "POST /api/carts"

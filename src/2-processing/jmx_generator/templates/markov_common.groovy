@@ -116,13 +116,14 @@ def hasLiveChildren = { String parent, String parentId ->
 
 // #5: id que borra un DELETE: solo uno que haya creado la sesión, no borrado y sin hijos de la sesión
 // sin borrar (los hijos antes que los padres). El más reciente. null si no hay ninguno: se salta la petición.
-def pickDeletableId = { Map deletion ->
+// Devuelve la entrada de la lista ([id: …, parents: …]).
+def pickDeletable = { Map deletion ->
     def created = vars.getObject("stormCreatedIds") ?: [:]
     def removed = deletedIds[deletion.resource] ?: []
     def own = (created[deletion.resource] ?: []).findAll {
         !removed.contains(it.id) && !hasLiveChildren(deletion.resource, it.id)
     }
-    return own ? own[-1].id : null
+    return own ? own[-1] : null
 }
 
 // Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
@@ -136,6 +137,13 @@ def pickParams = { String state ->
     def deletion = state.startsWith("DELETE ") ? correlation.deletes?.get(state) : null
     if (state.startsWith("DELETE ") && deletion == null && (state =~ /\{\w+\}/).find()) {
         return null
+    }
+    def deletable = null
+    if (deletion != null) {
+        deletable = pickDeletable(deletion)
+        if (deletable == null) {
+            return null
+        }
     }
 
     // Selección de identificadores de recursos no eliminados
@@ -157,15 +165,18 @@ def pickParams = { String state ->
     for (param in params) {
         // #5: el id que borra el DELETE sale solo de la lista de la sesión (nunca de los logs ni de otro hilo)
         if (deletion != null && param.key == deletion.param) {
-            def own = pickDeletableId(deletion)
-            if (own == null) {
-                return null
-            }
-            chosen[param.key] = own
+            chosen[param.key] = deletable.id
             continue
         }
 
         def resource = links[param.key]
+
+        // #5 (addenda 1): en un DELETE, un {param} de un padre del hijo que se borra es el padre que el hijo
+        // tiene apuntado (DELETE /owners/{ownerId}/pets/{petId} con el pet 12 del owner 7 → ownerId = 7)
+        if (deletable != null && resource && deletable.parents?.get(resource) != null) {
+            chosen[param.key] = deletable.parents[resource]
+            continue
+        }
         def removed = resource ? (deletedIds[resource] ?: []) : []
 
         // Identificadores aprendidos que no han sido eliminados
