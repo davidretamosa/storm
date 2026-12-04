@@ -76,6 +76,20 @@ def test_a_body_id_field_makes_a_child():
     }
 
 
+def test_a_parent_carried_twice_keeps_the_route_first():
+    """Si el POST lleva el id del mismo padre por la ruta y por el body, vale la ruta; y el campo antes que
+    la referencia niada."""
+    assert parent_child_map({"POST /api/a/{ownerId}/pets": "/api/pets"},
+                            {"POST /api/a/{ownerId}/pets": {"ownerId": "/api/owners"}},
+                            {"POST /api/a/{ownerId}/pets": {"ownerId": "/api/owners"}},
+                            {"POST /api/a/{ownerId}/pets": {"owner": {"key": "id", "resources": ["/api/owners"]}}}) == \
+        {"/api/owners": {"POST /api/a/{ownerId}/pets": {"param": "ownerId"}}}
+    assert parent_child_map({"POST /api/pets": "/api/pets"}, {},
+                            {"POST /api/pets": {"ownerId": "/api/owners"}},
+                            {"POST /api/pets": {"owner": {"key": "id", "resources": ["/api/owners"]}}}) == \
+        {"/api/owners": {"POST /api/pets": {"field": "ownerId"}}}
+
+
 def test_the_map_goes_in_the_model_of_the_plan(tmp_path):
     plan = tmp_path / "plan.jmx"
     corr = build_correlation({"states": EVENT}, {})
@@ -300,7 +314,8 @@ def test_negative_an_event_without_attendees_is_deleted_at_once(tmp_path):
 def test_negative_the_attendee_of_another_event_does_not_block(tmp_path):
     """La visita crea uno o varios eventos y después un asistente del último. El DELETE borra el evento
     anterior, que no tiene asistentes; si solo hay uno, el DELETE se salta y la visita se acaba (MAX_SKIPPED)."""
-    model = {**EVENT_MODEL,
+    # max_steps alto: con 10, una visita que creaba 9 eventos se acababa antes del DELETE (2 de 25, verificador)
+    model = {**EVENT_MODEL, "max_steps": 200,
              "transitions": {ADD_EVENT: {ADD_EVENT: 0.5, ADD_ATTENDEE: 0.5},
                              ADD_ATTENDEE: {DEL_EVENT: 1.0},
                              DEL_EVENT: {END: 1.0}}}
