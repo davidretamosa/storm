@@ -267,6 +267,7 @@ def main(argv=None):
               "command": "python -m bench.fidelitat " + shlex.join(argv if argv is not None else sys.argv[1:]),
               "log": opts.log, "contra": opts.contra, "runs": opts.runs, "split": opts.split, "seed": opts.seed,
               "plan_args": opts.plan_args_list, "duration_s": opts.duration, "prediction": PREDICTION,
+              "curva_horaria": opts.curva_horaria,
               "machine_start": machine(), "names": NAMES,
               "dimensions": [[key, name] for key, name, _ in DIMENSIONS]}
 

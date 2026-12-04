@@ -290,6 +290,7 @@ code {{ font-size: 11px; word-break: break-all; }}
 </style></head><body>
 <h1>Banc de fidelitat · {esc(Path(report.get('log', '')).name)} · contra {esc(report.get('contra'))}</h1>
 <p class="prediction">{esc(report.get('prediction', ''))}</p>
+<p class="mode"><strong>Mode: {"amb la corba horària (--curva-horaria: curva_horaria=1 i rampup=0 per als tres plans, com l'escenari «habitual» del laboratori)" if report.get("curva_horaria") else "sense la corba horària (STORM per defecte: el pla amb IA porta la corba però apagada, i la forma al llarg del temps es mesura amb el pic constant)"}.</strong></p>
 {note}
 <h2>Semàfor</h2>
 {table(report)}

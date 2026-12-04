@@ -203,6 +203,7 @@ def test_bench_without_jmeter_end_to_end(tmp_path):
     html = (tmp_path / "informe_fidelitat.html").read_text(encoding="utf-8")
     assert html.index("Predicció") < html.index("Semàfor")
     assert "Sostre" in html
+    assert "Mode: sense la corba horària" in html and report["curva_horaria"] is False
 
 
 def test_semaphore_colours():
@@ -247,8 +248,9 @@ def test_ignored_requests_are_out_of_the_comparison_and_of_the_naive_plan(tmp_pa
 
 def test_perfect_reference_uses_real_sessions_of_the_training_part(tmp_path):
     report = fidelitat.main(["--log", LOG, "--contra", "eco", "--runs", "0", "--sostre", "3",
-                             "--perfecte-sessions", "5", "--out", str(tmp_path)])
+                             "--perfecte-sessions", "5", "--curva-horaria", "--out", str(tmp_path)])
     assert report["perfecte"] == {"sessions": 5, "runs": 3}
+    assert report["properties"]["curva_horaria"] == 1 and report["properties"]["rampup"] == 0
     assert report["summary"]["perfecte"]["endpoint_js"]["n"] == 3
     assert "Perfecte" in (tmp_path / "informe_fidelitat.html").read_text(encoding="utf-8")
 
