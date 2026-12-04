@@ -69,6 +69,8 @@ def test_a_key_with_real_sessions_is_not_inferred():
     out, report = infer_sessions(df)
     assert values(out["session_id"]) == [None, "s-7", None, "inf-9-1"]
     assert report["keys_with_sessions"] == 2 and report["not_inferred"] == 2 and report["filled"] == 1
+    assert describe_inference(report) == ("1 peticiones en 1 sesiones (clave user_id); 0 peticiones sin clave se "
+                                          "quedan sin sesión; 2 de claves con sesiones reales se quedan como estaban")
     df = log([(0, None, "POST", "/api/sessions", None), (1, None, "GET", "/a", "s-1")])
     df["client_ip"] = ["10.0.0.1", "10.0.0.1"]
     out, report = infer_sessions(df)

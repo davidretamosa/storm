@@ -144,8 +144,11 @@ def describe_inference(report):
     """Una línea con el informe de infer_sessions, para el resumen de main.py."""
     if report["filled"] == 0:
         return f"ninguna ({report['reason']}; {report['not_inferred']} peticiones sin sesión)"
+    kept = report.get("keys_with_sessions", 0)
     text = (f"{report['filled']} peticiones en {report['sessions']} sesiones (clave {report['key']}); "
-            f"{report['not_inferred']} peticiones sin clave se quedan sin sesión")
+            f"{report['not_inferred'] - kept} peticiones sin clave se quedan sin sesión")
+    if kept:
+        text += f"; {kept} de claves con sesiones reales se quedan como estaban"
     shared = report.get("shared_keys") or []
     if shared:
         shown = ", ".join(shared[:5]) + (", ..." if len(shared) > 5 else "")
