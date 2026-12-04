@@ -222,13 +222,15 @@ def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
     # con más filas que SILHOUETTE_SAMPLE, una muestra fija; con menos, todas.
     calls = []
     kmeans = []
+    real_kmeans = sklearn.cluster.KMeans
 
-    class Spy(sklearn.cluster.KMeans):
-        def __init__(self, **kwargs):
-            kmeans.append(kwargs)
-            super().__init__(**kwargs)
+    # El espía no es una subclase (T-R, riesgo 5.6 del T-2.1): acepta cualquier llamada, posicional o no,
+    # la apunta y crea el KMeans de verdad. Una subclase con solo **kwargs petaba con un argumento posicional.
+    def spy(*args, **kwargs):
+        kmeans.append((args, kwargs))
+        return real_kmeans(*args, **kwargs)
 
-    monkeypatch.setattr(sklearn.cluster, "KMeans", Spy)
+    monkeypatch.setattr(sklearn.cluster, "KMeans", spy)
 
     def flat(scaled, labels, sample_size=None, random_state=None):
         calls.append((len(scaled), sample_size, random_state))
@@ -237,7 +239,7 @@ def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
     monkeypatch.setattr(sklearn.metrics, "silhouette_score", flat)
     assert cluster_sessions(matrix)[1] == 2
     assert all(call == (len(matrix), None, SEED) for call in calls)
-    assert kmeans == [{"n_clusters": k, "n_init": 10, "random_state": SEED} for k in range(2, top + 1)]
+    assert kmeans == [((), {"n_clusters": k, "n_init": 10, "random_state": SEED}) for k in range(2, top + 1)]
     calls.clear()
     monkeypatch.setattr(visit_groups, "SILHOUETTE_SAMPLE", len(matrix))   # n == muestra: todas las filas
     cluster_sessions(matrix)
@@ -297,11 +299,31 @@ def test_groups_numbered_by_size(tmp_path):
     assert report["sizes"][0] == max(report["sizes"]) == len(members)
     assert report["sizes"] == sorted(report["sizes"], reverse=True)
 
-    # Si dos grupos tienen el mismo tamaño, va antes el que aparece antes en el log: 30 creadores (primero)
-    # y 30 lectores quedan en dos grupos de 30 tras las reglas, y el 0 es el de los creadores
+
+
+def test_groups_numbered_by_size_ties(tmp_path, monkeypatch):
+    """Si dos grupos tienen el mismo tamaño, va antes el que aparece antes en el log. El empate se fuerza
+    sin depender del KMeans (T-R, riesgo 5.6 del T-2.1: el test pedía que esta versión de scikit-learn
+    diera grupos del mismo tamaño): el agrupamiento da 30 creadores (primero en el log, con el número
+    más alto) y 30 lectores, y la puerta los deja pasar."""
+    cut = {"value": 30}
+
+    def fixed(df, ids, seed=SEED):
+        # Los primeros `cut` del log (los creadores) con la etiqueta 1, los demás con la 0
+        labels = {session: (1 if int(session[1:]) < cut["value"] else 0) for session in ids}
+        return labels, {"k": 2, "silhouettes": {2: 1.0}, "merges": [], "distinct": 2}
+
+    monkeypatch.setattr(visit_groups, "group_labels", fixed)
+    monkeypatch.setattr(visit_groups, "heldout_gain", lambda df, ids, chain: [1.0] * FOLDS)
     groups, report = groups_of(tmp_path, writers(30) + readers(30), "ties.jsonl")
     assert report["sizes"] == [30, 30]
     assert {session for session, group in groups.items() if group == 0} == {f"s{n}" for n in range(30)}
+
+    # Control: sin empate (29 creadores primero, 31 lectores), el 0 es el más grande aunque salga después
+    cut["value"] = 29
+    groups, report = groups_of(tmp_path, writers(29) + readers(31), "no_tie.jsonl")
+    assert report["sizes"] == [31, 29]
+    assert {session for session, group in groups.items() if group == 0} == {f"s{n}" for n in range(29, 60)}
 
 
 # --- El plan ----------------------------------------------------------------------------------------
@@ -316,8 +338,10 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         grouped = generate([*inputs, "--sin-ia", "--visit-groups"], tmp_path / "grouped.jmx")
         assert sha256(plain) == sha256(grouped)
 
-    # Sin el flag, main.py no carga scikit-learn, no escribe nada en stderr ni crea otros ficheros; con el
-    # flag, la salida es la misma más una sola línea "Grupos de visita: ..."
+    # Sin el flag, main.py no carga scikit-learn ni crea otros ficheros; con el flag, la salida es la misma
+    # más una sola línea "Grupos de visita: ...", y stderr es el mismo que sin el flag (T-R, riesgo 5.6 del
+    # T-2.1: antes se pedía stderr == "", que caería con un aviso nuevo de pandas, numpy o scikit-learn desde
+    # el código del equipo, que corre con el flag y sin él)
     script = ("import runpy, sys; sys.argv = ['main.py', *sys.argv[1:]]; runpy.run_path('main.py', run_name='__main__'); "
               "print('SKLEARN', any(name.split('.')[0] == 'sklearn' for name in sys.modules))")
 
@@ -326,15 +350,16 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         result = subprocess.run([sys.executable, "-c", script, *inputs, "--output", str(folder / "plan.jmx")],
                                 cwd=ROOT, env={**os.environ, "PYTHONHASHSEED": "0"}, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
-        assert result.stderr == "", result.stderr
+        assert "Traceback" not in result.stderr, result.stderr
         assert [path.name for path in folder.iterdir()] == ["plan.jmx"]
         # La línea «Capa de IA: …» del resumen (D-8, Addenda 5) dice «grupos no» o «grupos sí»: no cuenta
-        return [line for line in result.stdout.replace(str(folder), "<out>").splitlines()
-                if not line.startswith("Capa de IA: ")]
+        return ([line for line in result.stdout.replace(str(folder), "<out>").splitlines()
+                 if not line.startswith("Capa de IA: ")], result.stderr.replace(str(folder), "<out>"))
 
     for n, inputs in enumerate((["--logs", BANKAPP, "--session"], ["--jar", JAR], ["--logs", log])):
-        off = run([*inputs, "--sin-ia"], tmp_path / f"off{n}")
-        on = run([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"on{n}")
+        off, off_stderr = run([*inputs, "--sin-ia"], tmp_path / f"off{n}")
+        on, on_stderr = run([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"on{n}")
+        assert on_stderr == off_stderr
         assert "SKLEARN False" in off
         assert not any("Grupos de visita" in line for line in off)
         extra = [line for line in on if line.startswith("Grupos de visita: ")]
@@ -1139,15 +1164,22 @@ def new_session_tree(root):
     raise AssertionError("el plan no tiene «Nueva sesión»")
 
 
-def walk(plan, folder, sessions, code="200"):
-    """Hace `sessions` visitas con el banco Groovy y los scripts del plan; devuelve walks.jsonl."""
+WALK_SEED = 1   # la semilla del banco Groovy: el mismo plan y la misma semilla dan las mismas visitas
+
+
+def walk(plan, folder, sessions, code="200", seed=WALK_SEED):
+    """Hace `sessions` visitas con el banco Groovy y los scripts del plan; devuelve walks.jsonl.
+
+    El azar de los scripts lo fija `seed` (el banco cambia ThreadLocalRandom por un Random con la semilla),
+    para que los tests que miran la parte de visitas de cada grupo no fallen por azar (T-R, riesgo 5.2 del T-2.4).
+    """
     scripts = jsr223_scripts(plan)
     folder.mkdir()
     for name, testname in (("pick", PICKER), ("start", FIRST), ("next", NEXT)):
         (folder / f"{name}.groovy").write_text(scripts[testname], encoding="utf-8")
     lib = JMETER.parent.parent / "lib"
     result = subprocess.run(["java", "-cp", f"{lib}/*:{lib}/ext/ApacheJMeter_core.jar", "groovy.ui.GroovyMain",
-                             str(HARNESS), str(folder), str(sessions), code], capture_output=True, text=True)
+                             str(HARNESS), str(folder), str(sessions), code, str(seed)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     walks = [json.loads(line) for line in (folder / "walks.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(walks) == sessions
@@ -1384,8 +1416,12 @@ def test_groovy_sessions_on_the_reference_log(tmp_path):
     data = picker_groups(scripts[PICKER])
     general = embedded_model(scripts[FIRST])
     assert len(data["groups"]) > 1
-    counts = check_walks(walk(grouped, tmp_path / "walk", 2000), general, data)
+    walks = walk(grouped, tmp_path / "walk", 2000)
+    counts = check_walks(walks, general, data)
     assert set(counts) == set(range(len(data["groups"])))
+    # Determinista (T-R): con la misma semilla, las mismas 2.000 visitas; con otra, otras
+    assert walk(grouped, tmp_path / "again", 2000) == walks
+    assert walk(grouped, tmp_path / "other", 2000, seed=WALK_SEED + 1) != walks
 
 
 @needs_jmeter

@@ -654,6 +654,10 @@ def test_the_curve_goes_right_before_the_new_session(tmp_path):
     assert following[0].get("testname") == "Nueva sesión"
     timers = list(children[index + 1].iter("JSR223Timer"))
     assert children[index + 1].tag == "hashTree" and len(timers) == 1
+    # Y justo al lado (T-R, riesgo del T-1.4): después del hashTree de la curva no hay nada más antes de
+    # «Nueva sesión», ni siquiera un elemento que no sea un TestAction
+    assert children[index + 2].tag == "TestAction"
+    assert children[index + 2].get("testname") == "Nueva sesión"
     script = next(p.text for p in timers[0] if p.get("name") == "script")
     content = json.loads(side_file_path(plan).read_text(encoding="utf-8"))
     assert len(content["curve"]["values"]) == 51
