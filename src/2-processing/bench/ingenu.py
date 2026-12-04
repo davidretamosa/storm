@@ -17,7 +17,8 @@ rutes, bodies, correlació), i l'única diferència és el que ha après:
 Els usuaris i la durada no surten d'aquí: l'orquestrador (bench.fidelitat) passa a JMeter els mateixos
 usuaris (`-Jvusers`) i la mateixa durada que el pla de STORM.
 
-Les peticions d'inici i de final de sessió (`--session`) no entren al sorteig: main.py les treu del model.
+Les peticions d'inici i de final de sessió (`--session`) no entren al sorteig: main.py les treu del model. Les
+que l'orquestrador no compta (`--ignorar`) tampoc.
 """
 import argparse
 import json
@@ -80,14 +81,15 @@ def _plain(value):
         return value
 
 
-def build(log, output, seed=0, extra_args=(), sessions=SESSIONS):
-    """Escriu el log sintètic al costat de `output` i en fa el pla; torna el que en diu generate_plan."""
+def build(log, output, seed=0, extra_args=(), sessions=SESSIONS, exclude=()):
+    """Escriu el log sintètic al costat de `output` i en fa el pla; torna el que en diu generate_plan.
+    `exclude`: més peticions que no entren al sorteig (a més de les de --session)."""
     from log_parser.parser import parse_logs
 
     output = Path(output)
     extra_args = list(extra_args)
     df = parse_logs(str(log))
-    rows, endpoints = synthetic_rows(df, seed, sessions, session_requests(plan_options(extra_args)))
+    rows, endpoints = synthetic_rows(df, seed, sessions, [*session_requests(plan_options(extra_args)), *exclude])
     synthetic = output.with_suffix(".log_sintetic.jsonl")
     synthetic.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     plan = generate_plan(["--logs", str(synthetic.resolve()), *extra_args, "--sin-ia"], output)

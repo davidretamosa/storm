@@ -222,3 +222,16 @@ def test_report_renders_with_runs():
     html = informe_fidelitat.render(report)
     assert html.count("<svg") >= 6
     assert ">sí<" in html and fidelitat.ECO_NOTE.replace("`", "&#x60;")[:20] in html
+
+
+def test_ignored_requests_are_out_of_the_comparison_and_of_the_naive_plan(tmp_path):
+    lines = [line(None, "/api/login", "POST", second=i) for i in range(10)] + \
+            [line(f"s{i % 5}", "/a", second=20 + i) for i in range(30)]
+    log = tmp_path / "v1.jsonl"
+    log.write_text("".join(lines), encoding="utf-8")
+    report = fidelitat.main(["--log", str(log), "--contra", "eco", "--runs", "0", "--sostre", "1",
+                             "--ignorar", "POST /api/login", "--out", str(tmp_path / "out")])
+    assert report["original"]["ignored"] == ["POST /api/login"]
+    assert report["plans"]["ingenu"]["endpoints"] == ["GET /a"]
+    assert "GET /api/login" not in report["profiles"]["original"]["endpoints"]
+    assert set(report["profiles"]["original"]["endpoints"]) == {"GET /a"}

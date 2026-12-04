@@ -7,6 +7,8 @@ S'executa des de src/2-processing. Fa això:
 1. Parteix el log per sessions (bench/particio.py): el `--split` (70 %) per entrenar i la resta per comparar.
 2. Entrena 3 plans amb la part d'entrenament: l'INGENU (bench/ingenu.py), SENSE IA (main.py --sin-ia) i
    AMB IA (main.py per defecte, STORM amb la capa). `--plan-args` s'afegeix a tots tres (p. ej. --session).
+   `--ignorar` treu de la comparació peticions que cap pla no fa (p. ej. un inici de sessió que no és
+   /api/sessions, si es corre sense --session contra l'eco).
    Tots tres corren amb els mateixos usuaris (els del pla de STORM, -Jvusers) i la mateixa durada.
 3. Els passa `--runs` vegades contra l'eco o contra la bankapp, alternant l'ordre (a cada execució el
    primer passa a l'últim: A B C, B C A, C A B...), i compara el trànsit de cada execució amb la part
@@ -150,8 +152,8 @@ def summarize(results):
            {key: metrics.confidence_interval([scalar(r, path) for r in results]) for key, path in EXTRA}
 
 
-def build_plans(train, out, extra, seed):
-    plans = {"ingenu": ingenu.build(train, out / "pla_ingenu.jmx", seed, extra)}
+def build_plans(train, out, extra, seed, exclude=()):
+    plans = {"ingenu": ingenu.build(train, out / "pla_ingenu.jmx", seed, extra, exclude=exclude)}
     plans["sense_ia"] = generate_plan(["--logs", str(train), *extra, "--sin-ia"], out / "pla_sense_ia.jmx")
     plans["amb_ia"] = generate_plan(["--logs", str(train), *extra], out / "pla_amb_ia.jmx")
     for label in LABELS:
@@ -170,7 +172,8 @@ def one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
         if not bench_plan.exists():
             instrument(plan, bench_plan)
         fid = fidelity_run(bench_plan, Path(opts.log).resolve(), plan_options(opts.plan_args_list),
-                           folder, properties, test_df, port=port_in_range(), visit_types=types)
+                           folder, properties, test_df, port=port_in_range(), visit_types=types,
+                           ignore=ignore)
         result = {"fidelity": fid}
     else:
         acceptance = acceptance_run(plan, jar, folder, properties, port=port_in_range())
@@ -198,6 +201,9 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", required=True)
     parser.add_argument("--plan-args", default="", help="més arguments de main.py per als 3 plans, amb = (p. ej. --plan-args=--session)")
+    parser.add_argument("--ignorar", action="append", default=[],
+                        help="una petició que no compta, p. ej. \"POST /api/login\" (es pot repetir). Les d'inici i "
+                             "final de sessió de --session ja no compten")
     parser.add_argument("--duration", type=int, default=300, help="segons de cada execució de JMeter")
     parser.add_argument("--prop", action="append", default=[], help="més propietats de JMeter, p. ej. rampup=10")
     parser.add_argument("--sostre", type=int, default=20, help="quantes particions 50/50 per al sostre (0 = cap)")
@@ -233,7 +239,7 @@ def main(argv=None):
 
     train, test = out / "entrenament.jsonl", out / "prova.jsonl"
     report["partition"] = particio.split_file(log, train, test, opts.split, opts.seed)
-    ignore = session_requests(plan_options(opts.plan_args_list))
+    ignore = session_requests(plan_options(opts.plan_args_list)) + opts.ignorar
     test_df = parse_logs(str(test))
     full_df = parse_logs(str(log))
     report["original"] = {"pct_2xx_prova": metrics.pct_2xx(test_df), "pct_2xx_log": metrics.pct_2xx(full_df),
@@ -242,7 +248,7 @@ def main(argv=None):
         report["original"]["eco_note"] = ECO_NOTE
     types = metrics.VisitTypes(metrics.requests(test_df, ignore))
 
-    plans = build_plans(train, out, opts.plan_args_list, opts.seed)
+    plans = build_plans(train, out, opts.plan_args_list, opts.seed, opts.ignorar)
     vusers = plans["amb_ia"]["vusers_del_pla"]
     properties = {"vusers": vusers, "duration": opts.duration,
                   **dict(p.split("=", 1) for p in opts.prop)}

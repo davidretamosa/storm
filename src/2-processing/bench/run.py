@@ -101,8 +101,9 @@ def session_requests(options):
     return [f"POST {options.session_endpoint}", f"DELETE {options.session_endpoint}/{{id}}"]
 
 
-def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None):
-    """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure."""
+def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None, ignore=None):
+    """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure.
+    `ignore`: les peticions que no compten; si no es dona, les d'inici i final de sessió (--session)."""
     from log_parser.parser import parse_logs
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -126,7 +127,7 @@ def fidelity_run(plan, log, options, folder, properties, original_df, port=None,
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
     if code != 0:
         raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")
-    ignore = session_requests(options)
+    ignore = session_requests(options) if ignore is None else ignore
     jtl = jmeter.read_jtl(folder / "fidelitat.jtl")
     return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore, visit_types)
 
