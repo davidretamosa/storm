@@ -19,16 +19,16 @@ import pytest
 from bench.tests.support import INPUTS, generate, sha256
 
 # On es van mesurar els hashos (amb --sin-ia a les 5 entrades, Addenda 5 de la D-8).
-# Base nova (Addenda 6 de la D-8): la cadena arreglada #4-#7 (nc2-borrado), mesurada dues vegades el 2026-12-04
+# Base nova (Addenda 6 de la D-8): la cadena arreglada #4-#7 (nc2-borrado), mesurada dues vegades el 2026-12-04 (amb el T-B8)
 MEASURED_WITH = {"python": "3.15.2", "numpy": "2.5.5", "pandas": "3.1.2", "scipy": "1.18.1", "jinja2": "3.1.6",
                  "scikit-learn": "1.9.1"}
 
 EXPECTED = {
-    "logs": "f77dd21f449712de63cfbbb2b8f99601c0da1b14d441faba86b1b3dc4701a456",
-    "jar": "508d8fa967de1629fb152bfd0c86306d4ec1b49e6e875e02104ce96db46edf5b",
-    "logs+jar": "f72f2a4d80e062011c62e52aefd21d3f1d1c50de4b654443fccbae9650e34a78",
-    "logs+jar+session": "56a3c178138008bab3974cab39500af87e0c9d13fd4b91ea24663eea8f48d154",
-    "bankapp+session": "d9b16028db23d4621422174ff88ac267a58e0d52d3602dcf3b7c037e5e7b57f6",
+    "logs": "1bdf72b5a71a1cfb7799642961a69578b4b0337cfbca7de47b6b3484b7585d64",
+    "jar": "853633919078c9062dc5c2ee3caedfc6dc28a65b9b1ab04c3dea7954855ccfd3",
+    "logs+jar": "03f9d2de5347bda2479e33749c8a678bc4be3f1eec073e6440938c63610b1069",
+    "logs+jar+session": "11b620a75e635b8fb1019ea4c864ea935fa1884afdfa50cc8f313f0a629cc17b",
+    "bankapp+session": "572a559317a2650c3f0bcbfc1570e811ac196e6f1fac58ca37f51d88e9126996",
 }
 
 
