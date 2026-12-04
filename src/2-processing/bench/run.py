@@ -101,11 +101,12 @@ def session_requests(options):
     return [f"POST {options.session_endpoint}", f"DELETE {options.session_endpoint}/{{id}}"]
 
 
-def fidelity_run(plan, log, options, folder, properties, original_df):
+def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None):
+    """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure."""
     from log_parser.parser import parse_logs
 
     folder.mkdir(parents=True, exist_ok=True)
-    port = bankapp.free_port()
+    port = port or bankapp.free_port()
     received = folder / "rebut.jsonl"
     command = [sys.executable, "-m", "bench.echo_server", "--out", str(received), "--port", str(port),
                "--logs", str(log)]
@@ -127,12 +128,13 @@ def fidelity_run(plan, log, options, folder, properties, original_df):
         raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")
     ignore = session_requests(options)
     jtl = jmeter.read_jtl(folder / "fidelitat.jtl")
-    return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore)
+    return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore, visit_types)
 
 
-def acceptance_run(plan, jar, folder, properties):
+def acceptance_run(plan, jar, folder, properties, port=None):
+    """JMeter contra una bankapp nova. La bankapp escriu el seu log a folder/logs/bankapp.jsonl."""
     folder.mkdir(parents=True, exist_ok=True)
-    with bankapp.Bankapp(jar, folder / "bankapp.out") as app:
+    with bankapp.Bankapp(jar, folder / "bankapp.out", port=port) as app:
         code, output = jmeter.run(plan, folder / "acceptacio.jtl", folder / "jmeter.log",
                                   {"host": "127.0.0.1", "port": app.port, **properties})
     (folder / "jmeter.out").write_text(output, encoding="utf-8")

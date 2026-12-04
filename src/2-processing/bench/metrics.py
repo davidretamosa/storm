@@ -10,7 +10,13 @@ eco) i, per als fils actius, el .jtl de JMeter. Distàncies: 0 = idèntic.
 - pauses:     segons entre peticions consecutives d'una sessió, amb Wasserstein (s) i KS;
 - sessions:   peticions per sessió i durada (s), amb Wasserstein i KS;
 - seqüències: Jensen-Shannon entre els parells (petició, següent) incloent-hi l'inici i el final de sessió;
-- fils actius: sessions simultànies del log contra fils actius del .jtl (mitjana i pic).
+- fils actius: sessions simultànies del log contra fils actius del .jtl (mitjana i pic);
+- primera petició: Jensen-Shannon entre la primera petició de cada sessió (banc de fidelitat, T-FID);
+- tipus de visita: el model de grups de visit_groups ajustat sobre l'original; cada sessió generada va al grup
+  més proper i es compara la proporció de cada grup amb Jensen-Shannon (T-FID);
+- quantils dels bodies: per a cada camp numèric de cada petició, la distància entre els quantils 10, 25, 50,
+  75 i 90, si el log porta bodies (T-FID);
+- % de 2xx del trànsit (el de l'original surt al costat de cada resultat contra l'eco, T-FID).
 
 scipy es carrega aquí dins: només el banc el necessita (és al requirements.txt).
 """
@@ -142,8 +148,122 @@ def active_threads(jtl, step_seconds=10):
     }
 
 
-def fidelity(original_df, generated_df, jtl=None, ignore=()):
-    """Totes les mètriques de fidelitat d'una execució."""
+def first_requests(df):
+    """{petició: quantes sessions comencen amb ella}."""
+    counts = {}
+    for group in sessions(df):
+        key = group["key"].iloc[0]
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def first_request_distance(original, generated):
+    return js_distance(first_requests(original), first_requests(generated))
+
+
+class VisitTypes:
+    """Els tipus de visita de l'original (el model de grups de traffic_model/visit_groups.py).
+
+    S'ajusta una vegada sobre l'original amb find_visit_groups, i el centre de cada grup es calcula en
+    l'espai on agrupa el KMeans (cada columna de session_table amb mitjana 0 i desviació 1). Una sessió
+    generada va al grup del centre més proper; les peticions que l'original no fa no compten (no tenen
+    columna). Amb un sol grup, la distància és 0 per construcció: per això es diu quants grups hi ha.
+    """
+
+    def __init__(self, original_df):
+        from sklearn.preprocessing import StandardScaler
+        from traffic_model.visit_groups import find_visit_groups, has_sessions, session_table
+
+        self.groups_n, self.reason, self.proportions = 0, None, {}
+        if not has_sessions(original_df):
+            self.reason = "l'original no té sessions"
+            return
+        groups, report = find_visit_groups(original_df)
+        ids, _, matrix, self.names = session_table(original_df)
+        labels = np.array([groups[i] for i in ids])
+        self.scaler = StandardScaler().fit(matrix)
+        scaled = self.scaler.transform(matrix)
+        self.groups_n = int(labels.max()) + 1
+        self.centers = np.array([scaled[labels == g].mean(axis=0) for g in range(self.groups_n)])
+        self.proportions = {g: int((labels == g).sum()) for g in range(self.groups_n)}
+        self.reason = report.get("one_group")
+
+    def assign(self, generated_df):
+        """{grup: sessions generades que hi van}."""
+        from traffic_model.visit_groups import has_sessions, session_table
+
+        if self.groups_n == 0 or not has_sessions(generated_df):
+            return {}
+        _, _, matrix, names = session_table(generated_df)
+        table = pd.DataFrame(matrix, columns=names).reindex(columns=self.names, fill_value=0.0)
+        scaled = self.scaler.transform(table.to_numpy(dtype=float))
+        nearest = ((scaled[:, None, :] - self.centers[None, :, :]) ** 2).sum(axis=2).argmin(axis=1)
+        return {int(g): int((nearest == g).sum()) for g in range(self.groups_n)}
+
+    def distance(self, generated_df):
+        generated = self.assign(generated_df)
+        return {"js": js_distance(self.proportions, generated) if generated else float("nan"),
+                "groups": self.groups_n, "original": self.proportions, "generated": generated,
+                "one_group_reason": self.reason}
+
+
+QUANTILES = (10, 25, 50, 75, 90)
+MIN_BODY_VALUES = 5   # amb menys valors d'un camp, els quantils no diuen res
+
+
+def body_numbers(df):
+    """{(petició, camp): [valors]} dels camps numèrics dels bodies (els booleans no compten)."""
+    values = {}
+    if "body" not in df.columns:
+        return values
+    for key, body in zip(df["key"], df["body"]):
+        if not isinstance(body, dict):
+            continue
+        for field, value in body.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+                values.setdefault((key, field), []).append(float(value))
+    return values
+
+
+def body_quantile_distance(original, generated):
+    """Per a cada camp numèric de l'original (amb prou valors), la distància entre els seus quantils.
+
+    Distància d'un camp = mitjana de |quantil original - quantil generat| sobre QUANTILES, dividida per
+    l'amplada de l'original (quantil 90 - quantil 10; si és 0, el valor absolut de la mediana, o 1): 0 =
+    els mateixos quantils. `mean` és la mitjana sobre els camps que surten als dos; `missing`, els camps de
+    l'original que el trànsit generat no porta (o no prou vegades).
+    """
+    a, b = body_numbers(original), body_numbers(generated)
+    fields, missing = {}, []
+    for field, values in sorted(a.items()):
+        if len(values) < MIN_BODY_VALUES:
+            continue
+        qa = np.percentile(values, QUANTILES)
+        if len(b.get(field, [])) < MIN_BODY_VALUES:
+            missing.append(f"{field[0]} · {field[1]}")
+            continue
+        qb = np.percentile(b[field], QUANTILES)
+        width = qa[-1] - qa[0] or abs(qa[2]) or 1.0
+        fields[f"{field[0]} · {field[1]}"] = {
+            "distance": float(np.mean(np.abs(qa - qb)) / width),
+            "original": [float(q) for q in qa], "generated": [float(q) for q in qb]}
+    distances = [f["distance"] for f in fields.values()]
+    return {"mean": float(np.mean(distances)) if distances else float("nan"), "fields": fields,
+            "missing": missing}
+
+
+def pct_2xx(df):
+    """% de peticions amb resposta 2xx (NaN si el log no porta codis)."""
+    if "status" not in df.columns:
+        return float("nan")
+    status = pd.to_numeric(df["status"], errors="coerce").dropna()
+    if status.empty:
+        return float("nan")
+    return float(status.between(200, 299).mean() * 100)
+
+
+def fidelity(original_df, generated_df, jtl=None, ignore=(), visit_types=None):
+    """Totes les mètriques de fidelitat d'una execució. `visit_types`: un VisitTypes de l'original (opcional)."""
     original = requests(original_df, ignore)
     generated = requests(generated_df, ignore)
     hourly, bins = hourly_distance(original, generated)
@@ -162,6 +282,11 @@ def fidelity(original_df, generated_df, jtl=None, ignore=()):
         "concurrency_original": concurrent_sessions(original),
         "concurrency_generated": concurrent_sessions(generated),
         "active_threads": active_threads(jtl),
+        "first_request_js": first_request_distance(original, generated),
+        "visit_types": visit_types.distance(generated) if visit_types is not None else None,
+        "body_quantiles": body_quantile_distance(original, generated),
+        "pct_2xx_original": pct_2xx(original),
+        "pct_2xx_generated": pct_2xx(generated),
     }
 
 
@@ -188,3 +313,31 @@ def confidence_interval(values, level=0.95):
         return {"n": 1, "mean": mean, "low": float("nan"), "high": float("nan")}
     half = float(stats.t.ppf((1 + level) / 2, len(values) - 1) * values.std(ddof=1) / np.sqrt(len(values)))
     return {"n": int(len(values)), "mean": mean, "low": mean - half, "high": mean + half}
+
+
+PROFILE_QUANTILES = tuple(range(0, 101, 5))
+
+
+def _quantiles(values):
+    return [float(q) for q in np.percentile(values, PROFILE_QUANTILES)] if len(values) else []
+
+
+def profile(df, bins=1, ignore=()):
+    """Les distribucions d'un trànsit, per dibuixar-les a l'informe (bench/informe_fidelitat.py).
+
+    `bins`: en quantes franges iguals es parteix el temps (les hores de l'original, `hourly_bins`).
+    """
+    traffic = requests(df, ignore)
+    if traffic.empty:
+        return {"requests": 0}
+    return {
+        "requests": int(len(traffic)),
+        "endpoints": traffic["key"].value_counts().to_dict(),
+        "first_request": first_requests(traffic),
+        "bigrams": {f"{a} → {b}": n for (a, b), n in bigrams(traffic).items()},
+        "pauses_s": _quantiles(pauses(traffic)),
+        "session_length": _quantiles(session_lengths(traffic)),
+        "session_duration_s": _quantiles(session_durations(traffic)),
+        "time_shape": {int(k): int(v) for k, v in time_bins(traffic, max(1, bins)).items()},
+        "pct_2xx": pct_2xx(traffic),
+    }
