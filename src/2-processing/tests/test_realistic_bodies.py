@@ -889,15 +889,17 @@ def test_markov_common_still_fixes_body_ids_the_same_way():
     assert "correlation.body_resources?.get(state)" in common
     assert "deletedIds[link.value]" in common
     assert "body.containsKey(link.key)" in common
-    # Y la de las referencias niadas ("pet": {"id": …}): solo id de la sesión y no eliminado (crea el campo)
+    # Y la de las referencias niadas ("pet": {"id": …}), T-B7b: siempre las pone (el id de la sesión o uno
+    # disponible); si no hay ninguno, pickNested devuelve null y la petición se salta antes de llegar a body_fix
     assert "correlation.nested_body_resources?.get(state)" in common
-    assert "def removed = deletedIds[candidate] ?: []" in common
-    assert "candidateId != null && !removed.contains(String.valueOf(candidateId))" in common
+    assert "def pickNested = { String state ->" in common
+    assert "if (!available) {\n                return null" in common
+    assert "if (pickNested(state) == null) {\n        return null" in common
+    assert "for (link in nestedIds) {" in common
     fix = FIX_TEMPLATE.read_text(encoding="utf-8")
     assert "body_resources" in fix and "stormDeletedIds" in fix
     assert "correlation?.nested_body_resources?.get(state)" in fix
-    assert "link.resources.find" in fix and "deleted?.get(resource)" in fix
-    assert "id != null && !removed.contains(String.valueOf(id))" in fix
+    assert "nestedLinks.each { field, link ->\n            fixed << field" in fix
 
 
 # El banco de Groovy: hace de JMeter (vars, props y log) con el Groovy 3 de JMeter
@@ -1197,22 +1199,24 @@ def test_groovy_unique_leaves_a_correlated_field_alone(tmp_path):
 
 @needs_groovy
 def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
-    """#7 (T-B7): un campo niado que ha puesto la correlación ("contact": {"id": 5}) tampoco se toca;
-    sin id de la sesión (o con el id eliminado), las reglas lo reescriben como antes."""
+    """#7 (T-B7, T-B7b): un campo niado que tiene recurso creador ("contact": {"id": 5}) no se toca nunca:
+    markov_common.groovy siempre le pone un id (el de la sesión o uno disponible) o salta la petición.
+    Da igual qué ids tenga la sesión (ninguno, el eliminado o el de otro recurso)."""
     model = fix_model()
     model["correlation"]["nested_body_resources"] = {ITEMS: {"contact": {"key": "id", "resources": ["/contacts"]}}}
     nested = {"contact": {"id": 5}}
     cases = ([case(nested, ids={"/contacts": 5})] * 20 + [case(nested)] * 20
              + [case(nested, ids={"/contacts": 5}, deleted={"/contacts": ["5"]})] * 20)
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
-    assert all(body["contact"] == {"id": 5} for body in bodies[:20])
-    assert all(str(body["contact"]).startswith("storm.") for body in bodies[20:])
-    # Con dos recursos, también si la sesión solo tiene el segundo (verificador, tercera pasada)
+    assert all(body["contact"] == {"id": 5} for body in bodies)
     model["correlation"]["nested_body_resources"][ITEMS]["contact"]["resources"] = ["/agents", "/contacts"]
     cases = [case(nested, ids={"/contacts": 5})] * 20 + [case(nested, ids={"/agents": 3})] * 20 + [case(nested)] * 20
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
-    assert all(body["contact"] == {"id": 5} for body in bodies[:40])
-    assert all(str(body["contact"]).startswith("storm.") for body in bodies[40:])
+    assert all(body["contact"] == {"id": 5} for body in bodies)
+    # Prueba en negativo: el mismo campo sin referencia niada (sin creador) las reglas lo reescriben
+    model["correlation"]["nested_body_resources"] = {}
+    bodies, _, _ = run_fix(tmp_path, [case(nested)] * 20, model=model)
+    assert all(str(body["contact"]).startswith("storm.") for body in bodies)
 
 
 @needs_groovy

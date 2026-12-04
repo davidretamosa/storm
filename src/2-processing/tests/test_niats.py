@@ -20,6 +20,7 @@ OWNERS = "POST /api/owners"
 PETS = "POST /api/owners/{ownerId}/pets"
 VISITS = "POST /api/visits"
 STATES = [OWNERS, PETS, VISITS]
+PET_RESOURCE = "/api/owners/{ownerId}/pets"     # el recurso que crea PETS (stormAvailableIds va por recurso)
 
 
 def choice(value):
@@ -147,6 +148,20 @@ def run = { name ->
                                    ctx: JMeterContextService.getContext()]))
     script.run()
 }
+// Estado global de la prueba antes de la primera visita (ids creados por otros hilos): args[3]
+def available = new JsonSlurper().parseText(args[3])
+def deleted = new JsonSlurper().parseText(args[4])
+[[available, "stormAvailableIds"], [deleted, "stormDeletedIds"]].each { pair ->
+    if (pair[0]) {
+        def shared = new java.util.concurrent.ConcurrentHashMap()
+        pair[0].each { resource, list ->
+            def set = java.util.concurrent.ConcurrentHashMap.newKeySet()
+            set.addAll(list)
+            shared[resource] = set
+        }
+        props.put(pair[1], shared)
+    }
+}
 new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
     sessions.times {
         run("start")
@@ -163,7 +178,8 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
 """
 
 
-def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause=""):
+def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause="",
+         available=None, deleted=None):
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
     generate_jmx(model, think_times or {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
@@ -176,7 +192,8 @@ def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None,
     lib = JMETER.parent.parent / "lib"
     result = subprocess.run(["java", "-cp", f"{lib}/*:{lib}/ext/ApacheJMeter_core.jar", "groovy.ui.GroovyMain",
                              str(tmp_path / "walk.groovy"), str(tmp_path), str(sessions),
-                             json.dumps(responses or {OWNERS: 7, PETS: 12})],
+                             json.dumps(responses or {OWNERS: 7, PETS: 12}),
+                             json.dumps(available or {}), json.dumps(deleted or {})],
                             capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout + result.stderr
     walks = [json.loads(line) for line in (tmp_path / "walks.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -208,30 +225,58 @@ def test_nested_field_is_created_when_the_body_lacks_it(tmp_path):
 
 
 @needs_groovy
-def test_negative_without_a_pet_in_the_session_the_body_stays(tmp_path):
-    """Visitas que empiezan sin crear mascota: "pet": {"id": 1}, como lo hace la Nerea. Van mezcladas con
-    visitas que sí crean la mascota 12 en el mismo hilo: el modelo no se queda con el 12."""
-    model = {**CHAIN, "start": {OWNERS: 0.5, VISITS: 0.5}}
-    walks = walk(tmp_path, model, BODIES, sessions=100)
-    alone = [w for w in walks if w["steps"][0]["state"] == VISITS]
-    chained = [w for w in walks if w["steps"][0]["state"] == OWNERS]
-    assert alone and chained
-    for w in alone:
-        assert json.loads(w["steps"][0]["body"])["pet"] == {"id": 1}
-    for w in chained:
+def test_without_a_pet_in_the_session_the_visit_takes_an_available_one(tmp_path):
+    """T-B7b: la sesión no tiene mascota, pero otro hilo ha creado la 33 (stormAvailableIds): la visita
+    lleva "pet": {"id": 33}, como número, y no el id fijo de payloads.py."""
+    model = {**CHAIN, "start": {VISITS: 1.0}}
+    walks = walk(tmp_path, model, BODIES, sessions=20, available={PET_RESOURCE: ["33"]})
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [VISITS]
+        assert json.loads(w["steps"][0]["body"]) == {"date": "2026-12-04", "description": "revisión",
+                                                     "pet": {"id": 33}}
+
+
+@needs_groovy
+def test_the_session_pet_wins_over_an_available_one(tmp_path):
+    """T-B7b: con la mascota 33 de otro hilo disponible, una sesión que crea la 12 la sigue usando."""
+    for w in walk(tmp_path, CHAIN, BODIES, sessions=20, available={PET_RESOURCE: ["33"]}):
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
 
 
 @needs_groovy
+def test_a_deleted_available_pet_is_not_used(tmp_path):
+    """T-B7b: de las disponibles, nunca la eliminada (33). Con los dos creadores de mascotas, las disponibles
+    de los dos cuentan: salen la 34 y la 40, y nunca la 33."""
+    both = {"states": ["POST /api/pets", *STATES], "start": {VISITS: 1.0}, "transitions": {VISITS: {END: 1.0}}}
+    bodies = {**BODIES, "POST /api/pets": BODIES[PETS]}
+    walks = walk(tmp_path, both, bodies, sessions=60, available={PET_RESOURCE: ["33", "34"], "/api/pets": ["40"]},
+                 deleted={PET_RESOURCE: ["33"]})
+    sent = {json.loads(w["steps"][0]["body"])["pet"]["id"] for w in walks}
+    assert sent == {34, 40}
+
+
+@needs_groovy
+def test_negative_without_any_pet_the_visit_is_skipped_not_the_session(tmp_path):
+    """T-B7b: ni la sesión ni otro hilo tienen mascota: la visita no se envía nunca (ni con el id fijo 1);
+    se salta la petición y la visita sigue con otra (el comportamiento del T-B6)."""
+    model = {**CHAIN, "start": {OWNERS: 0.5, VISITS: 0.5}, "transitions": {OWNERS: {END: 1.0}, VISITS: {END: 1.0}}}
+    walks = walk(tmp_path, model, BODIES, sessions=50)
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [OWNERS]
+    # Solo la visita como inicio: se salta MAX_SKIPPED veces y se acaba la visita sin enviar nada
+    walks = walk(tmp_path, {**model, "start": {VISITS: 1.0}}, BODIES, sessions=5)
+    assert all(w["steps"] == [] for w in walks)
+
+
+@needs_groovy
 def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
-    """Verificador: otro hilo borra la mascota 12 mientras se espera antes de la visita. La visita sale con
-    "pet": {"id": 1}, como lo hace la Nerea, y no con el id eliminado."""
+    """Verificador (T-B7) y T-B7b: otro hilo borra la mascota 12 mientras se espera antes de la visita, y no
+    hay otra disponible. La visita no se envía: ni con el id eliminado ni con el id fijo 1 de payloads.py."""
     deleted = ('deletedIds.computeIfAbsent("/api/owners/{ownerId}/pets") '
                '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("12")')
     walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={PETS: {VISITS: [1]}}, during_pause=deleted)
     for w in walks:
-        assert [step["state"] for step in w["steps"]] == STATES
-        assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 1}
+        assert [step["state"] for step in w["steps"]] == [OWNERS, PETS]
 
 
 @needs_groovy

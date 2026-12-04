@@ -9,10 +9,9 @@ es compten les respostes del log del stub i es comproven els objectius de #4-#7:
 - emp: /api/employees/{id} s'executa (#6, l'empat entre /api/employees i /employees);
 - niats: 0 × 404 a POST /api/products (#7, la referència niada al body).
 
-Sobre c486491 (la cadena de l'equip, sense #4-#7) cap d'aquests objectius no es compleix: el test és un xfail
-estricte. Només compta com a «falla esperada» l'excepció ObjectivesNotMet; qualsevol altra fallada (JMeter que
-no arrenca, un pla buit...) surt com a fallada de debò. Quan la cadena estigui integrada, la central treu
-l'xfail.
+Sobre c486491 (la cadena de l'equip, sense #4-#7) cap d'aquests objectius no es complia (era un xfail
+estricte). Amb la cadena borrado integrada i el T-B7b (la referència niada sense id de la sessió agafa un id
+disponible o se salta la petició) es compleixen totes quatre: el test ja no porta xfail.
 
 Llança JMeter: dins del torn (eines/torn_jmeter.sh). Ports 8140-8143 (rang del T-STUB).
 """
@@ -113,8 +112,6 @@ def objectives(app, counts):
 
 
 @needs_jmeter
-@pytest.mark.xfail(strict=True, raises=ObjectivesNotMet,
-                   reason="passa quan la cadena borrado estigui integrada; la central treu l'xfail")
 @pytest.mark.parametrize("app", sorted(PORTS))
 def test_borrado_objectives_with_real_jmeter(app, tmp_path, monkeypatch):
     counts = run_against_stub(app, tmp_path, monkeypatch)
