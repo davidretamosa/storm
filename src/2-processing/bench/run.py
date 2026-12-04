@@ -101,6 +101,19 @@ def session_requests(options):
     return [f"POST {options.session_endpoint}", f"DELETE {options.session_endpoint}/{{id}}"]
 
 
+def _stop(server, timeout=10):
+    """Atura el servidor eco. Primer SIGINT (surt net); si no plega, SIGTERM i al final SIGKILL.
+    Cal perquè un procés llançat en segon pla (`&`) des d'un shell no interactiu, com fa el torn de
+    JMeter, hereta SIGINT ignorat i no el rep mai."""
+    for send in (lambda: server.send_signal(signal.SIGINT), server.terminate, server.kill):
+        send()
+        try:
+            server.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None, ignore=None):
     """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure.
     `ignore`: les peticions que no compten; si no es dona, les d'inici i final de sessió (--session)."""
@@ -122,8 +135,7 @@ def fidelity_run(plan, log, options, folder, properties, original_df, port=None,
             code, output = jmeter.run(plan, folder / "fidelitat.jtl", folder / "jmeter.log",
                                       {"host": "127.0.0.1", "port": port, **properties})
         finally:
-            server.send_signal(signal.SIGINT)
-            server.wait(timeout=30)
+            _stop(server)
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
     if code != 0:
         raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")

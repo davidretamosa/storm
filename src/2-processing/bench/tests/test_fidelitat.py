@@ -262,3 +262,20 @@ def test_perfect_sample_is_only_training_sessions(tmp_path):
     assert [r["sessions"] for r in results] == [4, 4]
     assert results[0]["fidelity"]["sessions_generated"] == 4
     assert results[0]["fidelity"]["endpoint_js"] == pytest.approx(0, abs=1e-9)
+
+
+def test_stop_server_that_ignores_sigint():
+    """El torn llança en segon pla i el fill hereta SIGINT ignorat: _stop l'ha d'aturar igualment."""
+    import subprocess
+    import sys
+    import time
+
+    from bench.run import _stop
+
+    child = subprocess.Popen([sys.executable, "-c",
+                              "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(60)"])
+    time.sleep(0.5)
+    started = time.time()
+    _stop(child, timeout=1)
+    assert child.poll() is not None
+    assert time.time() - started < 10
