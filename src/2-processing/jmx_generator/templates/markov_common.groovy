@@ -337,3 +337,38 @@ def rememberDeletedId = { String state, def result ->
         }.add(id)
     }
 }
+
+// #4: un 404 en una petición con {param} dice que el recurso ya no existe (lo ha borrado otro hilo o la app).
+// Cada id de la ruta enlazado con un recurso (path_resources) pasa a eliminado y deja de estar disponible,
+// igual que con un DELETE; si era el id de la sesión, también sale de stormIds.
+def rememberNotFoundIds = { String state, def result ->
+    if (result.getResponseCode() != "404") {
+        return
+    }
+
+    def links = correlation.path_resources?.get(state) ?: [:]
+    def matcher = state =~ /\{(\w+)\}/
+
+    while (matcher.find()) {
+        def param = matcher.group(1)
+        def resource = links[param]
+        def id = vars.get(param)
+
+        if (!resource || id == null) {
+            continue
+        }
+
+        availableIds[resource]?.remove(id)
+
+        deletedIds.computeIfAbsent(resource) {
+            java.util.concurrent.ConcurrentHashMap.newKeySet()
+        }.add(id)
+
+        def ids = vars.getObject("stormIds")
+        if (ids != null && ids[resource] != null && String.valueOf(ids[resource]) == id) {
+            ids.remove(resource)
+        }
+
+        log.info("STORM: 404 en " + state + ": " + resource + " " + id + " se da por eliminado")
+    }
+}
