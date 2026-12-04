@@ -6,8 +6,12 @@ Se escribe en un fichero al lado del plan, <plan>.jmx.ai.json, para las personas
 - concurrency_curve(df): la curva horaria, cuántas sesiones había abiertas en cada franja del log,
   en proporción a la franja más llena (1 = la más llena, que en el plan serán los vusers).
 
-El plan .jmx no cambia: la curva se calcula aquí y se pondrá en el plan aparte, apagada salvo que
-se lance JMeter con -Jcurva_horaria=1 (el escenario habitual del laboratorio).
+El plan .jmx sí cambia: si el log tiene sesiones, main.py pasa la curva a generate_jmx y el plan lleva
+el bloque «STORM-IA: curva horaria» (un TestAction con el temporizador hourly_curve.groovy, justo antes de
+«Nueva sesión»). El bloque va siempre en el plan, pero solo actúa si se lanza JMeter con
+-Jcurva_horaria=1 (el escenario habitual del laboratorio); sin la propiedad, el plan hace el pico
+constante de siempre. Sin sesiones no hay curva y el plan no lleva el bloque. Con --sin-ia o
+--no-habitual-traffic no se calcula nada: ni el bloque ni el .ai.json.
 """
 import json
 import math
