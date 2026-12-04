@@ -31,7 +31,7 @@ NEXT = "Elegir siguiente petición (Markov)"
 
 # Hace de JMeter con «Elegir primera petición» y «Elegir siguiente petición»: N visitas en un hilo, con los
 # mismos props (el registro compartido de eliminados) para todas. Cada petición «se envía» y responde el
-# código de args[3] (por «estado» o por «estado ownerId»; 200 si no está) con el id de args[2] para su
+# código de args[3] (por «estado», «estado ownerId» o «estado ownerId/petId»; 200 si no está) con el id de args[2] para su
 # estado. De cada paso se guarda el estado, el ownerId y el código; de cada visita, al acabar, stormIds y
 # los registros compartidos.
 WALK = r"""
@@ -67,8 +67,10 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
         while (vars.get("stormState") != "END" && vars.get("stormSkipRequest") != "true") {
             def state = vars.get("stormState")
             def owner = state.contains("{ownerId}") ? vars.get("ownerId") : null
-            def code = codes[state + " " + owner] ?: codes[state] ?: "200"
-            steps << [state: state, ownerId: owner, code: code]
+            def pet = state.contains("{petId}") ? vars.get("petId") : null
+            def key = [owner, pet].findAll { it != null }.join("/")
+            def code = codes[state + " " + key] ?: codes[state] ?: "200"
+            steps << [state: state, ownerId: owner, petId: pet, code: code]
             prev.setResponseCode(code)
             prev.setSuccessful(code.startsWith("2"))
             prev.setResponseData(JsonOutput.toJson([id: responses[state] ?: 99]), "UTF-8")
@@ -191,3 +193,41 @@ def test_other_error_codes_do_not_delete(tmp_path):
         w = walk(tmp_path, CHAIN, sessions=1, codes={PETS: code})[0]
         assert [s["ownerId"] for s in w["steps"]] == [None, "7", "7"], code
         assert w["deleted"] == {}, code
+
+
+# Rutas con dos ids (decisión de la central, opción A): el 404 es del ÚLTIMO {param}, el recurso al que va la
+# petición. Dueños 7 y 8 y mascotas 1 y 2, aprendidos de los logs.
+PET = "GET /api/owners/{ownerId}/pets/{petId}"
+TWO = {"ownerId": [["7", 0.5], ["8", 0.5]], "petId": [["1", 0.5], ["2", 0.5]]}
+
+
+def test_the_fixture_links_each_param_of_the_pet_route():
+    corr = build_correlation({"states": [OWNERS, PETS, PET, OWNER]}, {})
+    assert corr["path_resources"][PET] == {"ownerId": "/api/owners", "petId": "/api/owners/{ownerId}/pets"}
+
+
+@needs_groovy
+def test_a_404_of_the_child_does_not_touch_the_owner(tmp_path):
+    """La mascota 2 no existe (404 con cualquier dueño); los dueños 7 y 8, sí. Solo se elimina la mascota 2:
+    los dos dueños se siguen eligiendo y las visitas no se agotan (verificador: antes se borraba el dueño)."""
+    model = {"states": [PET, OWNER], "start": {PET: 1.0},
+             "transitions": {PET: {OWNER: 1.0}, OWNER: {END: 1.0}},
+             "path_params": {PET: TWO, OWNER: {"ownerId": TWO["ownerId"]}}}
+    walks = walk(tmp_path, model, sessions=40, codes={PET + " 7/2": "404", PET + " 8/2": "404"})
+    assert walks[-1]["deleted"] == {"/api/owners/{ownerId}/pets": ["2"]}
+    pets = [s["petId"] for w in walks for s in w["steps"] if s["state"] == PET]
+    assert pets.count("2") == 1 and set(pets[pets.index("2") + 1:]) == {"1"}
+    owners = {s["ownerId"] for w in walks for s in w["steps"]}
+    assert owners == {"7", "8"}
+    assert all(len(w["steps"]) == 2 for w in walks[-10:])      # el tráfico no se agota
+
+
+@needs_groovy
+def test_negative_a_404_of_the_parent_route_still_deletes_the_owner(tmp_path):
+    """El último {param} de POST /api/owners/{ownerId}/pets es el dueño: ahí el 404 sí lo elimina (PetClinic).
+    Y en la ruta de la mascota, un 404 nunca elimina al dueño, aunque sea el único con 404."""
+    model = {"states": [PET], "start": {PET: 1.0}, "transitions": {PET: {PET: 0.5, END: 0.5}},
+             "path_params": {PET: TWO}}
+    walks = walk(tmp_path, model, sessions=40, codes={PET + " 7/1": "404"})
+    assert walks[-1]["deleted"] == {"/api/owners/{ownerId}/pets": ["1"]}
+    assert "/api/owners" not in walks[-1]["deleted"]
