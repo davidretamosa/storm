@@ -88,6 +88,18 @@ def test_client_ip_and_user_agent_when_there_is_no_user():
     assert all(i.startswith("inf-10.0.0.") and i.endswith("-1") for i in ids)
 
 
+def test_blank_user_is_not_a_key():
+    """Un userId "" o en blanco no es un usuario: la fila se queda sin sesión (no junta todo el tráfico anónimo)."""
+    df = log([(0, "", "GET", "/a", None), (1, " ", "GET", "/b", None), (2, "anonymous", "GET", "/c", None)])
+    out, report = infer_sessions(df)
+    assert values(out["session_id"]) == [None, None, "inf-anonymous-1"]
+    assert report["filled"] == 1 and report["not_inferred"] == 2
+    df = log([(0, None, "GET", "/a", None), (1, None, "GET", "/b", None)])
+    df["client_ip"] = ["", "10.0.0.1"]
+    out, report = infer_sessions(df)
+    assert values(out["session_id"])[0] is None and report["filled"] == 1
+
+
 def test_shared_user_warning_changes_nothing():
     # 20 usuarios con una visita de 2 peticiones y el usuario 99 con 40 peticiones seguidas (una cuenta compartida)
     rows = [(m, u, "GET", "/a", None) for u in range(20) for m in (u * 100, u * 100 + 1)]
@@ -145,6 +157,12 @@ def test_end_to_end_v2_without_sessions(tmp_path):
     assert "Logs: 12811 peticiones, 244 sesiones." in on
     assert "Logs: 12811 peticiones, 0 sesiones." in off
     assert not any(line.startswith("Sesiones inferidas") for line in off)
+    # --sin-ia también la apaga (la prueba en negativo no lo ve: ninguna de sus 5 entradas tiene qué inferir)
+    team = main_output(args + ["--sin-ia"], tmp_path / "team" / "plan.jmx")
+    assert "Logs: 12811 peticiones, 0 sesiones." in team
+    assert not any(line.startswith("Sesiones inferidas") for line in team)
+    assert sha256(tmp_path / "team" / "plan.jmx") == sha256(
+        generate(args + ["--sin-ia", "--no-inferir-sesiones"], tmp_path / "team2" / "plan.jmx"))
     # La curva horaria vuelve (sin sesiones, habitual.py no la puede calcular)
     side_on = json.loads((tmp_path / "on" / "plan.jmx.ai.json").read_text(encoding="utf-8"))
     side_off = json.loads((tmp_path / "off" / "plan.jmx.ai.json").read_text(encoding="utf-8"))

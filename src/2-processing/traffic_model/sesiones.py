@@ -28,6 +28,11 @@ def _is_empty(series):
     return series.isna() | series.map(lambda value: isinstance(value, str) and not value.strip())
 
 
+def _present(series):
+    """True donde hay una clave: ni None, ni NaN, ni texto en blanco (un userId "" no es un usuario)."""
+    return ~_is_empty(series)
+
+
 def _user_key(value):
     """El user_id como texto estable: 12.0 -> '12'."""
     if isinstance(value, float) and value.is_integer():
@@ -43,13 +48,14 @@ def _ip_key(ip, agent):
 
 def _choose_key(df, empty):
     """(nombre de la clave, Serie con la clave de cada fila vacía o NaN), o (None, None) si no hay clave."""
-    if "user_id" in df.columns and df.loc[empty, "user_id"].notna().any():
+    if "user_id" in df.columns and _present(df.loc[empty, "user_id"]).any():
         users = df.loc[empty, "user_id"]
-        return "user_id", users.map(lambda v: None if pd.isna(v) else _user_key(v))
-    if "client_ip" in df.columns and df.loc[empty, "client_ip"].notna().any():
+        keys = [_user_key(v) if ok else None for v, ok in zip(users, _present(users))]
+        return "user_id", pd.Series(keys, index=users.index, dtype=object)
+    if "client_ip" in df.columns and _present(df.loc[empty, "client_ip"]).any():
         ips = df.loc[empty, "client_ip"]
         agents = df.loc[empty, "user_agent"] if "user_agent" in df.columns else [None] * len(ips)
-        keys = [None if pd.isna(ip) else _ip_key(ip, agent) for ip, agent in zip(ips, agents)]
+        keys = [_ip_key(ip, agent) if ok else None for ip, agent, ok in zip(ips, agents, _present(ips))]
         return "client_ip+user_agent", pd.Series(keys, index=ips.index, dtype=object)
     return None, None
 
