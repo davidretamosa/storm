@@ -654,6 +654,10 @@ def test_the_curve_goes_right_before_the_new_session(tmp_path):
     assert following[0].get("testname") == "Nueva sesión"
     timers = list(children[index + 1].iter("JSR223Timer"))
     assert children[index + 1].tag == "hashTree" and len(timers) == 1
+    # Y justo al lado (T-R, riesgo del T-1.4): después del hashTree de la curva no hay nada más antes de
+    # «Nueva sesión», ni siquiera un elemento que no sea un TestAction
+    assert children[index + 2].tag == "TestAction"
+    assert children[index + 2].get("testname") == "Nueva sesión"
     script = next(p.text for p in timers[0] if p.get("name") == "script")
     content = json.loads(side_file_path(plan).read_text(encoding="utf-8"))
     assert len(content["curve"]["values"]) == 51
@@ -790,6 +794,66 @@ def test_real_jmeter_border_thread(tmp_path):
     assert counts.get(2, 0) == 0 and counts.get(3, 0) == 0
     assert counts.get(0, 0) > 0
     assert 0 < counts.get(1, 0) < 0.75 * counts[0]
+
+
+GUARD = "if (durationMs <= 0) {\n    return 0L   // sin duración no hay a qué comprimir el log\n}"
+
+
+def test_the_guard_without_duration_stays_in_the_script():
+    """T-R (R3 del verificador del T-1.4): por qué está la guarda `durationMs <= 0` de hourly_curve.groovy.
+
+    El temporizador va dentro del plan y el plan se puede lanzar con un Thread Group sin duración (scheduler
+    apagado, por iteraciones: editado a mano o en otro escenario). Allí getDuration() vale 0: sin la guarda,
+    sliceMs sería 0, elapsed / 0 infinito, y cada hilo se pararía sin hacer ninguna visita. Con la guarda, la
+    curva no actúa y el plan hace sus iteraciones. Con los planes de main.py (scheduler=true) no se llega:
+    JMeter 5.6.3 rechaza -Jduration=0 antes de que corra el Groovy («Invalid duration 0»).
+
+    No se quita ni se comenta en el Groovy: el script va incrustado en el plan por defecto, y cualquier cambio
+    de texto cambiaría el .jmx del log de referencia. Este test y test_real_jmeter_without_duration_the_curve_
+    does_nothing son su documentación y su red.
+    """
+    script = hourly_curve_script([1.0, 0.5])
+    assert GUARD in script
+    # Va antes de la primera división por la duración
+    assert script.index(GUARD) < script.index("double sliceMs = durationMs / (double) curve.length")
+
+
+@needs_jmeter
+def test_real_jmeter_without_duration_the_curve_does_nothing(tmp_path):
+    """La guarda funciona: un Thread Group por iteraciones (scheduler apagado, sin duración), 2 hilos x 5
+    iteraciones y la curva encendida: los 2 hilos hacen sus 5 visitas. Sin la guarda (la mutación M9 del
+    verificador del T-1.4, `if (false)`), ninguna."""
+    plan_text = (MINIMAL_PLAN
+                 .replace('<intProp name="LoopController.loops">-1</intProp>',
+                          '<intProp name="LoopController.loops">5</intProp>')
+                 .replace('<stringProp name="ThreadGroup.num_threads">4</stringProp>',
+                          '<stringProp name="ThreadGroup.num_threads">2</stringProp>')
+                 .replace('<boolProp name="ThreadGroup.scheduler">true</boolProp>',
+                          '<boolProp name="ThreadGroup.scheduler">false</boolProp>')
+                 .replace('<stringProp name="ThreadGroup.duration">24</stringProp>',
+                          '<stringProp name="ThreadGroup.duration"></stringProp>'))
+    assert plan_text.count('"ThreadGroup.scheduler">false<') == 1 and 'loops">5<' in plan_text
+
+    def run(script, folder):
+        folder.mkdir()
+        plan = folder / "curva.jmx"
+        plan.write_text(plan_text.replace("{script}", escape(script)), encoding="utf-8")
+        jtl, log = folder / "curva.jtl", folder / "jmeter.log"
+        code, output = bench.jmeter.run(plan, jtl, log, {CURVE_PROPERTY: "1"})
+        assert code == 0, output
+        assert_clean_log(log)
+        # Sin ninguna muestra, JMeter puede dejar el JTL vacío (sin cabecera)
+        if not jtl.exists() or not jtl.read_text(encoding="utf-8").strip():
+            return {}
+        df = bench.jmeter.read_jtl(jtl)
+        return {} if df.empty else df["threadName"].map(thread_number).value_counts().to_dict()
+
+    script = hourly_curve_script([1, 0.25, 0, 0.5])
+    assert run(script, tmp_path / "guard") == {0: 5, 1: 5}
+    # Control: sin la guarda, los hilos se paran sin visitas (el banco ve la diferencia)
+    mutated = script.replace("if (durationMs <= 0) {", "if (false) {")
+    assert mutated != script
+    assert run(mutated, tmp_path / "mutated") == {}
 
 
 def free_closed_port():
