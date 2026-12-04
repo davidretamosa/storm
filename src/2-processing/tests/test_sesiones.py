@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import pandas as pd
+import pytest
 
 from bench.tests.support import JAR, ROOT, generate, sha256
 from traffic_model.sesiones import describe_inference, infer_sessions
@@ -26,7 +27,7 @@ def test_gap_starts_a_new_session():
     # 0→10: 10 min; 10→40: 30 min (no es más largo que 30); 40→71: 31 min, sesión nueva
     assert list(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", "inf-7-2"]
     assert report == {"filled": 4, "sessions": 2, "key": "user_id", "not_inferred": 0, "reason": None,
-                      "shared_keys": []}
+                      "shared_keys": [], "keys_with_sessions": 0}
 
 
 def test_login_starts_a_new_session():
@@ -52,13 +53,30 @@ def values(series):
 
 
 def test_rows_with_a_session_are_never_touched():
-    df = log([(0, 7, "GET", "/a", "s-real"), (1, 7, "GET", "/b", None), (2, 7, "GET", "/c", ""),
+    df = log([(0, 8, "GET", "/a", "s-real"), (1, 7, "GET", "/b", None), (2, 7, "GET", "/c", ""),
               (3, 7, "GET", "/d", "  "), (4, None, "GET", "/e", None)])
     out, report = infer_sessions(df)
     assert values(out["session_id"]) == ["s-real", "inf-7-1", "inf-7-1", "inf-7-1", None]
     assert report["filled"] == 3 and report["not_inferred"] == 1
     # El DataFrame de entrada no cambia
     assert values(df["session_id"]) == ["s-real", None, "", "  ", None]
+
+
+def test_a_key_with_real_sessions_is_not_inferred():
+    """Las filas vacías de una clave que ya tiene sesiones (login, logout) se quedan sin sesión."""
+    df = log([(0, 7, "POST", "/api/sessions", None), (1, 7, "GET", "/a", "s-7"), (2, 7, "DELETE", "/x", None),
+              (3, 9, "GET", "/b", None)])
+    out, report = infer_sessions(df)
+    assert values(out["session_id"]) == [None, "s-7", None, "inf-9-1"]
+    assert report["keys_with_sessions"] == 2 and report["not_inferred"] == 2 and report["filled"] == 1
+    df = log([(0, None, "POST", "/api/sessions", None), (1, None, "GET", "/a", "s-1")])
+    df["client_ip"] = ["10.0.0.1", "10.0.0.1"]
+    out, report = infer_sessions(df)
+    assert out is df and report["key"] == "client_ip+user_agent" and report["filled"] == 0
+    # Con la clave IP y alguna sesión real, ni siquiera un cliente que no tiene sesiones se infiere
+    df["client_ip"] = ["10.0.0.9", "10.0.0.1"]
+    out, report = infer_sessions(df)
+    assert out is df and report["reason"] == "con la clave client_ip, el log ya trae sesiones"
 
 
 def test_full_sessions_return_the_same_object():
@@ -168,3 +186,51 @@ def test_end_to_end_v2_without_sessions(tmp_path):
     side_off = json.loads((tmp_path / "off" / "plan.jmx.ai.json").read_text(encoding="utf-8"))
     assert side_off["curve"] is None and side_on["curve"] is not None
     assert sha256(tmp_path / "on" / "plan.jmx") != sha256(tmp_path / "off" / "plan.jmx")
+
+
+# main.py con un parse_logs que añade client_ip y user_agent a todas las filas (como harán los lectores del T-L):
+# IP sintética 10.0.0.(userId % 250), la regla de la variante v7 de la consultora; sin usuario, 10.0.0.0
+WITH_IP = '''
+import runpy, sys
+import pandas as pd
+import pytest
+import log_parser.parser as parser
+team_parse_logs = parser.parse_logs
+def parse_logs(path):
+    df = team_parse_logs(path)
+    users = pd.to_numeric(df["user_id"], errors="coerce").fillna(0).astype(int)
+    df["client_ip"] = ["10.0.0.%d" % (u % 250) for u in users]
+    df["user_agent"] = "Mozilla/5.0"
+    return df
+parser.parse_logs = parse_logs
+sys.argv = ["main.py", *sys.argv[1:]]
+runpy.run_path("main.py", run_name="__main__")
+'''
+
+
+def generate_with_ip(script, args, output):
+    env = {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": str(ROOT)}
+    result = subprocess.run([sys.executable, str(script), *args, "--output", str(output)],
+                            cwd=ROOT, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return output, result.stdout
+
+
+BANKAPP = "../1-input/java-app-mock/logs/bankapp.jsonl"
+
+
+@pytest.mark.parametrize("args", [
+    ["--logs", REFERENCE_LOG, "--jar", JAR],
+    ["--logs", REFERENCE_LOG, "--jar", JAR, "--session", "--session-users", "1,2,3"],
+    ["--logs", BANKAPP, "--session"],
+], ids=["referencia", "referencia-session", "bankapp-session"])
+def test_logs_with_sessions_and_ip_do_not_change(tmp_path, args):
+    """Con client_ip en todas las filas, un log que ya trae sesiones da el mismo plan con el flag y sin él:
+    el login y el logout (sin sesión) son de claves que ya tienen sesiones reales y no se infieren."""
+    script = tmp_path / "with_ip.py"
+    script.write_text(WITH_IP, encoding="utf-8")
+    on, out_on = generate_with_ip(script, args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
+    off, _ = generate_with_ip(script, args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
+    assert sha256(on) == sha256(off)
+    assert sha256(str(on) + ".ai.json") == sha256(str(off) + ".ai.json")
+    assert any(line.startswith("Sesiones inferidas: ninguna") for line in out_on.splitlines())

@@ -7,6 +7,9 @@ tiempo entre peticiones:
 - Solo se rellenan las filas con session_id vacío (None, NaN o texto en blanco): las demás no se tocan.
 - La clave es el user_id. Si ninguna fila vacía lo trae y el DataFrame tiene client_ip, la clave es
   client_ip + user_agent. Sin clave, la fila se queda sin sesión.
+- Una clave que ya tiene sesiones reales en el log no se infiere: sus filas vacías son peticiones de lado
+  (login, logout) y se quedan sin sesión, como estaban. Con la clave client_ip, si el log ya trae alguna
+  sesión real no se infiere nada.
 - Para cada clave, en orden de tiempo, empieza una sesión nueva tras un hueco de más de gap_minutes
   o con una petición de login (POST a uno de los login_endpoints).
 - Los ids son deterministas: inf-<clave>-<n>, con n = 1, 2, ... por clave.
@@ -47,16 +50,19 @@ def _ip_key(ip, agent):
 
 
 def _choose_key(df, empty):
-    """(nombre de la clave, Serie con la clave de cada fila vacía o NaN), o (None, None) si no hay clave."""
+    """(nombre de la clave, Serie con la clave de CADA fila o None), o (None, None) si no hay clave.
+
+    La clave se elige para todo el log, mirando las filas vacías: user_id si alguna lo trae; si no, client_ip.
+    """
     if "user_id" in df.columns and _present(df.loc[empty, "user_id"]).any():
-        users = df.loc[empty, "user_id"]
+        users = df["user_id"]
         keys = [_user_key(v) if ok else None for v, ok in zip(users, _present(users))]
-        return "user_id", pd.Series(keys, index=users.index, dtype=object)
+        return "user_id", pd.Series(keys, index=df.index, dtype=object)
     if "client_ip" in df.columns and _present(df.loc[empty, "client_ip"]).any():
-        ips = df.loc[empty, "client_ip"]
-        agents = df.loc[empty, "user_agent"] if "user_agent" in df.columns else [None] * len(ips)
+        ips = df["client_ip"]
+        agents = df["user_agent"] if "user_agent" in df.columns else [None] * len(ips)
         keys = [_ip_key(ip, agent) if ok else None for ip, agent, ok in zip(ips, agents, _present(ips))]
-        return "client_ip+user_agent", pd.Series(keys, index=ips.index, dtype=object)
+        return "client_ip+user_agent", pd.Series(keys, index=df.index, dtype=object)
     return None, None
 
 
@@ -64,11 +70,13 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
     """Rellena el session_id de las filas que no lo tienen. Devuelve (df, informe).
 
     El informe: filled (filas rellenadas), sessions (sesiones creadas), key (la clave usada o None),
-    not_inferred (filas vacías que se quedan sin sesión), reason (por qué, si no se ha inferido nada) y
+    not_inferred (filas vacías que se quedan sin sesión), keys_with_sessions (de ellas, las que no se infieren
+    porque su clave ya tiene sesiones reales), reason (por qué, si no se ha inferido nada) y
     shared_keys (claves con alguna sesión de más de SHARED_FACTOR veces la mediana de peticiones por sesión).
     Si no se rellena ninguna fila, el df que se devuelve es el mismo objeto, sin copiar.
     """
-    report = {"filled": 0, "sessions": 0, "key": None, "not_inferred": 0, "reason": None, "shared_keys": []}
+    report = {"filled": 0, "sessions": 0, "key": None, "not_inferred": 0, "reason": None, "shared_keys": [],
+              "keys_with_sessions": 0}
     if df is None or df.empty:
         report["reason"] = "log vacío"
         return df, report
@@ -86,10 +94,21 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
         report["reason"] = "las peticiones sin sesión no traen user_id ni client_ip"
         return df, report
     report["key"] = key_name
-    keys = keys.dropna()
+    # Con la clave IP (más débil que el usuario), en un log que ya trae alguna sesión real no se inventa ninguna
+    # (decisión de la central, 04-12): la IA-07 es para los logs sin sesiones
+    if key_name == "client_ip+user_agent" and not empty.all():
+        report["not_inferred"] = int(empty.sum())
+        report["reason"] = "con la clave client_ip, el log ya trae sesiones"
+        return df, report
+    # Una clave que ya tiene sesiones reales en el log no se infiere: sus filas vacías son peticiones de lado
+    # (login, logout) y se quedan como estaban (decisión de la central, 04-12, R2 del verificador)
+    with_sessions = set(keys[~empty].dropna())
+    keys = keys[empty].dropna()
+    report["keys_with_sessions"] = int(keys.isin(with_sessions).sum())
+    keys = keys[~keys.isin(with_sessions)]
     report["not_inferred"] = int(empty.sum()) - len(keys)
     if keys.empty:
-        report["reason"] = f"ninguna fila vacía con {key_name}"
+        report["reason"] = f"ninguna fila vacía con {key_name} sin sesiones reales"
         return df, report
 
     logins = set(login_endpoints or ())
