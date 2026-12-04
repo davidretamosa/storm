@@ -188,8 +188,8 @@ def test_a_404_without_param_changes_nothing(tmp_path):
 
 @needs_groovy
 def test_other_error_codes_do_not_delete(tmp_path):
-    """Solo el 404: un 500 o un 400 en la misma ruta no dan el dueño por eliminado."""
-    for code in ["500", "400", "403"]:
+    """Solo el 404: un 500, un 400, un 403 o un 410 en la misma ruta no dan el dueño por eliminado."""
+    for code in ["500", "400", "403", "410"]:
         w = walk(tmp_path, CHAIN, sessions=1, codes={PETS: code})[0]
         assert [s["ownerId"] for s in w["steps"]] == [None, "7", "7"], code
         assert w["deleted"] == {}, code
@@ -224,10 +224,25 @@ def test_a_404_of_the_child_does_not_touch_the_owner(tmp_path):
 
 @needs_groovy
 def test_negative_a_404_of_the_parent_route_still_deletes_the_owner(tmp_path):
-    """El último {param} de POST /api/owners/{ownerId}/pets es el dueño: ahí el 404 sí lo elimina (PetClinic).
-    Y en la ruta de la mascota, un 404 nunca elimina al dueño, aunque sea el único con 404."""
+    """En la ruta de la mascota, un 404 nunca elimina al dueño, aunque sea el único con 404: solo la mascota.
+    (El caso de PetClinic, POST /api/owners/{ownerId}/pets, donde el último {param} es el dueño, lo prueba
+    test_after_a_404_the_owner_is_never_picked_again.)"""
     model = {"states": [PET], "start": {PET: 1.0}, "transitions": {PET: {PET: 0.5, END: 0.5}},
              "path_params": {PET: TWO}}
     walks = walk(tmp_path, model, sessions=40, codes={PET + " 7/1": "404"})
     assert walks[-1]["deleted"] == {"/api/owners/{ownerId}/pets": ["1"]}
     assert "/api/owners" not in walks[-1]["deleted"]
+
+
+@needs_groovy
+def test_a_404_whose_last_param_has_no_resource_changes_nothing(tmp_path):
+    """Verificador (2a pasada): si nadie crea mascotas, {petId} no tiene recurso y solo {ownerId} está enlazado.
+    Un 404 en la ruta de la mascota no elimina nada: no se busca otro {param} enlazado (sería el dueño)."""
+    model = {"states": [OWNERS, PET, OWNER], "start": {OWNERS: 0.5, PET: 0.5},
+             "transitions": {OWNERS: {PET: 1.0}, PET: {OWNER: 1.0}, OWNER: {END: 1.0}},
+             "path_params": {PET: TWO, OWNER: {"ownerId": TWO["ownerId"]}}}
+    assert build_correlation({"states": model["states"]}, {})["path_resources"][PET] == {"ownerId": "/api/owners"}
+    walks = walk(tmp_path, model, sessions=20, codes={PET: "404"})
+    assert any(s["state"] == PET and s["code"] == "404" for w in walks for s in w["steps"])
+    assert walks[-1]["deleted"] == {}
+    assert all(w["ids"] == {"/api/owners": 7} for w in walks if w["steps"][0]["state"] == OWNERS)
