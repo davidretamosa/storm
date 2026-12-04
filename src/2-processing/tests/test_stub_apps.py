@@ -56,6 +56,33 @@ def test_petclinic_delete_owner_cascades():
     assert call(app, "DELETE", f"/api/owners/{owner['id']}")[0] == 404     # ja no hi és
 
 
+def test_petclinic_owner_pet_route_needs_the_pair():
+    """T-B8: GET /api/owners/{ownerId}/pets/{petId} dona 404 si el pet no és d'aquell owner."""
+    app = APPS["petclinic"]()
+    _, owner = call(app, "POST", "/api/owners", {})
+    _, other = call(app, "POST", "/api/owners", {})
+    _, pet = call(app, "POST", f"/api/owners/{owner['id']}/pets", {"name": "x"})
+    assert call(app, "GET", f"/api/owners/{owner['id']}/pets/{pet['id']}") == (200, pet)
+    assert call(app, "GET", f"/api/owners/{other['id']}/pets/{pet['id']}")[0] == 404
+    assert call(app, "GET", f"/api/owners/{owner['id']}/pets/999")[0] == 404
+
+
+def test_petclinic_fk_refuses_to_delete_an_owner_with_pets():
+    """T-B8: a petclinic-fk, esborrar un owner que té pets dona 500 (la FK) i no esborra res; sense pets, 204."""
+    app = APPS["petclinic-fk"]()
+    _, owner = call(app, "POST", "/api/owners", {})
+    _, pet = call(app, "POST", f"/api/owners/{owner['id']}/pets", {})
+    assert call(app, "DELETE", f"/api/owners/{owner['id']}")[0] == 500
+    assert call(app, "GET", f"/api/pets/{pet['id']}")[0] == 200
+    assert call(app, "DELETE", f"/api/pets/{pet['id']}")[0] == 204
+    assert call(app, "DELETE", f"/api/owners/{owner['id']}")[0] == 204
+    # La petclinic per defecte continua esborrant en cascada
+    plain = APPS["petclinic"]()
+    _, owner = call(plain, "POST", "/api/owners", {})
+    call(plain, "POST", f"/api/owners/{owner['id']}/pets", {})
+    assert call(plain, "DELETE", f"/api/owners/{owner['id']}")[0] == 204
+
+
 def test_petclinic_pet_put_and_delete():
     app = APPS["petclinic"]()
     _, owner = call(app, "POST", "/api/owners", {})

@@ -60,6 +60,7 @@ ENDPOINTS = {
         endpoint("GET", "/api/owners/{ownerId}"),
         endpoint("DELETE", "/api/owners/{ownerId}"),
         endpoint("POST", "/api/owners/{ownerId}/pets", PET),
+        endpoint("GET", "/api/owners/{ownerId}/pets/{petId}"),
         endpoint("GET", "/api/pets/{petId}"),
         endpoint("PUT", "/api/pets/{petId}", PET),
         endpoint("DELETE", "/api/pets/{petId}"),
@@ -86,6 +87,9 @@ ENDPOINTS = {
         endpoint("GET", "/api/products/{id}"),
     ],
 }
+
+# T-B8: la petclinic amb FK té les mateixes rutes que la petclinic
+ENDPOINTS["petclinic-fk"] = list(ENDPOINTS["petclinic"])
 
 # Com parse_jar: ordenats per ruta i mètode
 for _app in ENDPOINTS.values():

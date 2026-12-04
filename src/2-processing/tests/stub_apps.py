@@ -98,6 +98,7 @@ class PetClinic(StubApp):
         self.route("GET", "/api/owners/{ownerId}", self.get_owner)
         self.route("DELETE", "/api/owners/{ownerId}", self.delete_owner)
         self.route("POST", "/api/owners/{ownerId}/pets", self.create_pet)
+        self.route("GET", "/api/owners/{ownerId}/pets/{petId}", self.get_owner_pet)
         self.route("GET", "/api/pets/{petId}", self.get_pet)
         self.route("PUT", "/api/pets/{petId}", self.update_pet)
         self.route("DELETE", "/api/pets/{petId}", self.delete_pet)
@@ -125,6 +126,11 @@ class PetClinic(StubApp):
         pet_id = self.new_id()
         self.pets[pet_id] = {**(body or {}), "id": pet_id, "ownerId": owner_id}
         return 201, self.pets[pet_id]
+
+    def get_owner_pet(self, body, owner_id, pet_id):
+        """T-B8: com la PetClinic REST real, 404 si el pet no és d'aquest owner."""
+        pet = self.pets.get(pet_id)
+        return (200, pet) if pet and pet["ownerId"] == owner_id else NOT_FOUND
 
     def get_pet(self, body, pet_id):
         return (200, self.pets[pet_id]) if pet_id in self.pets else NOT_FOUND
@@ -154,6 +160,16 @@ class PetClinic(StubApp):
         visit_id = self.new_id()
         self.visits[visit_id] = {**body, "id": visit_id, "petId": pet_id}
         return 201, self.visits[visit_id]
+
+
+class PetClinicFK(PetClinic):
+    """T-B8: la petclinic amb una foreign key, com l'event: esborrar un owner que encara té pets dona 500
+    (sense cascada). Només aquesta app; la petclinic per defecte continua esborrant en cascada."""
+
+    def delete_owner(self, body, owner_id):
+        if owner_id in self.owners and any(pet["ownerId"] == owner_id for pet in self.pets.values()):
+            return 500, {"error": "fk_pet_owner"}
+        return super().delete_owner(body, owner_id)
 
 
 class Event(StubApp):
@@ -267,7 +283,7 @@ class Niats(StubApp):
         return (200, self.products[product_id]) if product_id in self.products else NOT_FOUND
 
 
-APPS = {"petclinic": PetClinic, "event": Event, "emp": Emp, "niats": Niats}
+APPS = {"petclinic": PetClinic, "petclinic-fk": PetClinicFK, "event": Event, "emp": Emp, "niats": Niats}
 
 _write_lock = threading.Lock()
 

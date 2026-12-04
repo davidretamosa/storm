@@ -7,7 +7,8 @@ es compten les respostes del log del stub i es comproven els objectius de #4-#7:
 - petclinic: 0 × 404 a POST /api/owners/{ownerId}/pets i a POST /api/visits (#6, #7, #4/#5);
 - event: 0 × 500 a DELETE /api/events/deleteevent/{event_id} (#5, la FK);
 - emp: /api/employees/{id} s'executa (#6, l'empat entre /api/employees i /employees);
-- niats: 0 × 404 a POST /api/products (#7, la referència niada al body).
+- niats: 0 × 404 a POST /api/products (#7, la referència niada al body);
+- petclinic-fk (T-B8): els de petclinic i 0 × 500 a DELETE /api/owners/{ownerId} (la FK de l'owner amb pets).
 
 Sobre c486491 (la cadena de l'equip, sense #4-#7) cap d'aquests objectius no es complia (era un xfail
 estricte). Amb la cadena borrado integrada i el T-B7b (la referència niada sense id de la sessió agafa un id
@@ -27,13 +28,14 @@ from bench import jmeter as bench_jmeter
 from tests.stub_apps import StubServer
 from tests.stub_endpoints import endpoints_of
 
-PORTS = {"petclinic": 8140, "event": 8141, "emp": 8142, "niats": 8143}
+# T-B8: petclinic-fk (la petclinic amb la FK de l'owner), al port 8230 (rang del T-B8)
+PORTS = {"petclinic": 8140, "event": 8141, "emp": 8142, "niats": 8143, "petclinic-fk": 8230}
 DURATION_S = 30
 VUSERS = 5
 # T-B7b (decidit per la central): a petclinic una visita només surt si la mateixa sessió fa owner → pet →
 # visita (el pare d'un fill només surt de la sessió, #5). Amb 30 s i 5 usuaris de vegades no en surt cap:
 # petclinic passa 60 s amb 10 usuaris (com la prova de la Nerea, que és de 2 min i 10 usuaris).
-LOAD = {"petclinic": (60, 10)}
+LOAD = {"petclinic": (60, 10), "petclinic-fk": (60, 10)}
 
 
 class ObjectivesNotMet(AssertionError):
@@ -101,9 +103,12 @@ def objectives(app, counts):
     def ok(method, endpoint):
         return sum(n for (m, e, s), n in counts.items() if m == method and e == endpoint and 200 <= s < 300)
 
-    if app == "petclinic":
+    if app in ("petclinic", "petclinic-fk"):
         none_of("POST", "/api/owners/{ownerId}/pets", 404)
         none_of("POST", "/api/visits", 404)
+    if app == "petclinic-fk":
+        # T-B8: el pare de la ruta és el del fill, i cap owner s'esborra amb pets (la FK)
+        none_of("DELETE", "/api/owners/{ownerId}", 500)
     elif app == "event":
         none_of("DELETE", "/api/events/deleteevent/{event_id}", 500)
     elif app == "emp":
@@ -137,6 +142,11 @@ def test_objectives_detect_each_case():
     assert objectives("emp", Counter({("PUT", "/api/employees/{id}", 200): 1})) == []
     assert objectives("niats", Counter({("POST", "/api/products", 404): 2})) != []
     assert objectives("niats", Counter({("POST", "/api/products", 201): 2})) == []
+    fk = good + Counter({("DELETE", "/api/owners/{ownerId}", 204): 1})
+    assert objectives("petclinic-fk", fk) == []
+    assert objectives("petclinic-fk", fk + Counter({("DELETE", "/api/owners/{ownerId}", 500): 9})) == [
+        "9 × 500 a DELETE /api/owners/{ownerId}"]
+    assert objectives("petclinic-fk", good) == ["cap 2xx a DELETE /api/owners/{ownerId}"]
 
 
 @pytest.mark.parametrize("app, counts", [
