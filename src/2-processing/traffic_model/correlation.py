@@ -47,6 +47,9 @@ def created_resource(state):
 
         POST /api/accounts/{id}/deposit
             -> None
+
+        POST /api/owners/{ownerId}/pets
+            -> /api/owners/{ownerId}/pets   (colección bajo un padre: crea una mascota)
     """
     method, endpoint = state.split(" ", 1)
 
@@ -79,7 +82,32 @@ def created_resource(state):
             if action_resource == parent_resource:
                 return route
 
-    return None
+    return nested_collection(endpoint)
+
+
+def nested_collection(endpoint):
+    """POST a una colección bajo un padre: /x/{xId}/hijos crea un hijo.
+
+    El último trozo de la ruta tiene que ser un nombre en plural, no un {parámetro}
+    ni una acción en singular (/accounts/{id}/deposit, /employees/{id}/delete).
+    El recurso es la ruta tal cual, con sus parámetros: /api/owners/{ownerId}/pets.
+    """
+    last = endpoint.rstrip("/").split("/")[-1]
+
+    if PATH_PARAM.fullmatch(last) or not _is_plural_noun(last):
+        return None
+
+    return endpoint.rstrip("/")
+
+
+def _is_plural_noun(segment):
+    """pets, visits, addresses: sí. deposit, delete, status, analysis: no."""
+    word = segment.lower()
+
+    if not word.isalpha() or word.endswith(("ss", "us", "is")):
+        return False
+
+    return singularize(word) != word
 
 
 def singularize(word):
@@ -153,6 +181,32 @@ def _resource_tokens(resource):
     }
 
 
+def _creator_tokens(resource):
+    """Los nombres de lo que crea un POST.
+
+    Un creador niado (/api/owners/{ownerId}/pets) solo crea su último trozo:
+    pets, no owners. Los demás mantienen todos sus trozos.
+    """
+    if PATH_PARAM.search(resource):
+        return _resource_tokens(resource.rstrip("/").split("/")[-1])
+
+    return _resource_tokens(resource)
+
+
+def _shared_prefix(endpoint, resource):
+    """Cuántos trozos iniciales (sin los {parámetros}) comparten la petición y el creador."""
+    def parts(route):
+        return [part for part in route.strip("/").split("/") if part and not PATH_PARAM.fullmatch(part)]
+
+    count = 0
+    for mine, theirs in zip(parts(endpoint), parts(resource)):
+        if mine != theirs:
+            break
+        count += 1
+
+    return count
+
+
 def _route_tokens(endpoint):
     """Extrae los posibles nombres de recurso de una ruta."""
     endpoint = PATH_PARAM.sub("", endpoint)
@@ -186,7 +240,7 @@ def resource_of_param(endpoint, param, resources=None):
         matches = [
             resource
             for resource in resources
-            if param_name in _resource_tokens(resource)
+            if param_name in _creator_tokens(resource)
         ]
 
         # Si varios encajan, gana el que lleva el nombre en su último trozo
@@ -216,7 +270,7 @@ def resource_of_param(endpoint, param, resources=None):
     candidates = []
 
     for resource in resources:
-        resource_tokens = _resource_tokens(resource)
+        resource_tokens = _creator_tokens(resource)
         common = route_tokens & resource_tokens
 
         if not common:
@@ -240,7 +294,17 @@ def resource_of_param(endpoint, param, resources=None):
         if score == best_score
     ]
 
-    # No adivinamos si dos recursos tienen exactamente la misma puntuación.
+    # Desempate: gana el creador que comparte más trozos iniciales con la petición
+    # (/api/employees/{id} es de POST /api/employees; /employees/{id}, de POST /employees).
+    if len(best_matches) > 1:
+        longest = max(_shared_prefix(endpoint, resource) for resource in best_matches)
+        best_matches = [
+            resource
+            for resource in best_matches
+            if _shared_prefix(endpoint, resource) == longest
+        ]
+
+    # No adivinamos si siguen empatados.
     if len(best_matches) != 1:
         return None
 
@@ -397,7 +461,8 @@ def _is_own_id(name, own, starts_with_verb):
 def unlinked_params(model, correlation, path_params):
     """Las peticiones con algún {parámetro} que no sale de un POST que lo cree ni de los logs.
 
-    Durante la prueba se saltan (no hay id que poner), así que no se estarían probando.
+    Durante la prueba se salta solo esa petición (no hay id que poner) y la visita sigue
+    con otra: estas peticiones no se estarían probando.
     """
     missing = []
     for state in model["states"]:

@@ -99,12 +99,11 @@ if (availableIds == null) {
     }
 }
 
-// Prepara la petición: índice, parámetros de ruta y cuerpo
-def goTo = { String state ->
-    vars.put("stormSkipRequest", "false")
-    vars.put("stormState", state)
-    vars.put("stormIndex", String.valueOf(model.states.indexOf(state)))
+// Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
+// (entonces la petición no se puede hacer). No cambia ninguna variable del hilo.
+def pickParams = { String state ->
     def ids = vars.getObject("stormIds") ?: [:]
+    def chosen = [:]
 
     // Selección de identificadores de recursos no eliminados
     def params = new LinkedHashMap(model.path_params[state] ?: [:])
@@ -167,16 +166,32 @@ def goTo = { String state ->
             value = dynamicCandidates[index]
         }
 
-        // 4. No hay identificadores disponibles
+        // 4. No hay identificadores disponibles: la petición no se puede hacer
         if (value == null) {
-            log.warn("STORM: Petición omitida sin identificador: " + state)
-
-            vars.put("stormSkipRequest", "true")
-            vars.put("stormState", "END")
-            return
-        } else {
-            vars.put(param.key, String.valueOf(value))
+            return null
         }
+        chosen[param.key] = value
+    }
+    return chosen
+}
+
+// Cuántas peticiones seguidas se pueden saltar por falta de identificador antes de acabar la visita
+def MAX_SKIPPED = 20
+
+// Prepara la petición: índice, parámetros de ruta y cuerpo.
+// Devuelve false, sin tocar el estado, si falta un identificador: solo se salta esta petición.
+def goTo = { String state ->
+    def chosen = pickParams(state)
+    if (chosen == null) {
+        log.warn("STORM: Petición omitida sin identificador (la visita sigue): " + state)
+        return false
+    }
+    vars.put("stormSkipRequest", "false")
+    vars.put("stormState", state)
+    vars.put("stormIndex", String.valueOf(model.states.indexOf(state)))
+    def ids = vars.getObject("stormIds") ?: [:]
+    for (param in chosen) {
+        vars.put(param.key, String.valueOf(param.value))
     }
     // Seleccionar los parámetros de consulta según su distribución
     def queries = model.query_params?.get(state) ?: []
@@ -212,6 +227,19 @@ def goTo = { String state ->
     } else {
         vars.put("stormBody", "")
     }
+    return true
+}
+
+// Acaba la visita si ya se han saltado MAX_SKIPPED peticiones seguidas (nunca un bucle infinito).
+// stormSkipRequest = "true" dice que la visita ha acabado así.
+def tooManySkipped = { int skipped ->
+    if (skipped < MAX_SKIPPED) {
+        return false
+    }
+    log.warn("STORM: " + MAX_SKIPPED + " peticiones seguidas sin identificador; se acaba la visita")
+    vars.put("stormSkipRequest", "true")
+    vars.put("stormState", "END")
+    return true
 }
 
 // Registra el identificador de un recurso creado
