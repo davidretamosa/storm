@@ -197,8 +197,7 @@ def one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
     plan = Path(plans[label]["jmx"])
     if opts.contra == "eco":
         bench_plan = plan.with_name(plan.stem + "_banc.jmx")
-        if not bench_plan.exists():
-            instrument(plan, bench_plan)
+        instrument(plan, bench_plan)   # sempre: en una carpeta reaprofitada, el d'abans pot ser d'un altre pla
         fid = fidelity_run(bench_plan, Path(opts.log).resolve(), plan_options(opts.plan_args_list),
                            folder, properties, test_df, port=port_in_range(), visit_types=types,
                            ignore=ignore)

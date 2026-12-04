@@ -279,3 +279,26 @@ def test_stop_server_that_ignores_sigint():
     _stop(child, timeout=1)
     assert child.poll() is not None
     assert time.time() - started < 10
+
+
+def test_bankapp_health_check_is_ignored(tmp_path):
+    """La bankapp registra el GET /actuator/health amb què s'espera que arrenqui: no és trànsit."""
+    report = fidelitat.main(["--log", LOG, "--contra", "bankapp", "--bankapp-jar", str(tmp_path / "no_cal.jar"),
+                             "--runs", "0", "--sostre", "0", "--plan-args=--session", "--out", str(tmp_path)])
+    assert fidelitat.HEALTH in report["original"]["ignored"]
+    assert "eco_note" not in report["original"]
+
+
+def test_non_2xx_row_only_against_the_echo():
+    profile = {"endpoints": {"GET /a": 1}, "first_request": {"GET /a": 1}, "bigrams": {}, "pauses_s": [1],
+               "session_length": [1], "session_duration_s": [1], "time_shape": {0: 1}, "pct_2xx": 100.0}
+    ci = {"n": 1, "mean": 0.1}
+    report = {"log": "x.jsonl", "prediction": fidelitat.PREDICTION, "names": fidelitat.NAMES,
+              "dimensions": [[k, n] for k, n, _ in fidelitat.DIMENSIONS], "split": 0.7, "seed": 0,
+              "summary": {label: {k: ci for k, _, _ in fidelitat.DIMENSIONS} for label in fidelitat.LABELS},
+              "profiles": {name: profile for name in ("original", *fidelitat.LABELS)},
+              "original": {"pct_no_2xx_log": 12.5, "pct_2xx_prova": 87.5, "eco_note": fidelitat.ECO_NOTE}}
+    eco = informe_fidelitat.render({**report, "contra": "eco"})
+    assert "<th>% no 2xx de l'original" in eco and eco.count("<td>12.5 %</td>") + eco.count("<td>12,5 %</td>") == 3
+    bankapp = informe_fidelitat.render({**report, "contra": "bankapp"})
+    assert "<th>% no 2xx de l'original" not in bankapp
