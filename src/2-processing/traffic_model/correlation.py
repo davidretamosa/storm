@@ -398,6 +398,46 @@ def resource_of_field(field, resources):
     return None
 
 
+def _object_values(spec):
+    """Los valores de un campo del body si todos son objetos JSON; si no, una lista vacía."""
+    if not isinstance(spec, dict) or spec.get("type") != "choice":
+        return []
+
+    values = [pair[0] for pair in spec.get("values") or []]
+
+    if not values or not all(isinstance(value, dict) for value in values):
+        return []
+
+    return values
+
+
+def _nested_id_key(objects):
+    """La clave del id dentro del objeto: "id" si está, si no la única «…Id»; None si no hay ninguna o hay varias."""
+    keys = {key for value in objects for key in value}
+
+    if "id" in keys:
+        return "id"
+
+    id_keys = sorted(key for key in keys if ID_FIELD.search(key))
+
+    return id_keys[0] if len(id_keys) == 1 else None
+
+
+def _nested_resources(field, resources):
+    """Los recursos cuyo nombre es exactamente el del campo ("pet" → .../pets), ordenados.
+
+    Más estricto que resource_of_field (que acepta el final del nombre): "carpet" no es una mascota.
+    """
+    name = singularize(re.sub(r"[^a-z0-9]", "", field.lower()))
+
+    matches = [
+        resource for resource in sorted(resources)
+        if singularize(re.sub(r"[^a-z0-9]", "", resource.rstrip("/").split("/")[-1].lower())) == name
+    ]
+
+    return matches
+
+
 def build_correlation(model, bodies):
     """Calcula las relaciones entre recursos creados y sus identificadores.
 
@@ -410,6 +450,12 @@ def build_correlation(model, bodies):
 
         body_resources:
             Campos ID de los cuerpos que pueden reutilizar IDs creados.
+
+        nested_body_resources:
+            Campos objeto del body que son una referencia a un recurso creado
+            ("pet": {"id": 1}): {estado: {campo: {"key": "id", "resources": [recursos]}}}.
+            Varios recursos si varios POST crean lo mismo (/api/pets y /api/owners/{ownerId}/pets):
+            el id es el del primero que tenga la sesión.
 
         deletes:
             Operaciones DELETE y sus recursos asociados.
@@ -454,6 +500,33 @@ def build_correlation(model, bodies):
                 used.add(resource)
                 body_resources.setdefault(state, {})[name] = resource
 
+    # 3b. Referencias niadas: un campo objeto cuyo nombre es un recurso creado ("pet": {"id": 1}).
+    #     Los campos «…Id» del primer nivel siguen arriba, como antes.
+    nested_body_resources = {}
+
+    for state, fields in bodies.items():
+        own = creates.get(state)
+
+        for name, spec in fields.items():
+            if ID_FIELD.search(name):
+                continue
+
+            objects = _object_values(spec)
+            key = _nested_id_key(objects)
+
+            # Solo un objeto que lleva su id es una referencia ("address": {"street": …} no lo es)
+            if not key:
+                continue
+
+            # Un POST no se referencia a sí mismo: el recurso que crea aún no tiene id
+            linked = [resource for resource in _nested_resources(name, resources) if resource != own]
+
+            if linked:
+                nested_body_resources.setdefault(state, {})[name] = {
+                    "key": key,
+                    "resources": linked,
+                }
+
     # 4. Identificar operaciones DELETE.
     deletes = {}
 
@@ -467,6 +540,7 @@ def build_correlation(model, bodies):
         "creates": creates,
         "path_resources": path_resources,
         "body_resources": body_resources,
+        "nested_body_resources": nested_body_resources,
         "deletes": deletes,
     }
 

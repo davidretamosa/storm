@@ -889,8 +889,15 @@ def test_markov_common_still_fixes_body_ids_the_same_way():
     assert "correlation.body_resources?.get(state)" in common
     assert "deletedIds[link.value]" in common
     assert "body.containsKey(link.key)" in common
+    # Y la de las referencias niadas ("pet": {"id": …}): solo id de la sesión y no eliminado (crea el campo)
+    assert "correlation.nested_body_resources?.get(state)" in common
+    assert "def removed = deletedIds[candidate] ?: []" in common
+    assert "candidateId != null && !removed.contains(String.valueOf(candidateId))" in common
     fix = FIX_TEMPLATE.read_text(encoding="utf-8")
     assert "body_resources" in fix and "stormDeletedIds" in fix
+    assert "correlation?.nested_body_resources?.get(state)" in fix
+    assert "link.resources.find" in fix and "deleted?.get(resource)" in fix
+    assert "id != null && !removed.contains(String.valueOf(id))" in fix
 
 
 # El banco de Groovy: hace de JMeter (vars, props y log) con el Groovy 3 de JMeter
@@ -1186,6 +1193,26 @@ def test_groovy_unique_leaves_a_correlated_field_alone(tmp_path):
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
     assert all(body["contact"] == 5 for body in bodies[:20])
     assert all(str(body["contact"]).startswith("storm.") for body in bodies[20:])
+
+
+@needs_groovy
+def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
+    """#7 (T-B7): un campo niado que ha puesto la correlación ("contact": {"id": 5}) tampoco se toca;
+    sin id de la sesión (o con el id eliminado), las reglas lo reescriben como antes."""
+    model = fix_model()
+    model["correlation"]["nested_body_resources"] = {ITEMS: {"contact": {"key": "id", "resources": ["/contacts"]}}}
+    nested = {"contact": {"id": 5}}
+    cases = ([case(nested, ids={"/contacts": 5})] * 20 + [case(nested)] * 20
+             + [case(nested, ids={"/contacts": 5}, deleted={"/contacts": ["5"]})] * 20)
+    bodies, _, _ = run_fix(tmp_path, cases, model=model)
+    assert all(body["contact"] == {"id": 5} for body in bodies[:20])
+    assert all(str(body["contact"]).startswith("storm.") for body in bodies[20:])
+    # Con dos recursos, también si la sesión solo tiene el segundo (verificador, tercera pasada)
+    model["correlation"]["nested_body_resources"][ITEMS]["contact"]["resources"] = ["/agents", "/contacts"]
+    cases = [case(nested, ids={"/contacts": 5})] * 20 + [case(nested, ids={"/agents": 3})] * 20 + [case(nested)] * 20
+    bodies, _, _ = run_fix(tmp_path, cases, model=model)
+    assert all(body["contact"] == {"id": 5} for body in bodies[:40])
+    assert all(str(body["contact"]).startswith("storm.") for body in bodies[40:])
 
 
 @needs_groovy
