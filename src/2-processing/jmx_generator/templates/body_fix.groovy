@@ -58,13 +58,16 @@ try {
         }
     }
     // Y las referencias niadas ("pet": {"id": …}): markov_common.groovy las pone (o crea el campo) si la sesión
-    // tiene un id de ese recurso y no está entre los eliminados
+    // tiene un id de alguno de sus recursos que no está entre los eliminados
     def nestedLinks = model?.correlation?.nested_body_resources?.get(state)
     if (nestedLinks && ids != null) {
         nestedLinks.each { field, link ->
-            def id = ids[link.resource]
-            def removed = deleted?.get(link.resource) ?: []
-            if (id != null && !removed.contains(String.valueOf(id))) {
+            def found = link.resources.find { resource ->
+                def id = ids[resource]
+                def removed = deleted?.get(resource) ?: []
+                id != null && !removed.contains(String.valueOf(id))
+            }
+            if (found != null) {
                 fixed << field
             }
         }

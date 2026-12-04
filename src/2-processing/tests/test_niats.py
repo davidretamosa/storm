@@ -43,7 +43,7 @@ def correlation_of(states=STATES, bodies=BODIES):
 def test_petclinic_visit_links_its_nested_pet_to_the_pet_creator():
     corr = correlation_of()
     assert corr["nested_body_resources"] == {
-        VISITS: {"pet": {"key": "id", "resource": "/api/owners/{ownerId}/pets"}},
+        VISITS: {"pet": {"key": "id", "resources": ["/api/owners/{ownerId}/pets"]}},
     }
     # La ruta de la mascota sigue cogiendo el dueño, y nada niado pasa al mapa de primer nivel
     assert corr["path_resources"][PETS] == {"ownerId": "/api/owners"}
@@ -74,13 +74,21 @@ def test_top_level_id_fields_work_as_before():
     bodies = {**BODIES, VISITS: {"petId": choice(1), "owner": choice({"id": 1})}}
     corr = correlation_of(STATES, bodies)
     assert corr["body_resources"] == {VISITS: {"petId": "/api/owners/{ownerId}/pets"}}
-    assert corr["nested_body_resources"] == {VISITS: {"owner": {"key": "id", "resource": "/api/owners"}}}
+    assert corr["nested_body_resources"] == {VISITS: {"owner": {"key": "id", "resources": ["/api/owners"]}}}
 
 
 def test_nested_key_is_the_inner_id_field():
     """Si el objeto no lleva "id" pero sí un único «…Id», el id va en esa clave."""
     corr = correlation_of(STATES, {**BODIES, VISITS: {"pet": choice({"petId": 1, "name": "Leo"})}})
     assert corr["nested_body_resources"][VISITS]["pet"]["key"] == "petId"
+
+
+def test_two_creators_of_the_same_resource_are_both_linked():
+    """Verificador: con POST /api/pets y POST /api/owners/{ownerId}/pets, la visita no enlazaba nada."""
+    states = [OWNERS, "POST /api/pets", PETS, VISITS]
+    corr = build_correlation({"states": states}, BODIES)
+    assert corr["nested_body_resources"][VISITS] == {
+        "pet": {"key": "id", "resources": ["/api/owners/{ownerId}/pets", "/api/pets"]}}
 
 
 def test_only_the_exact_resource_name_is_nested():
@@ -224,3 +232,21 @@ def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
     for w in walks:
         assert [step["state"] for step in w["steps"]] == STATES
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 1}
+
+
+@needs_groovy
+def test_with_two_pet_creators_the_visit_takes_the_one_the_session_made(tmp_path):
+    """Dos creadores de mascotas: la visita lleva la que ha creado la sesión, por un camino o por el otro."""
+    both = [OWNERS, "POST /api/pets", PETS, VISITS]
+    model = {"states": both, "start": {OWNERS: 1.0},
+             "transitions": {OWNERS: {"POST /api/pets": 0.5, PETS: 0.5}, "POST /api/pets": {VISITS: 1.0},
+                             PETS: {VISITS: 1.0}, VISITS: {END: 1.0}}}
+    bodies = {**BODIES, "POST /api/pets": BODIES[PETS]}
+    walks = walk(tmp_path, model, bodies, sessions=60, responses={OWNERS: 7, PETS: 12, "POST /api/pets": 21})
+    seen = set()
+    for w in walks:
+        made = w["steps"][1]["state"]
+        expected = 12 if made == PETS else 21
+        assert json.loads(w["steps"][2]["body"])["pet"] == {"id": expected}
+        seen.add(made)
+    assert seen == {PETS, "POST /api/pets"}

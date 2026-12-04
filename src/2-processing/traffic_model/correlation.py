@@ -423,8 +423,8 @@ def _nested_id_key(objects):
     return id_keys[0] if len(id_keys) == 1 else None
 
 
-def _nested_resource(field, resources):
-    """El recurso cuyo nombre es exactamente el del campo ("pet" → .../pets); None si no hay o hay varios.
+def _nested_resources(field, resources):
+    """Los recursos cuyo nombre es exactamente el del campo ("pet" → .../pets), ordenados.
 
     Más estricto que resource_of_field (que acepta el final del nombre): "carpet" no es una mascota.
     """
@@ -435,7 +435,7 @@ def _nested_resource(field, resources):
         if singularize(re.sub(r"[^a-z0-9]", "", resource.rstrip("/").split("/")[-1].lower())) == name
     ]
 
-    return matches[0] if len(matches) == 1 else None
+    return matches
 
 
 def build_correlation(model, bodies):
@@ -453,7 +453,9 @@ def build_correlation(model, bodies):
 
         nested_body_resources:
             Campos objeto del body que son una referencia a un recurso creado
-            ("pet": {"id": 1}): {estado: {campo: {"key": "id", "resource": recurso}}}.
+            ("pet": {"id": 1}): {estado: {campo: {"key": "id", "resources": [recursos]}}}.
+            Varios recursos si varios POST crean lo mismo (/api/pets y /api/owners/{ownerId}/pets):
+            el id es el del primero que tenga la sesión.
 
         deletes:
             Operaciones DELETE y sus recursos asociados.
@@ -516,13 +518,13 @@ def build_correlation(model, bodies):
             if not key:
                 continue
 
-            resource = _nested_resource(name, resources)
-
             # Un POST no se referencia a sí mismo: el recurso que crea aún no tiene id
-            if resource and resource != own:
+            linked = [resource for resource in _nested_resources(name, resources) if resource != own]
+
+            if linked:
                 nested_body_resources.setdefault(state, {})[name] = {
                     "key": key,
-                    "resource": resource,
+                    "resources": linked,
                 }
 
     # 4. Identificar operaciones DELETE.
