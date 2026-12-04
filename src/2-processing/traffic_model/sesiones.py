@@ -4,12 +4,11 @@ Sin session_id la cadena pierde la memoria de Markov, las pausas, el número de 
 y la curva horaria. Aquí se reconstruyen las sesiones a partir de una clave (quién hace la petición) y del
 tiempo entre peticiones:
 
-- Solo se rellenan las filas con session_id vacío (None, NaN o texto en blanco): las demás no se tocan.
+- Solo se infiere en los logs SIN NINGUNA sesión real (session_id vacío en todas las filas: None, NaN o texto
+  en blanco). En un log con alguna sesión, no se toca nada, con ninguna clave (decisión de la central, 04-12):
+  en un log mixto, inventar sesiones para quien no las tiene cambiaría el plan del equipo sin haberlo medido.
 - La clave es el user_id. Si ninguna fila vacía lo trae y el DataFrame tiene client_ip, la clave es
   client_ip + user_agent. Sin clave, la fila se queda sin sesión.
-- Una clave que ya tiene sesiones reales en el log no se infiere: sus filas vacías son peticiones de lado
-  (login, logout) y se quedan sin sesión, como estaban. Con la clave client_ip, si el log ya trae alguna
-  sesión real no se infiere nada.
 - Para cada clave, en orden de tiempo, empieza una sesión nueva tras un hueco de más de gap_minutes
   o con una petición de login (POST a uno de los login_endpoints).
 - Los ids son deterministas: inf-<clave>-<n>, con n = 1, 2, ... por clave.
@@ -70,13 +69,11 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
     """Rellena el session_id de las filas que no lo tienen. Devuelve (df, informe).
 
     El informe: filled (filas rellenadas), sessions (sesiones creadas), key (la clave usada o None),
-    not_inferred (filas vacías que se quedan sin sesión), keys_with_sessions (de ellas, las que no se infieren
-    porque su clave ya tiene sesiones reales), reason (por qué, si no se ha inferido nada) y
+    not_inferred (filas vacías que se quedan sin sesión), reason (por qué, si no se ha inferido nada) y
     shared_keys (claves con alguna sesión de más de SHARED_FACTOR veces la mediana de peticiones por sesión).
     Si no se rellena ninguna fila, el df que se devuelve es el mismo objeto, sin copiar.
     """
-    report = {"filled": 0, "sessions": 0, "key": None, "not_inferred": 0, "reason": None, "shared_keys": [],
-              "keys_with_sessions": 0}
+    report = {"filled": 0, "sessions": 0, "key": None, "not_inferred": 0, "reason": None, "shared_keys": []}
     if df is None or df.empty:
         report["reason"] = "log vacío"
         return df, report
@@ -87,6 +84,10 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
     if not empty.any():
         report["reason"] = "todas las peticiones traen sesión"
         return df, report
+    if not empty.all():
+        report["not_inferred"] = int(empty.sum())
+        report["reason"] = "el log ya trae sesiones: solo se infieren en un log sin ninguna"
+        return df, report
 
     key_name, keys = _choose_key(df, empty)
     if key_name is None:
@@ -94,22 +95,8 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
         report["reason"] = "las peticiones sin sesión no traen user_id ni client_ip"
         return df, report
     report["key"] = key_name
-    # Con la clave IP (más débil que el usuario), en un log que ya trae alguna sesión real no se inventa ninguna
-    # (decisión de la central, 04-12): la IA-07 es para los logs sin sesiones
-    if key_name == "client_ip+user_agent" and not empty.all():
-        report["not_inferred"] = int(empty.sum())
-        report["reason"] = "con la clave client_ip, el log ya trae sesiones"
-        return df, report
-    # Una clave que ya tiene sesiones reales en el log no se infiere: sus filas vacías son peticiones de lado
-    # (login, logout) y se quedan como estaban (decisión de la central, 04-12, R2 del verificador)
-    with_sessions = set(keys[~empty].dropna())
-    keys = keys[empty].dropna()
-    report["keys_with_sessions"] = int(keys.isin(with_sessions).sum())
-    keys = keys[~keys.isin(with_sessions)]
+    keys = keys.dropna()
     report["not_inferred"] = int(empty.sum()) - len(keys)
-    if keys.empty:
-        report["reason"] = f"ninguna fila vacía con {key_name} sin sesiones reales"
-        return df, report
 
     logins = set(login_endpoints or ())
     rows = pd.DataFrame({
@@ -144,11 +131,8 @@ def describe_inference(report):
     """Una línea con el informe de infer_sessions, para el resumen de main.py."""
     if report["filled"] == 0:
         return f"ninguna ({report['reason']}; {report['not_inferred']} peticiones sin sesión)"
-    kept = report.get("keys_with_sessions", 0)
     text = (f"{report['filled']} peticiones en {report['sessions']} sesiones (clave {report['key']}); "
-            f"{report['not_inferred'] - kept} peticiones sin clave se quedan sin sesión")
-    if kept:
-        text += f"; {kept} de claves con sesiones reales se quedan como estaban"
+            f"{report['not_inferred']} peticiones sin clave se quedan sin sesión")
     shared = report.get("shared_keys") or []
     if shared:
         shown = ", ".join(shared[:5]) + (", ..." if len(shared) > 5 else "")

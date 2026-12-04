@@ -27,7 +27,7 @@ def test_gap_starts_a_new_session():
     # 0→10: 10 min; 10→40: 30 min (no es más largo que 30); 40→71: 31 min, sesión nueva
     assert list(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", "inf-7-2"]
     assert report == {"filled": 4, "sessions": 2, "key": "user_id", "not_inferred": 0, "reason": None,
-                      "shared_keys": [], "keys_with_sessions": 0}
+                      "shared_keys": []}
 
 
 def test_login_starts_a_new_session():
@@ -52,33 +52,31 @@ def values(series):
     return [None if pd.isna(value) else value for value in series]
 
 
-def test_rows_with_a_session_are_never_touched():
-    df = log([(0, 8, "GET", "/a", "s-real"), (1, 7, "GET", "/b", None), (2, 7, "GET", "/c", ""),
-              (3, 7, "GET", "/d", "  "), (4, None, "GET", "/e", None)])
+def test_blank_sessions_count_as_empty_and_input_is_not_changed():
+    df = log([(0, 7, "GET", "/a", None), (1, 7, "GET", "/b", ""), (2, 7, "GET", "/c", "  "),
+              (3, None, "GET", "/d", None)])
     out, report = infer_sessions(df)
-    assert values(out["session_id"]) == ["s-real", "inf-7-1", "inf-7-1", "inf-7-1", None]
+    assert values(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", None]
     assert report["filled"] == 3 and report["not_inferred"] == 1
     # El DataFrame de entrada no cambia
-    assert values(df["session_id"]) == ["s-real", None, "", "  ", None]
+    assert values(df["session_id"]) == [None, "", "  ", None]
 
 
-def test_a_key_with_real_sessions_is_not_inferred():
-    """Las filas vacías de una clave que ya tiene sesiones (login, logout) se quedan sin sesión."""
+def test_a_log_with_any_real_session_is_not_inferred():
+    """Con una sola sesión real en el log no se infiere nada, con ninguna clave: ni los login/logout del usuario
+    que la tiene, ni las visitas de usuarios que no tienen ninguna (decisión de la central, 04-12)."""
     df = log([(0, 7, "POST", "/api/sessions", None), (1, 7, "GET", "/a", "s-7"), (2, 7, "DELETE", "/x", None),
               (3, 9, "GET", "/b", None)])
     out, report = infer_sessions(df)
-    assert values(out["session_id"]) == [None, "s-7", None, "inf-9-1"]
-    assert report["keys_with_sessions"] == 2 and report["not_inferred"] == 2 and report["filled"] == 1
-    assert describe_inference(report) == ("1 peticiones en 1 sesiones (clave user_id); 0 peticiones sin clave se "
-                                          "quedan sin sesión; 2 de claves con sesiones reales se quedan como estaban")
+    assert out is df and report["filled"] == 0 and report["not_inferred"] == 3
+    assert report["reason"] == "el log ya trae sesiones: solo se infieren en un log sin ninguna"
+    assert describe_inference(report) == ("ninguna (el log ya trae sesiones: solo se infieren en un log sin "
+                                          "ninguna; 3 peticiones sin sesión)")
+    # Igual con la clave client_ip
     df = log([(0, None, "POST", "/api/sessions", None), (1, None, "GET", "/a", "s-1")])
-    df["client_ip"] = ["10.0.0.1", "10.0.0.1"]
-    out, report = infer_sessions(df)
-    assert out is df and report["key"] == "client_ip+user_agent" and report["filled"] == 0
-    # Con la clave IP y alguna sesión real, ni siquiera un cliente que no tiene sesiones se infiere
     df["client_ip"] = ["10.0.0.9", "10.0.0.1"]
     out, report = infer_sessions(df)
-    assert out is df and report["reason"] == "con la clave client_ip, el log ya trae sesiones"
+    assert out is df and report["filled"] == 0
 
 
 def test_full_sessions_return_the_same_object():
@@ -228,7 +226,7 @@ BANKAPP = "../1-input/java-app-mock/logs/bankapp.jsonl"
 ], ids=["referencia", "referencia-session", "bankapp-session"])
 def test_logs_with_sessions_and_ip_do_not_change(tmp_path, args):
     """Con client_ip en todas las filas, un log que ya trae sesiones da el mismo plan con el flag y sin él:
-    el login y el logout (sin sesión) son de claves que ya tienen sesiones reales y no se infieren."""
+    en un log con alguna sesión real no se infiere nada."""
     script = tmp_path / "with_ip.py"
     script.write_text(WITH_IP, encoding="utf-8")
     on, out_on = generate_with_ip(script, args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
@@ -236,3 +234,23 @@ def test_logs_with_sessions_and_ip_do_not_change(tmp_path, args):
     assert sha256(on) == sha256(off)
     assert sha256(str(on) + ".ai.json") == sha256(str(off) + ".ai.json")
     assert any(line.startswith("Sesiones inferidas: ninguna") for line in out_on.splitlines())
+
+
+def test_users_without_sessions_in_a_log_with_sessions_do_not_change(tmp_path):
+    """El log de referencia más 200 logins con userId (10000-10199) y sin sessionId: usuarios sin ninguna sesión
+    real en un log que sí las trae. El plan es el mismo con el flag y sin él (segunda pasada del verificador)."""
+    lines = (ROOT / REFERENCE_LOG).read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    logins = [row for row in rows if row.get("method") == "POST" and row.get("endpoint") == "/api/sessions"
+              and not row.get("sessionId")][:200]
+    assert len(logins) == 200
+    extra = [{**row, "userId": 10000 + i, "requestId": f"t-s-{i}"} for i, row in enumerate(logins)]
+    mixed = tmp_path / "ref_200.jsonl"
+    mixed.write_text("".join(json.dumps(row) + "\n" for row in rows + extra), encoding="utf-8")
+    args = ["--logs", str(mixed), "--jar", JAR]
+    on = main_output(args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
+    main_output(args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
+    assert sha256(tmp_path / "on" / "plan.jmx") == sha256(tmp_path / "off" / "plan.jmx")
+    assert sha256(tmp_path / "on" / "plan.jmx.ai.json") == sha256(tmp_path / "off" / "plan.jmx.ai.json")
+    assert "Logs: 13011 peticiones, 2945 sesiones." in on
+    assert any(line.startswith("Sesiones inferidas: ninguna (el log ya trae sesiones") for line in on)
