@@ -207,6 +207,16 @@ def _shared_prefix(endpoint, resource):
     return count
 
 
+def _closest_by_prefix(endpoint, resources):
+    """De varios creadores empatados, los que comparten más trozos iniciales con la petición."""
+    if len(resources) < 2:
+        return resources
+
+    longest = max(_shared_prefix(endpoint, resource) for resource in resources)
+
+    return [resource for resource in resources if _shared_prefix(endpoint, resource) == longest]
+
+
 def _route_tokens(endpoint):
     """Extrae los posibles nombres de recurso de una ruta."""
     endpoint = PATH_PARAM.sub("", endpoint)
@@ -249,6 +259,9 @@ def resource_of_param(endpoint, param, resources=None):
                 resource for resource in matches
                 if param_name in _resource_tokens(resource.rstrip("/").split("/")[-1])
             ]
+
+        # Y si aún empatan, el que comparte más trozos iniciales con la petición
+        matches = _closest_by_prefix(endpoint, matches)
 
         if len(matches) == 1:
             return matches[0]
@@ -296,13 +309,7 @@ def resource_of_param(endpoint, param, resources=None):
 
     # Desempate: gana el creador que comparte más trozos iniciales con la petición
     # (/api/employees/{id} es de POST /api/employees; /employees/{id}, de POST /employees).
-    if len(best_matches) > 1:
-        longest = max(_shared_prefix(endpoint, resource) for resource in best_matches)
-        best_matches = [
-            resource
-            for resource in best_matches
-            if _shared_prefix(endpoint, resource) == longest
-        ]
+    best_matches = _closest_by_prefix(endpoint, best_matches)
 
     # No adivinamos si siguen empatados.
     if len(best_matches) != 1:
@@ -387,8 +394,12 @@ def build_correlation(model, bodies):
     for state in model["states"]:
         endpoint = state.split(" ", 1)[1]
 
+        # Un POST niado no saca el id de su padre de lo que crea él mismo
+        # (POST /api/owners/{id}/pets: el {id} es del dueño, no de la mascota)
+        candidates = resources - {creates.get(state)}
+
         for param in PATH_PARAM.findall(endpoint):
-            resource = resource_of_param(endpoint, param, resources)
+            resource = resource_of_param(endpoint, param, candidates)
 
             if resource:
                 path_resources.setdefault(state, {})[param] = resource

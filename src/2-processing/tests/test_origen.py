@@ -72,6 +72,23 @@ def test_generic_id_still_none_when_the_prefix_ties_too():
     assert resource_of_param("/api/employees/{id}", "id", resources) is None
 
 
+def test_nested_creator_does_not_take_its_parent_id_from_itself():
+    """Regresión que encontró el verificador: con {id} genérico, el POST niado se enlazaba consigo mismo."""
+    for parent, child in (("/api/owners", "pets"), ("/api/accounts", "transactions")):
+        states = [f"POST {parent}", f"POST {parent}/{{id}}/{child}"]
+        pr = correlation_of(states)["path_resources"]
+        assert pr[f"POST {parent}/{{id}}/{child}"] == {"id": parent}
+
+
+def test_named_param_with_two_creators_goes_to_the_closest():
+    """Regresión que encontró el verificador: {orderId} con dos creadores de pedidos se quedaba sin origen."""
+    states = ["POST /api/orders", "POST /api/users/{userId}/orders", "POST /api/users",
+              "GET /api/users/{userId}/orders/{orderId}", "GET /api/orders/{orderId}"]
+    pr = correlation_of(states)["path_resources"]
+    assert pr["GET /api/users/{userId}/orders/{orderId}"]["orderId"] == "/api/users/{userId}/orders"
+    assert pr["GET /api/orders/{orderId}"] == {"orderId": "/api/orders"}
+
+
 # --- La predicción: 0 parámetros sin origen ---
 
 def test_emp_has_no_param_without_origin():
@@ -167,16 +184,19 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
 """
 
 
-def walk(tmp_path, model, sessions=200):
-    """Genera el plan del modelo y hace `sessions` visitas con sus scripts; devuelve una línea por visita."""
+def walk(tmp_path, model, sessions=200, think_times=None, during_pause=""):
+    """Genera el plan del modelo y hace `sessions` visitas con sus scripts; devuelve una línea por visita.
+
+    En lugar de dormir, next_request.groovy ejecuta `during_pause` (Groovy).
+    """
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
-    generate_jmx(model, {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
+    generate_jmx(model, think_times or {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
                  correlation=correlation_of(model["states"]))
     scripts = {element.get("testname"): element.findtext("stringProp[@name='script']")
                for element in ET.parse(plan).getroot().iter() if element.tag.startswith("JSR223")}
     (tmp_path / "start.groovy").write_text(scripts[FIRST], encoding="utf-8")
-    (tmp_path / "next.groovy").write_text(scripts[NEXT].replace("Thread.sleep(pauseMs)", ""), encoding="utf-8")
+    (tmp_path / "next.groovy").write_text(scripts[NEXT].replace("Thread.sleep(pauseMs)", during_pause), encoding="utf-8")
     (tmp_path / "walk.groovy").write_text(WALK, encoding="utf-8")
     lib = JMETER.parent.parent / "lib"
     result = subprocess.run(["java", "-cp", f"{lib}/*:{lib}/ext/ApacheJMeter_core.jar", "groovy.ui.GroovyMain",
@@ -236,3 +256,17 @@ def test_negative_with_an_origin_nothing_is_skipped(tmp_path):
         assert [state for state, _ in w["steps"]] == ["POST /items", ITEM]
         assert w["steps"][1][1] == "7"
         assert not w["skipped"] and w["omitted"] == 0
+
+
+@needs_groovy
+def test_id_deleted_during_the_pause_counts_as_a_skip(tmp_path):
+    """Otro hilo borra el id 7 mientras se espera: goTo falla después de la pausa, cuenta como intento saltado
+    y la visita acaba a los 20 (19 más sin id), sin bucle."""
+    deleted = ('deletedIds.computeIfAbsent("/items") { java.util.concurrent.ConcurrentHashMap.newKeySet() }'
+               '.add("7")')
+    walks = walk(tmp_path, {"states": ["POST /items", ITEM], "start": {"POST /items": 1.0},
+                            "transitions": {"POST /items": {ITEM: 1.0}, ITEM: {END: 1.0}}},
+                 sessions=10, think_times={"POST /items": {ITEM: [1]}}, during_pause=deleted)
+    for w in walks:
+        assert [state for state, _ in w["steps"]] == ["POST /items"]
+        assert w["skipped"] and w["omitted"] == 20
