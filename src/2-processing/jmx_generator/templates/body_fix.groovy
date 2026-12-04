@@ -57,6 +57,18 @@ try {
             }
         }
     }
+    // Y las referencias niadas ("pet": {"id": …}): markov_common.groovy las pone (o crea el campo) si la sesión
+    // tiene un id de ese recurso y no está entre los eliminados
+    def nestedLinks = model?.correlation?.nested_body_resources?.get(state)
+    if (nestedLinks && ids != null) {
+        nestedLinks.each { field, link ->
+            def id = ids[link.resource]
+            def removed = deleted?.get(link.resource) ?: []
+            if (id != null && !removed.contains(String.valueOf(id))) {
+                fixed << field
+            }
+        }
+    }
 
     // 1. Números: CDF inversa con los cuantiles (interpolación lineal entre dos cuantiles seguidos)
     (rule.numbers ?: [:]).each { name, spec ->

@@ -398,6 +398,31 @@ def resource_of_field(field, resources):
     return None
 
 
+def _object_values(spec):
+    """Los valores de un campo del body si todos son objetos JSON; si no, una lista vacía."""
+    if not isinstance(spec, dict) or spec.get("type") != "choice":
+        return []
+
+    values = [pair[0] for pair in spec.get("values") or []]
+
+    if not values or not all(isinstance(value, dict) for value in values):
+        return []
+
+    return values
+
+
+def _nested_id_key(objects):
+    """La clave del id dentro del objeto: "id" si está (o si no hay ninguna), si no la única «…Id»."""
+    keys = {key for value in objects for key in value}
+
+    if "id" in keys:
+        return "id"
+
+    id_keys = sorted(key for key in keys if ID_FIELD.search(key))
+
+    return id_keys[0] if len(id_keys) == 1 else "id"
+
+
 def build_correlation(model, bodies):
     """Calcula las relaciones entre recursos creados y sus identificadores.
 
@@ -410,6 +435,10 @@ def build_correlation(model, bodies):
 
         body_resources:
             Campos ID de los cuerpos que pueden reutilizar IDs creados.
+
+        nested_body_resources:
+            Campos objeto del body que son una referencia a un recurso creado
+            ("pet": {"id": 1}): {estado: {campo: {"key": "id", "resource": recurso}}}.
 
         deletes:
             Operaciones DELETE y sus recursos asociados.
@@ -454,6 +483,31 @@ def build_correlation(model, bodies):
                 used.add(resource)
                 body_resources.setdefault(state, {})[name] = resource
 
+    # 3b. Referencias niadas: un campo objeto cuyo nombre es un recurso creado ("pet": {"id": 1}).
+    #     Los campos «…Id» del primer nivel siguen arriba, como antes.
+    nested_body_resources = {}
+
+    for state, fields in bodies.items():
+        own = creates.get(state)
+
+        for name, spec in fields.items():
+            if ID_FIELD.search(name):
+                continue
+
+            objects = _object_values(spec)
+
+            if not objects:
+                continue
+
+            resource = resource_of_field(name, resources)
+
+            # Un POST no se referencia a sí mismo: el recurso que crea aún no tiene id
+            if resource and resource != own:
+                nested_body_resources.setdefault(state, {})[name] = {
+                    "key": _nested_id_key(objects),
+                    "resource": resource,
+                }
+
     # 4. Identificar operaciones DELETE.
     deletes = {}
 
@@ -467,6 +521,7 @@ def build_correlation(model, bodies):
         "creates": creates,
         "path_resources": path_resources,
         "body_resources": body_resources,
+        "nested_body_resources": nested_body_resources,
         "deletes": deletes,
     }
 

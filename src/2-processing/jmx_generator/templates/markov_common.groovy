@@ -223,6 +223,22 @@ def goTo = { String state ->
     }
 }
 
+        // Referencias niadas ("pet": {"id": 1}): el id de la sesión va dentro del objeto.
+        // Si la sesión no tiene id de ese recurso (o está eliminado), el body se queda como está.
+        for (link in (correlation.nested_body_resources?.get(state) ?: [:])) {
+            def resource = link.value.resource
+            def id = ids[resource]
+            def removed = deletedIds[resource] ?: []
+            if (id == null || removed.contains(String.valueOf(id))) {
+                continue
+            }
+            // Copia: el objeto sale del modelo (pickValue) y no se puede cambiar el modelo compartido
+            def current = body[link.key]
+            def nested = current instanceof Map ? new LinkedHashMap(current) : [:]
+            nested[link.value.key] = id
+            body[link.key] = nested
+        }
+
         vars.put("stormBody", JsonOutput.toJson(body))
     } else {
         vars.put("stormBody", "")
