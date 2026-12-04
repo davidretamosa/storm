@@ -8,7 +8,8 @@ es compten les respostes del log del stub i es comproven els objectius de #4-#7:
 - event: 0 × 500 a DELETE /api/events/deleteevent/{event_id} (#5, la FK);
 - emp: /api/employees/{id} s'executa (#6, l'empat entre /api/employees i /employees);
 - niats: 0 × 404 a POST /api/products (#7, la referència niada al body);
-- petclinic-fk (T-B8): els de petclinic i 0 × 500 a DELETE /api/owners/{ownerId} (la FK de l'owner amb pets).
+- petclinic-fk (T-B8): els de petclinic, 0 × 500 a DELETE /api/owners/{ownerId} (la FK de l'owner amb pets) i
+  0 × 404 a GET /api/owners/{ownerId}/pets/{petId} (el pare és el del fill).
 
 Sobre c486491 (la cadena de l'equip, sense #4-#7) cap d'aquests objectius no es complia (era un xfail
 estricte). Amb la cadena borrado integrada i el T-B7b (la referència niada sense id de la sessió agafa un id
@@ -109,6 +110,7 @@ def objectives(app, counts):
     if app == "petclinic-fk":
         # T-B8: el pare de la ruta és el del fill, i cap owner s'esborra amb pets (la FK)
         none_of("DELETE", "/api/owners/{ownerId}", 500)
+        none_of("GET", "/api/owners/{ownerId}/pets/{petId}", 404)
     elif app == "event":
         none_of("DELETE", "/api/events/deleteevent/{event_id}", 500)
     elif app == "emp":
@@ -142,11 +144,16 @@ def test_objectives_detect_each_case():
     assert objectives("emp", Counter({("PUT", "/api/employees/{id}", 200): 1})) == []
     assert objectives("niats", Counter({("POST", "/api/products", 404): 2})) != []
     assert objectives("niats", Counter({("POST", "/api/products", 201): 2})) == []
-    fk = good + Counter({("DELETE", "/api/owners/{ownerId}", 204): 1})
+    fk = good + Counter({("DELETE", "/api/owners/{ownerId}", 204): 1,
+                         ("GET", "/api/owners/{ownerId}/pets/{petId}", 200): 1})
     assert objectives("petclinic-fk", fk) == []
     assert objectives("petclinic-fk", fk + Counter({("DELETE", "/api/owners/{ownerId}", 500): 9})) == [
         "9 × 500 a DELETE /api/owners/{ownerId}"]
-    assert objectives("petclinic-fk", good) == ["cap 2xx a DELETE /api/owners/{ownerId}"]
+    fk += Counter({("GET", "/api/owners/{ownerId}/pets/{petId}", 200): 1})
+    assert objectives("petclinic-fk", fk + Counter({("GET", "/api/owners/{ownerId}/pets/{petId}", 404): 3})) == [
+        "3 × 404 a GET /api/owners/{ownerId}/pets/{petId}"]
+    assert objectives("petclinic-fk", good) == ["cap 2xx a DELETE /api/owners/{ownerId}",
+                                                "cap 2xx a GET /api/owners/{ownerId}/pets/{petId}"]
 
 
 @pytest.mark.parametrize("app, counts", [

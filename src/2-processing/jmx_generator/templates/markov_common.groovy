@@ -300,7 +300,9 @@ def pickPathParams = { String state ->
         return true
     }
     // Tras elegir el hijo, sus padres de la ruta que aún no tienen valor son los que tiene apuntados
-    def fillParents = { String name ->
+    // y así hacia arriba: el pet que pone la visita pone después su owner (rutas de tres niveles)
+    def fillParents
+    fillParents = { String name ->
         if (!routeParents[name]) {
             return
         }
@@ -309,6 +311,7 @@ def pickPathParams = { String state ->
             def parentId = recorded?.get(pp.value)
             if (parentId != null && !chosen.containsKey(pp.key)) {
                 chosen[pp.key] = parentId
+                fillParents(pp.key)
             }
         }
     }
@@ -349,13 +352,15 @@ def pickPathParams = { String state ->
             def own = ids[resource]
             if (own != null && !removed.contains(String.valueOf(own)) && acceptChild(param.key, own)) {
                 chosen[param.key] = own
+                fillParents(param.key)
             } else if (candidates) {
+                // Un id de los logs: sus padres no se toman de stormParentOf (si coincide con un id que ha
+                // creado otro hilo, serían de ese hilo, y el padre de un hijo nunca sale de otro hilo: T-B7b)
                 def total = candidates.sum { it[1] }
                 chosen[param.key] = pickValue(candidates.collect { [it[0], it[1] / total] })
             } else {
                 return null
             }
-            fillParents(param.key)
             continue
         }
 
@@ -525,14 +530,10 @@ def rememberCreatedId = { String state, def result ->
             ids[resource] = createdId
             vars.putObject("stormIds", ids)
 
-            // Registrar el recurso como disponible
+            // Registrar el recurso como disponible (más abajo, después de apuntar su padre)
             def id = String.valueOf(createdId)
 
             deletedIds[resource]?.remove(id)
-
-            availableIds.computeIfAbsent(resource) {
-                java.util.concurrent.ConcurrentHashMap.newKeySet()
-            }.add(id)
 
             // #5: a la lista de la sesión, con el id de cada padre que lleva esta petición (correlation.children)
             def parents = [:]
@@ -581,6 +582,11 @@ def rememberCreatedId = { String state, def result ->
                     new java.util.concurrent.ConcurrentHashMap()
                 }.put(id, parents)
             }
+            // Disponible para los demás hilos solo después de apuntar su padre (T-B8: si no, otro hilo lo podía
+            // coger sin padre apuntado y volver a la elección de antes)
+            availableIds.computeIfAbsent(resource) {
+                java.util.concurrent.ConcurrentHashMap.newKeySet()
+            }.add(id)
 
             log.info("STORM: ID registrado para " + resource + ": " + id)
         }

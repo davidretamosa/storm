@@ -79,8 +79,12 @@ def send = { t ->
         if (!owners[oi]) { code = "404" } else if (pets.any { it.value == oi }) { code = "500" } else { owners.remove(oi); code = "204" }
     }
     else if (st == "DELETE /api/pets/{petId}") { code = pets.remove(p as int) != null ? "204" : "404" }
+    else if (st.startsWith("POST ")) { def id = nextId++; code = "201"; resp = [id: id] }   // otro POST: crea algo
+    def params = [:]
+    def matcher = st =~ /\{(\w+)\}/
+    while (matcher.find()) { params[matcher.group(1)] = vars.get(matcher.group(1)) }
     out << JsonOutput.toJson([thread: t, state: st, ownerId: st.contains("{ownerId}") ? o : null,
-                              petId: st.contains("{petId}") ? p : null, code: code]) << "\n"
+                              petId: st.contains("{petId}") ? p : null, params: params, code: code]) << "\n"
     T[t].prev.setResponseCode(code)
     T[t].prev.setSuccessful(code.startsWith("2"))
     T[t].prev.setResponseData(JsonOutput.toJson(resp), "UTF-8")
@@ -94,14 +98,14 @@ out.close()
 """
 
 
-def run(tmp_path, seqs, sends, forced=None, states=STATES):
+def run(tmp_path, seqs, sends, forced=None, states=STATES, path_params=None):
     corr = build_correlation({"states": states}, {})
     # Cada hilo tiene su propio modelo (stormModel es por hilo): la secuencia se fuerza cambiando sus transiciones
     model = {"states": states, "start": {OWNERS: 1.0}, "transitions": {s: {END: 1.0} for s in states},
              "status_transitions": {}, "max_steps": 50}
     plan = tmp_path / "plan.jmx"
     generate_jmx(model, {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
-                 path_params={}, bodies={}, correlation=corr)
+                 path_params=path_params or {}, bodies={}, correlation=corr)
     scripts = {e.get("testname"): e.findtext("stringProp[@name='script']")
                for e in ET.parse(plan).getroot().iter() if e.tag.startswith("JSR223")}
     (tmp_path / "start.groovy").write_text(scripts["Elegir primera petición"], encoding="utf-8")
@@ -127,7 +131,7 @@ def test_one_session_owner_pet_owner_then_get_the_pair(tmp_path):
     con su pet vivo: 0 × 500."""
     sent = run(tmp_path, {"A": [PETS, OWNERS, OWNER_PET, DEL_OWNER, DEL_OWNER, DEL_PET]}, ["A"] * 7)
     get = [s for s in sent if s["state"] == OWNER_PET]
-    assert get == [{"thread": "A", "state": OWNER_PET, "ownerId": "100", "petId": "101", "code": "200"}]
+    assert [(g["thread"], g["ownerId"], g["petId"], g["code"]) for g in get] == [("A", "100", "101", "200")]
     assert codes(sent)[(OWNER_PET, "404")] == 0
     assert codes(sent)[(DEL_OWNER, "500")] == 0
     assert [s["ownerId"] for s in sent if s["state"] == DEL_OWNER and s["code"] == "204"] == ["102"]
@@ -142,7 +146,7 @@ def test_another_thread_takes_the_owner_of_the_pet(tmp_path):
                {"A": [PETS, OWNERS, DEL_OWNER, DEL_OWNER, DEL_PET], "B": [OWNER_PET]},
                ["A", "A", "B", "B", "A", "A", "A", "A"])
     get = [s for s in sent if s["state"] == OWNER_PET]
-    assert get == [{"thread": "B", "state": OWNER_PET, "ownerId": "100", "petId": "101", "code": "200"}]
+    assert [(g["thread"], g["ownerId"], g["petId"], g["code"]) for g in get] == [("B", "100", "101", "200")]
     assert codes(sent)[(DEL_OWNER, "500")] == 0
     assert (DEL_OWNER, "204") in codes(sent)
 
@@ -176,3 +180,29 @@ def test_negative_a_post_under_a_child_whose_parent_is_deleted_is_skipped(tmp_pa
     # Control: sin el 404, la visita sale con el owner del pet
     sent = run(tmp_path, {"A": [PETS, get_owner, visits]}, ["A"] * 4, states=STATES + [get_owner, visits])
     assert [(s["state"], s["ownerId"], s["petId"]) for s in sent][-1] == (visits, "100", "101")
+
+
+@needs_groovy
+def test_three_levels_the_parent_of_the_parent_comes_from_the_middle_child(tmp_path):
+    """C1 del verificador: la visita 102 se crea con POST /api/pets/{petId}/visits (solo lleva el pet 101, no el
+    owner). En GET /api/owners/{ownerId}/pets/{petId}/visits/{visitId} la visita pone el pet 101, y el pet pone
+    su owner (100), no el último de la sesión (103)."""
+    flat_visits = "POST /api/pets/{petId}/visits"
+    deep_get = "GET /api/owners/{ownerId}/pets/{petId}/visits/{visitId}"
+    sent = run(tmp_path, {"A": [PETS, flat_visits, OWNERS, deep_get]}, ["A"] * 5,
+               states=STATES + [flat_visits, deep_get])
+    assert [s["state"] for s in sent] == [OWNERS, PETS, flat_visits, OWNERS, deep_get]
+    assert sent[-1]["params"] == {"ownerId": "100", "petId": "101", "visitId": "102"}
+
+
+@needs_groovy
+def test_a_log_id_in_a_post_does_not_bring_a_parent_from_another_thread(tmp_path):
+    """C9 del verificador: el petId de POST /api/owners/{ownerId}/pets/{petId}/visits sale de los logs (101) y
+    coincide con el pet 101 que ha creado el hilo A. El owner no sale de stormParentOf (sería el de A): el
+    padre de un hijo nunca sale de otro hilo (T-B7b). B usa su owner, 102, como antes."""
+    visits = "POST /api/owners/{ownerId}/pets/{petId}/visits"
+    sent = run(tmp_path, {"A": [PETS], "B": [visits]}, ["A", "A", "B", "B"],
+               states=STATES + [visits], path_params={visits: {"petId": [[101, 1.0]]}})
+    assert [(s["thread"], s["state"], s["params"]) for s in sent] == [
+        ("A", OWNERS, {}), ("A", PETS, {"ownerId": "100"}), ("B", OWNERS, {}),
+        ("B", visits, {"ownerId": "102", "petId": "101"})]
