@@ -479,6 +479,13 @@ def test_the_empty_pseudosession_is_not_a_visit(tmp_path):
     # Los mismos grupos que sin esas peticiones
     assert groups == groups_of(tmp_path, two_kinds(), "plain.jsonl")[0]
 
+    # session_table tampoco la ve, aunque se le pase el log entero (verificador del T-R: sin este assert,
+    # quitar su filtro no lo veía ningún test)
+    ids, sequences, _, names = session_table(df)
+    assert "" not in ids and "" not in sequences
+    assert len(ids) == 60
+    assert not any(name.startswith(("POST /api/sessions", "DELETE /api/sessions")) for name in names)
+
     # Un log en el que solo está la pseudosesión no tiene sesiones
     only = parse_logs(empty_pseudosession_log(tmp_path / "only.jsonl", readers(15), range(15)))
     assert not visit_groups.has_sessions(only)
