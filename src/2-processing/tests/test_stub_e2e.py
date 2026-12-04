@@ -88,13 +88,15 @@ def objectives(app, counts):
     failed = []
 
     def none_of(method, endpoint, status):
+        """Cap resposta `status` i almenys una 2xx: no es compleix sense fer la petició, o fent-la malament."""
         found = count(counts, method, endpoint, status)
         if found:
             failed.append(f"{found} × {status} a {method} {endpoint}")
+        if not ok(method, endpoint):
+            failed.append(f"cap 2xx a {method} {endpoint}")
 
-    def executed(endpoint):
-        if not any(count(counts, method, endpoint) for method in ("GET", "PUT", "DELETE", "POST")):
-            failed.append(f"{endpoint} no s'executa mai")
+    def ok(method, endpoint):
+        return sum(n for (m, e, s), n in counts.items() if m == method and e == endpoint and 200 <= s < 300)
 
     if app == "petclinic":
         none_of("POST", "/api/owners/{ownerId}/pets", 404)
@@ -102,7 +104,9 @@ def objectives(app, counts):
     elif app == "event":
         none_of("DELETE", "/api/events/deleteevent/{event_id}", 500)
     elif app == "emp":
-        executed("/api/employees/{id}")
+        # S'executa amb un id que existeix (un 404 amb un id inventat no compta)
+        if not any(ok(method, "/api/employees/{id}") for method in ("GET", "PUT", "DELETE")):
+            failed.append("/api/employees/{id} no s'executa mai amb resposta 2xx")
     elif app == "niats":
         none_of("POST", "/api/products", 404)
     return failed
@@ -128,6 +132,34 @@ def test_objectives_detect_each_case():
     assert objectives("event", Counter({("DELETE", "/api/events/deleteevent/{event_id}", 500): 1})) != []
     assert objectives("event", Counter({("DELETE", "/api/events/deleteevent/{event_id}", 200): 1})) == []
     assert objectives("emp", Counter({("POST", "/api/employees", 201): 9})) == [
-        "/api/employees/{id} no s'executa mai"]
+        "/api/employees/{id} no s'executa mai amb resposta 2xx"]
     assert objectives("emp", Counter({("PUT", "/api/employees/{id}", 200): 1})) == []
     assert objectives("niats", Counter({("POST", "/api/products", 404): 2})) != []
+    assert objectives("niats", Counter({("POST", "/api/products", 201): 2})) == []
+
+
+@pytest.mark.parametrize("app, counts", [
+    ("petclinic", Counter()),                                           # cap petició
+    ("event", Counter()),
+    ("niats", Counter()),
+    ("emp", Counter()),
+    ("petclinic", Counter({("POST", "/api/visits", 400): 22,           # body sense pet: 400, no 404
+                           ("POST", "/api/owners/{ownerId}/pets", 201): 1})),
+    ("niats", Counter({("POST", "/api/products", 400): 47})),
+    ("emp", Counter({("GET", "/api/employees/{id}", 404): 30})),        # un id inventat
+    ("event", Counter({("POST", "/api/events/addevent", 201): 5})),     # deleteevent no s'executa
+])
+def test_objectives_are_not_met_vacuously(app, counts):
+    """Sense cap 2xx a la petició vigilada, l'objectiu no es compleix (verificador del T-STUB)."""
+    assert objectives(app, counts) != []
+
+
+@pytest.mark.parametrize("app, request_line, field", [
+    ("petclinic", "POST /api/visits", "pet"),
+    ("niats", "POST /api/products", "category"),
+])
+def test_the_nested_reference_reaches_the_body(app, request_line, field):
+    """La referència niada és obligatòria (required): sense, payloads.py no l'envia i la petició dona 400."""
+    from traffic_model.payloads import build_body_models
+    bodies = build_body_models(None, endpoints_of(app), only_2xx=False)
+    assert field in bodies[request_line]

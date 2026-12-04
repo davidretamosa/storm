@@ -83,6 +83,14 @@ class StubApp:
 NOT_FOUND = (404, {"error": "Not Found"})
 
 
+def as_id(value):
+    """L'id d'una referència niada, com el llegiria Jackson: 101 i "101" són el mateix; la resta, None."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class PetClinic(StubApp):
     def setup(self):
         self.owners, self.pets, self.visits = {}, {}, {}
@@ -140,10 +148,11 @@ class PetClinic(StubApp):
         pet = (body or {}).get("pet")
         if not isinstance(pet, dict) or "id" not in pet:
             return 400, {"error": "pet is required"}
-        if pet["id"] not in self.pets:
+        pet_id = as_id(pet["id"])
+        if pet_id not in self.pets:
             return NOT_FOUND
         visit_id = self.new_id()
-        self.visits[visit_id] = {**body, "id": visit_id, "petId": pet["id"]}
+        self.visits[visit_id] = {**body, "id": visit_id, "petId": pet_id}
         return 201, self.visits[visit_id]
 
 
@@ -248,7 +257,7 @@ class Niats(StubApp):
         category = (body or {}).get("category")
         if not isinstance(category, dict) or "id" not in category:
             return 400, {"error": "category is required"}
-        if category["id"] not in self.categories:
+        if as_id(category["id"]) not in self.categories:
             return NOT_FOUND
         product_id = self.new_id()
         self.products[product_id] = {**body, "id": product_id}
@@ -304,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
             "requestSizeBytes": len(raw),
             "responseSizeBytes": len(response),
             "body": body if isinstance(body, dict) else None,
+            "appSessionId": self.headers.get("X-Session-Id"),
         }
         with _write_lock:
             self.out.write(json.dumps(line, ensure_ascii=False) + "\n")

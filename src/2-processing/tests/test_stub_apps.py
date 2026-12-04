@@ -31,6 +31,9 @@ def test_petclinic_pet_and_visit_need_their_parent():
     assert call(app, "POST", "/api/visits", {"description": "d", "pet": {"id": 1}})[0] == 404
     assert call(app, "POST", "/api/visits", {"description": "d", "pet": {"id": pet["id"]}})[0] == 201
     assert call(app, "POST", "/api/visits", {"description": "d"})[0] == 400
+    # Com Jackson: l'id en text és el mateix id (availableIds de JMeter els desa com a String)
+    assert call(app, "POST", "/api/visits", {"pet": {"id": str(pet["id"])}})[0] == 201
+    assert call(app, "POST", "/api/visits", {"pet": {"id": "abc"}})[0] == 404
 
 
 def test_petclinic_delete_owner_cascades():
@@ -115,6 +118,7 @@ def test_niats_nested_reference():
     _, category = call(app, "POST", "/api/categories", {"name": "c"})
     status, product = call(app, "POST", "/api/products", {"name": "p", "category": {"id": category["id"]}})
     assert status == 201
+    assert call(app, "POST", "/api/products", {"name": "p", "category": {"id": str(category["id"])}})[0] == 201
     assert call(app, "GET", f"/api/products/{product['id']}")[0] == 200
     assert call(app, "GET", "/api/products/1")[0] == 404
 
