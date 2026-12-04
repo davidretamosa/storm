@@ -21,6 +21,7 @@ from traffic_model.markov import build_markov_model
 from traffic_model.payloads import build_body_models, build_path_params, build_query_params
 from traffic_model.scaling import predict_traffic_scale
 from traffic_model.session import build_session_config, remove_session_requests
+from traffic_model.sesiones import describe_inference, infer_sessions
 from traffic_model.think_time import add_default_pauses, build_think_times
 from traffic_model.visit_groups import build_group_models, describe, describe_models, find_visit_groups
 from traffic_model.headers import build_header_models
@@ -41,7 +42,7 @@ def resolve_ai_flags(opts) -> None:
     2. Si no, con --sin-ia, False.
     3. Si no, True, salvo los bodies sin --logs: con el .jar solo empeoran el plan.
     """
-    for name in ("habitual_traffic", "visit_groups", "realistic_bodies"):
+    for name in ("habitual_traffic", "visit_groups", "realistic_bodies", "inferir_sesiones"):
         if getattr(opts, name) is not None:
             continue
         if opts.sin_ia:
@@ -56,7 +57,7 @@ def ai_summary(opts) -> str:
     """La línea del resumen con el estado de la capa de IA."""
     yes_no = lambda on: "sí" if on else "no"
     return (f"Capa de IA: grupos {yes_no(opts.visit_groups)}, bodies {yes_no(opts.realistic_bodies)}, "
-            f"habitual {yes_no(opts.habitual_traffic)}")
+            f"habitual {yes_no(opts.habitual_traffic)}, sesiones {yes_no(opts.inferir_sesiones)}")
 
 
 def main() -> None:
@@ -97,8 +98,13 @@ def main() -> None:
                            "aprende cuantiles, campos distintos y campos únicos, "
                            "y JMeter corrige cada body justo antes de enviarlo. "
                            "Por defecto: sí con --logs, no con el .jar solo; se apaga con --no-realistic-bodies o --sin-ia")
+    args.add_argument("--inferir-sesiones", action=argparse.BooleanOptionalAction, default=None,
+                      help="sesiones inferidas (capa de IA): a las peticiones del log sin sessionId se les pone "
+                           "una sesión por usuario (o por client_ip + user_agent), cortada tras 30 min sin "
+                           "peticiones o en cada login (--session-endpoint). Las que ya traen sesión no cambian. "
+                           "Por defecto: sí; se apaga con --no-inferir-sesiones o --sin-ia")
     args.add_argument("--sin-ia", action="store_true",
-                      help="apaga las tres mejoras de la capa de IA: el plan del equipo, byte a byte. "
+                      help="apaga las mejoras de la capa de IA: el plan del equipo, byte a byte. "
                            "Por defecto: no. Una mejora pedida explícitamente (p. ej. --visit-groups) manda sobre --sin-ia")
     opts = args.parse_args()
     resolve_ai_flags(opts)
@@ -113,6 +119,10 @@ def main() -> None:
     df_logs = None
     if opts.logs:
         df_logs = parse_logs(opts.logs)
+        # Capa de IA (IA-07): sesiones para las peticiones que el log trae sin sessionId
+        if opts.inferir_sesiones:
+            df_logs, inferred = infer_sessions(df_logs, login_endpoints=[opts.session_endpoint])
+            print(f"Sesiones inferidas: {describe_inference(inferred)}")
         print(f"Logs: {len(df_logs)} peticiones, {df_logs['session_id'].nunique()} sesiones.")
 
     endpoints = None
