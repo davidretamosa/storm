@@ -397,6 +397,55 @@ def test_a_delete_with_two_params_takes_the_parent_of_the_child(tmp_path):
 
 
 @needs_groovy
+def test_the_parent_of_the_child_is_only_for_deletes(tmp_path):
+    """La addenda 1 solo vale para los DELETE: un GET /owners/{ownerId}/pets/{petId} sigue eligiendo cada
+    parámetro por separado, como antes (el owner es el último de la sesión, no el del pet)."""
+    get_child = "GET /api/owners/{ownerId}/pets/{petId}"
+    model = {"states": [OWNERS, PETS, get_child], "max_steps": 30,
+             "start": {OWNERS: 1.0},
+             "transitions": {OWNERS: {OWNERS: 0.3, PETS: 0.4, get_child: 0.3},
+                             PETS: {OWNERS: 0.4, get_child: 0.4, END: 0.2},
+                             get_child: {OWNERS: 0.4, PETS: 0.3, END: 0.3}}}
+    walks = walk(tmp_path, model, sessions=40)
+    gets = 0
+    for visit in walks:
+        last_owner = None
+        for step in visit["steps"]:
+            if step["state"] == OWNERS:
+                last_owner = str(step["id"])
+            if step["state"] == get_child:
+                gets += 1
+                assert step["params"]["ownerId"] == last_owner, step
+    assert gets > 0
+
+
+@needs_groovy
+def test_a_delete_with_three_params_takes_each_parent_of_the_child(tmp_path):
+    """DELETE /owners/{ownerId}/pets/{petId}/visits/{visitId}: el owner y el pet son los que tiene apuntados
+    la visita, cada uno por su recurso."""
+    visits = VISITS
+    del_visit = "DELETE /api/owners/{ownerId}/pets/{petId}/visits/{visitId}"
+    model = {"states": [OWNERS, PETS, visits, del_visit], "max_steps": 30,
+             "start": {OWNERS: 1.0},
+             "transitions": {OWNERS: {OWNERS: 0.2, PETS: 0.5, END: 0.3},
+                             PETS: {OWNERS: 0.3, PETS: 0.2, visits: 0.5},
+                             visits: {OWNERS: 0.3, PETS: 0.2, del_visit: 0.5},
+                             del_visit: {OWNERS: 0.4, PETS: 0.3, END: 0.3}}}
+    walks = walk(tmp_path, model, sessions=40)
+    deletes = 0
+    for visit in walks:
+        made = {}
+        for step in visit["steps"]:
+            if step["state"] == visits:
+                made[str(step["id"])] = (step["params"]["ownerId"], step["params"]["petId"])
+            if step["state"] == del_visit:
+                deletes += 1
+                params = step["params"]
+                assert (params["ownerId"], params["petId"]) == made[params["visitId"]], step
+    assert deletes > 0
+
+
+@needs_groovy
 def test_a_delete_whose_resource_is_unknown_is_skipped(tmp_path):
     """DELETE /api/carts/{cartId}/items no dice qué borra (no está en correlation.deletes): nunca se envía."""
     carts = "POST /api/carts"
