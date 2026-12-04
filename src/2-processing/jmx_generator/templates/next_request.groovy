@@ -3,6 +3,7 @@ def current = vars.get("stormState")
 
 rememberCreatedId(current, prev)
 rememberDeletedId(current, prev)
+rememberNotFoundIds(current, prev)
 
 int steps = Integer.parseInt(vars.get("stormSteps")) + 1
 vars.put("stormSteps", String.valueOf(steps))

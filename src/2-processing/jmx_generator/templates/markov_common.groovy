@@ -337,3 +337,43 @@ def rememberDeletedId = { String state, def result ->
         }.add(id)
     }
 }
+
+// #4: un 404 en una petición con {param} dice que el recurso ya no existe (lo ha borrado otro hilo o la app).
+// Solo cuenta el ÚLTIMO {param} de la ruta, el del recurso al que va la petición: en
+// /owners/{ownerId}/pets/{petId} el 404 es de la mascota, no del dueño. Si ese parámetro está enlazado con
+// un recurso (path_resources), su id pasa a eliminado y deja de estar disponible, igual que con un DELETE;
+// si era el id de la sesión, también sale de stormIds.
+def rememberNotFoundIds = { String state, def result ->
+    if (result.getResponseCode() != "404") {
+        return
+    }
+
+    def links = correlation.path_resources?.get(state) ?: [:]
+    def matcher = state =~ /\{(\w+)\}/
+    def param = null
+
+    while (matcher.find()) {
+        param = matcher.group(1)
+    }
+    if (param != null) {
+        def resource = links[param]
+        def id = vars.get(param)
+
+        if (!resource || id == null) {
+            return
+        }
+
+        availableIds[resource]?.remove(id)
+
+        deletedIds.computeIfAbsent(resource) {
+            java.util.concurrent.ConcurrentHashMap.newKeySet()
+        }.add(id)
+
+        def ids = vars.getObject("stormIds")
+        if (ids != null && ids[resource] != null && String.valueOf(ids[resource]) == id) {
+            ids.remove(resource)
+        }
+
+        log.info("STORM: 404 en " + state + ": " + resource + " " + id + " se da por eliminado")
+    }
+}
