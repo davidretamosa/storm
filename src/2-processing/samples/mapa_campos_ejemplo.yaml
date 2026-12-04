@@ -1,0 +1,30 @@
+# Ejemplo de mapa de campos para --mapa-campos (log_parser/mapeo.py).
+#
+#   python main.py --logs mi_log.csv --mapa-campos samples/mapa_campos_ejemplo.yaml
+#
+# Dice qué columna (CSV) o qué campo (JSON Lines) del log es cada dato. Este ejemplo describe un CSV
+# con punto y coma y estas columnas:
+#
+#   fecha;verbo;url;codigo;tiempo;sid;cliente;origen;navegador
+#   04/12/2026 10:00:01;GET;/api/accounts/3;200;0.012;s-1;7;10.0.0.5;Mozilla/5.0
+#
+# Obligatorias: timestamp, metodo y ruta. El resto, si el log no las trae, se quitan.
+
+formato: csv                            # csv | json
+separador: ";"                          # solo CSV; si no se dice, se detecta
+
+timestamp: fecha                        # fecha y hora de la petición
+formato_timestamp: "%d/%m/%Y %H:%M:%S"  # strptime; sin él: ISO 8601 o epoch (s, ms, us o ns)
+metodo: verbo                           # GET, POST...
+ruta: url                               # /api/accounts/3 (los ids pasan a {id} en el endpoint)
+# endpoint: plantilla                   # si el log ya trae /api/accounts/{id}
+
+estado: codigo                          # código HTTP
+duracion: tiempo                        # duración de la petición
+unidad_duracion: s                      # ms | s | us (si no se dice, se adivina)
+sesion: sid                             # identificador de sesión
+usuario: cliente                        # identificador de usuario
+ip: origen                              # IP del cliente
+user_agent: navegador                   # User-Agent
+
+# En JSON Lines, un campo anidado se escribe con puntos: metodo: request.method

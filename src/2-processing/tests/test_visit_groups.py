@@ -352,9 +352,11 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         assert result.returncode == 0, result.stderr
         assert "Traceback" not in result.stderr, result.stderr
         assert [path.name for path in folder.iterdir()] == ["plan.jmx"]
-        # La línea «Capa de IA: …» del resumen (D-8, Addenda 5) dice «grupos no» o «grupos sí»: no cuenta
+        # La línea «Capa de IA: …» del resumen (D-8, Addenda 5) dice «grupos no» o «grupos sí»: no cuenta;
+        # tampoco la del diagnóstico de mejoras (T-L), que también dice si los grupos están encendidos
         return ([line for line in result.stdout.replace(str(folder), "<out>").splitlines()
-                 if not line.startswith("Capa de IA: ")], result.stderr.replace(str(folder), "<out>"))
+                 if not line.startswith(("Capa de IA: ", "Diagnóstico de mejoras: "))],
+                result.stderr.replace(str(folder), "<out>"))
 
     for n, inputs in enumerate((["--logs", BANKAPP, "--session"], ["--jar", JAR], ["--logs", log])):
         off, off_stderr = run([*inputs, "--sin-ia"], tmp_path / f"off{n}")
