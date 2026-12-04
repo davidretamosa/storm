@@ -126,6 +126,14 @@ def pickDeletable = { Map deletion ->
     return own ? own[-1] : null
 }
 
+// #5 (T-B7b, addenda 1): de dónde sale el id de cada padre en un POST que crea un hijo (correlation.children):
+// [[resource: padre, link: [param: p] | [field: f] | [field: f, key: k]], ...]. Vacía si el estado no crea un
+// hijo. El id de un padre solo sale de la propia sesión: así los hijos de un padre de la sesión son siempre de
+// la sesión, y el DELETE del padre (#5, los hijos antes que los padres) no se encuentra hijos de otro hilo.
+def parentLinks = { String state ->
+    (correlation.children ?: [:]).findAll { it.value[state] != null }.collect { [resource: it.key, link: it.value[state]] }
+}
+
 // Referencias niadas del body ("pet": {"id": 1}): el id que va dentro de cada objeto, por campo
 // ([campo: [key: "id", id: …]]), o null si alguna no tiene id (entonces la petición no se puede hacer).
 // Mismo orden que los {param} de la ruta, sin los ids aprendidos de los logs (el id fijo de payloads.py
@@ -134,6 +142,7 @@ def pickDeletable = { Map deletion ->
 //   2. si no hay, un id disponible global (stormAvailableIds: creado por otro hilo y no eliminado),
 //      al azar entre todos sus recursos;
 //   3. si tampoco hay, null: se salta la petición (no la sesión), como un {param} sin id.
+// Si la referencia es el padre del hijo que crea la petición (parentLinks), solo vale el paso 1.
 // No cambia ninguna variable del hilo.
 def pickNested = { String state ->
     def chosen = [:]
@@ -141,6 +150,7 @@ def pickNested = { String state ->
         return chosen
     }
     def ids = vars.getObject("stormIds") ?: [:]
+    def parentFields = parentLinks(state).findAll { it.link.key != null }.collect { it.link.field } as Set
     for (link in (correlation.nested_body_resources?.get(state) ?: [:])) {
         def resources = link.value.resources
         def own = resources.find { candidate ->
@@ -149,6 +159,9 @@ def pickNested = { String state ->
             candidateId != null && !removed.contains(String.valueOf(candidateId))
         }
         def value = own != null ? ids[own] : null
+        if (value == null && parentFields.contains(link.key)) {
+            return null
+        }
         if (value == null) {
             def available = []
             for (candidate in resources) {
@@ -194,6 +207,9 @@ def pickParams = { String state ->
         }
     }
 
+    // #5 (T-B7b): los {param} de un padre en el POST que crea al hijo, que solo toman el id de la sesión
+    def parentParams = parentLinks(state).findAll { it.link.param != null }.collect { it.link.param } as Set
+
     // Selección de identificadores de recursos no eliminados
     def params = new LinkedHashMap(model.path_params[state] ?: [:])
     def links = correlation.path_resources?.get(state) ?: [:]
@@ -226,6 +242,17 @@ def pickParams = { String state ->
             continue
         }
         def removed = resource ? (deletedIds[resource] ?: []) : []
+
+        // #5 (T-B7b): el padre del hijo que crea este POST solo sale de la sesión (ni de los logs ni de otro
+        // hilo). Si la sesión no tiene ninguno sin eliminar, la petición se salta.
+        if (resource && parentParams.contains(param.key)) {
+            def own = ids[resource]
+            if (own == null || removed.contains(String.valueOf(own))) {
+                return null
+            }
+            chosen[param.key] = own
+            continue
+        }
 
         // Identificadores aprendidos que no han sido eliminados
         def candidates = (param.value ?: []).findAll {
