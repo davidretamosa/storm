@@ -186,11 +186,12 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
 
 
 def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause="",
-         available=None, deleted=None, threads=None):
+         available=None, deleted=None, threads=None, path_params=None):
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
     generate_jmx(model, think_times or {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
-                 bodies=bodies, correlation=build_correlation({"states": model["states"]}, bodies))
+                 bodies=bodies, correlation=build_correlation({"states": model["states"]}, bodies),
+                 path_params=path_params or {})
     scripts = {element.get("testname"): element.findtext("stringProp[@name='script']")
                for element in ET.parse(plan).getroot().iter() if element.tag.startswith("JSR223")}
     (tmp_path / "start.groovy").write_text(scripts[FIRST], encoding="utf-8")
@@ -369,3 +370,28 @@ def test_negative_a_deleted_own_parent_is_not_used(tmp_path):
     walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={OWNERS: {PETS: [1]}}, during_pause=deleted)
     for w in walks:
         assert [step["state"] for step in w["steps"]] == [OWNERS]
+
+
+DELETE_OWNER = "DELETE /api/owners/{ownerId}"
+
+
+@needs_groovy
+def test_a_parent_from_the_logs_can_take_a_child_and_no_delete_removes_it(tmp_path):
+    """T-B7b (addenda 2): sin dueño de la sesión, POST /api/owners/{ownerId}/pets toma el dueño 7 de los logs
+    (ya estaba en la app), aunque haya el 33 de otro hilo disponible. Y el DELETE del dueño 7 no se hace nunca:
+    no lo ha creado la sesión (T-B5)."""
+    model = {"states": [OWNERS, PETS, DELETE_OWNER], "start": {PETS: 1.0},
+             "transitions": {PETS: {DELETE_OWNER: 1.0}, DELETE_OWNER: {END: 1.0}}}
+    learned = {PETS: {"ownerId": [["7", 1.0]]}, DELETE_OWNER: {"ownerId": [["7", 1.0]]}}
+    walks = walk(tmp_path, model, BODIES, sessions=10, available={"/api/owners": ["33"]}, path_params=learned)
+    for w in walks:
+        assert [(step["state"], step["params"]) for step in w["steps"]] == [(PETS, {"ownerId": "7"})]
+
+
+@needs_groovy
+def test_negative_without_logs_nor_session_the_child_post_is_skipped(tmp_path):
+    """T-B7b (addenda 2), en negativo: sin dueño de la sesión ni de los logs, el 33 de otro hilo no vale:
+    el POST del hijo se salta."""
+    model = {"states": [OWNERS, PETS], "start": {PETS: 1.0}, "transitions": {PETS: {END: 1.0}}}
+    walks = walk(tmp_path, model, BODIES, sessions=5, available={"/api/owners": ["33"]})
+    assert all(w["steps"] == [] for w in walks)

@@ -126,10 +126,12 @@ def pickDeletable = { Map deletion ->
     return own ? own[-1] : null
 }
 
-// #5 (T-B7b, addenda 1): de dónde sale el id de cada padre en un POST que crea un hijo (correlation.children):
-// [[resource: padre, link: [param: p] | [field: f] | [field: f, key: k]], ...]. Vacía si el estado no crea un
-// hijo. El id de un padre solo sale de la propia sesión: así los hijos de un padre de la sesión son siempre de
-// la sesión, y el DELETE del padre (#5, los hijos antes que los padres) no se encuentra hijos de otro hilo.
+// #5 (T-B7b, addendas 1 y 2): de dónde sale el id de cada padre en un POST que crea un hijo
+// (correlation.children): [[resource: padre, link: [param: p] | [field: f] | [field: f, key: k]], ...]. Vacía si
+// el estado no crea un hijo. El id de un padre nunca sale de otro hilo: así los hijos de un padre de la sesión
+// son siempre de la sesión, y el DELETE del padre (#5, los hijos antes que los padres) no se encuentra hijos de
+// otro hilo. Un {param} padre puede salir de los logs (pickPathParams); una referencia niada padre, solo de la
+// sesión (pickNested: su valor del body no distingue un id de los logs del id fijo de payloads.py).
 def parentLinks = { String state ->
     (correlation.children ?: [:]).findAll { it.value[state] != null }.collect { [resource: it.key, link: it.value[state]] }
 }
@@ -239,20 +241,26 @@ def pickPathParams = { String state ->
         }
         def removed = resource ? (deletedIds[resource] ?: []) : []
 
-        // #5 (T-B7b): el padre del hijo que crea este POST solo sale de la sesión (ni de los logs ni de otro
-        // hilo). Si la sesión no tiene ninguno sin eliminar, la petición se salta.
-        if (resource && parentParams.contains(param.key)) {
-            def own = ids[resource]
-            if (own == null || removed.contains(String.valueOf(own))) {
-                return null
-            }
-            chosen[param.key] = own
-            continue
-        }
-
         // Identificadores aprendidos que no han sido eliminados
         def candidates = (param.value ?: []).findAll {
             !removed.contains(String.valueOf(it[0]))
+        }
+
+        // #5 (T-B7b, addendas 1 y 2): el padre del hijo que crea este POST sale de la sesión o, si no tiene
+        // ninguno sin eliminar, de los logs (datos que ya estaban en la app: ningún DELETE los borra, porque
+        // un DELETE solo borra lo que ha creado la sesión). Nunca de otro hilo (stormAvailableIds): el DELETE
+        // de ese padre se encontraría hijos que su sesión no conoce. Si no hay ninguno, la petición se salta.
+        if (resource && parentParams.contains(param.key)) {
+            def own = ids[resource]
+            if (own != null && !removed.contains(String.valueOf(own))) {
+                chosen[param.key] = own
+            } else if (candidates) {
+                def total = candidates.sum { it[1] }
+                chosen[param.key] = pickValue(candidates.collect { [it[0], it[1] / total] })
+            } else {
+                return null
+            }
+            continue
         }
 
         // Identificadores disponibles creados durante la prueba
