@@ -99,11 +99,52 @@ if (availableIds == null) {
     }
 }
 
+// #5: ids que ha creado ESTA sesión, por recurso y en orden (stormCreatedIds, se vacía en session_start):
+// [recurso: [[id: "7", parents: [recursoPadre: "3"]], ...]]. stormIds sigue siendo el último de cada recurso.
+// ¿La sesión tiene algún hijo sin borrar del padre `parent` con id `parentId`? (mapa correlation.children)
+def hasLiveChildren = { String parent, String parentId ->
+    def created = vars.getObject("stormCreatedIds") ?: [:]
+    def children = (correlation.children?.get(parent) ?: [:]).keySet().collect { correlation.creates?.get(it) }.unique()
+    for (child in children) {
+        def removed = deletedIds[child] ?: []
+        if ((created[child] ?: []).any { it.parents?.get(parent) == parentId && !removed.contains(it.id) }) {
+            return true
+        }
+    }
+    return false
+}
+
+// #5: id que borra un DELETE: solo uno que haya creado la sesión, no borrado y sin hijos de la sesión
+// sin borrar (los hijos antes que los padres). El más reciente. null si no hay ninguno: se salta la petición.
+// Devuelve la entrada de la lista ([id: …, parents: …]).
+def pickDeletable = { Map deletion ->
+    def created = vars.getObject("stormCreatedIds") ?: [:]
+    def removed = deletedIds[deletion.resource] ?: []
+    def own = (created[deletion.resource] ?: []).findAll {
+        !removed.contains(it.id) && !hasLiveChildren(deletion.resource, it.id)
+    }
+    return own ? own[-1] : null
+}
+
 // Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
 // (entonces la petición no se puede hacer). No cambia ninguna variable del hilo.
 def pickParams = { String state ->
     def ids = vars.getObject("stormIds") ?: [:]
     def chosen = [:]
+
+    // #5: un DELETE solo borra lo que ha creado la sesión. Si no se sabe qué recurso borra (no está en
+    // correlation.deletes) y lleva algún {parámetro}, no se puede saber si es de la sesión: se salta.
+    def deletion = state.startsWith("DELETE ") ? correlation.deletes?.get(state) : null
+    if (state.startsWith("DELETE ") && deletion == null && (state =~ /\{\w+\}/).find()) {
+        return null
+    }
+    def deletable = null
+    if (deletion != null) {
+        deletable = pickDeletable(deletion)
+        if (deletable == null) {
+            return null
+        }
+    }
 
     // Selección de identificadores de recursos no eliminados
     def params = new LinkedHashMap(model.path_params[state] ?: [:])
@@ -122,7 +163,20 @@ def pickParams = { String state ->
     }
 
     for (param in params) {
+        // #5: el id que borra el DELETE sale solo de la lista de la sesión (nunca de los logs ni de otro hilo)
+        if (deletion != null && param.key == deletion.param) {
+            chosen[param.key] = deletable.id
+            continue
+        }
+
         def resource = links[param.key]
+
+        // #5 (addenda 1): en un DELETE, un {param} de un padre del hijo que se borra es el padre que el hijo
+        // tiene apuntado (DELETE /owners/{ownerId}/pets/{petId} con el pet 12 del owner 7 → ownerId = 7)
+        if (deletable != null && resource && deletable.parents?.get(resource) != null) {
+            chosen[param.key] = deletable.parents[resource]
+            continue
+        }
         def removed = resource ? (deletedIds[resource] ?: []) : []
 
         // Identificadores aprendidos que no han sido eliminados
@@ -303,6 +357,48 @@ def rememberCreatedId = { String state, def result ->
             availableIds.computeIfAbsent(resource) {
                 java.util.concurrent.ConcurrentHashMap.newKeySet()
             }.add(id)
+
+            // #5: a la lista de la sesión, con el id de cada padre que lleva esta petición (correlation.children)
+            def parents = [:]
+            def sentBody = null
+            for (entry in (correlation.children ?: [:])) {
+                def link = entry.value[state]
+                if (link == null) {
+                    continue
+                }
+                def value = null
+                if (link.param) {
+                    value = vars.get(link.param)
+                } else {
+                    if (sentBody == null) {
+                        def text = vars.get("stormBody")
+                        try {
+                            sentBody = text ? new JsonSlurper().parseText(text) : [:]
+                        } catch (Exception ignored) {
+                            sentBody = [:]   // body que no es JSON: sin padres del body
+                        }
+                    }
+                    def field = sentBody instanceof Map ? sentBody[link.field] : null
+                    if (link.key) {
+                        value = field instanceof Map ? field[link.key] : null
+                        // Una referencia niada puede ser de varios recursos: solo cuenta el de la sesión
+                        if (value != null && String.valueOf(ids[entry.key]) != String.valueOf(value)) {
+                            value = null
+                        }
+                    } else {
+                        value = field
+                    }
+                }
+                if (value != null) {
+                    parents[entry.key] = String.valueOf(value)
+                }
+            }
+            def created = vars.getObject("stormCreatedIds") ?: [:]
+            if (created[resource] == null) {
+                created[resource] = []
+            }
+            created[resource] << [id: id, parents: parents]
+            vars.putObject("stormCreatedIds", created)
 
             log.info("STORM: ID registrado para " + resource + ": " + id)
         }
