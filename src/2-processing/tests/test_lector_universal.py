@@ -12,9 +12,11 @@ import pytest
 from log_parser.access_log import match_line, parse_access_log
 from log_parser.csv_log import parse_csv
 from log_parser.detect import detect_format
-from log_parser.mapeo import MapaError, load_mapa
+from log_parser.mapeo import MapaError, check_required, load_mapa
 from log_parser.tabla import template_path, to_ms
-from log_parser.universal import CONTRACT_COLUMNS, read_logs_report
+import hashlib
+
+from log_parser.universal import CONTRACT_COLUMNS, LecturaError, read_logs_report
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures" / "lector"
@@ -179,7 +181,9 @@ def test_bad_maps(tmp_path):
     bad = tmp_path / "m.yaml"
     bad.write_text("timestamp: t\nmetodo: m\n")
     with pytest.raises(MapaError, match="ruta"):
-        load_mapa(bad)
+        check_required(load_mapa(bad))
+    with pytest.raises(MapaError, match="no se puede leer"):
+        load_mapa(tmp_path / "no_existe.yaml")
     bad.write_text("timestamp: t\nmetodo: m\nruta: r\ncolor: azul\n")
     with pytest.raises(MapaError, match="color"):
         load_mapa(bad)
@@ -250,6 +254,95 @@ def test_main_jar_only_unchanged(tmp_path):
 
 def test_main_bad_map_is_an_error(tmp_path):
     bad = tmp_path / "m.yaml"
+    bad.write_text("timestamp: t\ncolor: azul\n")
+    result = run_main("--logs", COMBINED, "--mapa-campos", bad, "--output", tmp_path / "p.jmx")
+    assert result.returncode == 2 and "--mapa-campos" in result.stderr and "color" in result.stderr
     bad.write_text("timestamp: t\n")
     result = run_main("--logs", COMBINED, "--mapa-campos", bad, "--output", tmp_path / "p.jmx")
-    assert result.returncode == 2 and "--mapa-campos" in result.stderr
+    assert result.returncode == 0 and "mapa de campos no usado" in result.stdout
+
+
+# --- Segunda pasada (lo que refutó el verificador) ---
+
+LINE = '10.0.0.1 - u1 [28/Oct/2026:19:00:00 +0000] "GET /api/users/5 HTTP/1.1" 200 546 "-" "Mozilla/5.0 (X11)"'
+
+
+@pytest.mark.parametrize("line, agent", [
+    (LINE + ' "-"', "Mozilla/5.0 (X11)"),                                          # main de Nginx
+    ("example.com:80 " + LINE, "Mozilla/5.0 (X11)"),                               # vhost_combined
+    (LINE.replace("Mozilla/5.0 (X11)", 'Mozilla \\"q\\" x'), 'Mozilla "q" x'),       # comillas escapadas
+    (LINE.replace(":00 +0000]", ":00.123 +0000]"), "Mozilla/5.0 (X11)"),           # milisegundos en la hora
+])
+def test_access_log_variants(tmp_path, line, agent):
+    path = tmp_path / "a.txt"
+    path.write_text(line + "\n")
+    assert detect_format(path)["formato"] == "access_log"
+    df, info = parse_access_log(path)
+    assert len(df) == 1 and info["descartadas"] == 0
+    assert (df["client_ip"].iloc[0], df["user_agent"].iloc[0], df["endpoint"].iloc[0]) == (
+        "10.0.0.1", agent, "/api/users/{id}")
+
+
+def test_duration_unit_forced_by_a_map_with_only_the_unit(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_text("\n".join(f"{LINE} {s}" for s in (0, 1, 2)) + "\n")   # %T de Apache, segundos enteros
+    df, lectura = read_logs_report(path, universal=True)
+    assert lectura["unidad_duracion"] == "ms" and lectura["unidad_adivinada"]   # adivinada (y mal): se avisa
+    mapa = tmp_path / "m.yaml"
+    mapa.write_text("unidad_duracion: s\n")
+    df, lectura = read_logs_report(path, universal=True, mapa_path=mapa)
+    assert df["duration_ms"].tolist() == [0.0, 1000.0, 2000.0]
+    assert lectura["unidad_duracion"] == "s" and not lectura["unidad_adivinada"]
+
+
+def test_map_ignored_on_the_team_format_says_so(tmp_path):
+    mapa = tmp_path / "m.yaml"
+    mapa.write_text("timestamp: t\nmetodo: m\nruta: r\n")
+    df, lectura = read_logs_report(SAMPLE, mapa_path=mapa)
+    assert lectura["lector"] == "parse_logs" and "formato: json" in lectura["mapa_ignorado"]
+
+
+def test_unreadable_files(tmp_path):
+    (tmp_path / "bin.log").write_bytes(b"\xff\xfe\x00\x81" * 100)
+    for path in (tmp_path / "no_existe.log", tmp_path, tmp_path / "bin.log"):
+        with pytest.raises(LecturaError):
+            read_logs_report(path)
+
+
+@pytest.mark.parametrize("target", ["no_existe.log", ".", "bin.log"])
+def test_main_unreadable_file_is_a_clear_error(tmp_path, target):
+    (tmp_path / "bin.log").write_bytes(b"\xff\xfe\x00\x81" * 100)
+    result = run_main("--logs", tmp_path / target, "--output", tmp_path / "p.jmx")
+    assert result.returncode == 2 and "Traceback" not in result.stderr and "ERROR" in result.stderr
+    assert not (tmp_path / "p.jmx").exists()
+
+
+def test_main_only_session_requests_is_an_error(tmp_path):
+    line = {"timestamp": "2026-10-01T10:00:00Z", "sessionId": "s", "method": "POST",
+            "endpoint": "/api/sessions", "path": "/api/sessions", "status": 201}
+    log = tmp_path / "s.jsonl"
+    log.write_text("\n".join(json.dumps(line) for _ in range(3)) + "\n")
+    result = run_main("--logs", log, "--session", "--output", tmp_path / "p.jmx")
+    assert result.returncode == 2 and "0 estados" in result.stderr
+    assert not (tmp_path / "p.jmx").exists()
+
+
+def _sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_changes_the_plan_matches_the_plan_hash(tmp_path):
+    """«cambia el plan» de cada mejora == el .jmx cambia al apagar solo esa mejora."""
+    base = tmp_path / "base.jmx"
+    assert run_main("--logs", SAMPLE, "--output", base).returncode == 0
+    diagnostico = json.loads(Path(f"{base}.ai.json").read_text(encoding="utf-8"))["diagnostico"]["mejoras"]
+    flags = {"grupos": "--no-visit-groups", "bodies": "--no-realistic-bodies", "habitual": "--no-habitual-traffic"}
+    seen = set()
+    for name, flag in flags.items():
+        other = tmp_path / f"{name}.jmx"
+        assert run_main("--logs", SAMPLE, flag, "--output", other).returncode == 0
+        changed = _sha(other) != _sha(base)
+        assert diagnostico[name]["cambia_el_plan"] == changed, name
+        seen.add(changed)
+    # el log de ejemplo tiene sesiones y bodies: alguna mejora cambia el plan
+    assert True in seen

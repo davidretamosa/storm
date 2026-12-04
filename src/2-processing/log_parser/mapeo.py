@@ -18,6 +18,10 @@ samples/mapa_campos_ejemplo.yaml. Claves (todas opcionales salvo timestamp, meto
     ip                 IP del cliente
     user_agent         User-Agent del cliente
 
+Con un access log de texto (que ya se lee solo con --lector-universal) basta un mapa con
+unidad_duracion para fijar la unidad de la duración: las obligatorias solo hacen falta cuando el
+mapa es el que lee el log (CSV o JSON).
+
 En JSON, un campo anidado se escribe con puntos ("request.method"); si existe una clave con el punto
 literal ("http.method") se usa esa primero.
 
@@ -85,7 +89,10 @@ def _simple_yaml(text):
 
 def load_mapa(path):
     """Lee y valida el mapa -> dict con las claves de FIELDS y OPTIONS."""
-    text = Path(path).read_text(encoding="utf-8")
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise MapaError(f"no se puede leer {path}: {error}") from None
     if Path(path).suffix.lower() == ".json":
         try:
             mapa = json.loads(text)
@@ -102,14 +109,18 @@ def load_mapa(path):
     unknown = set(mapa) - set(FIELDS) - OPTIONS
     if unknown:
         raise MapaError(f"{path}: claves desconocidas {sorted(unknown)}; válidas: {sorted(set(FIELDS) | OPTIONS)}")
-    missing = [key for key in REQUIRED if not mapa.get(key)]
-    if missing:
-        raise MapaError(f"{path}: faltan las claves obligatorias {missing}")
     if mapa.get("formato") not in (None, "csv", "json"):
         raise MapaError(f"{path}: formato tiene que ser csv o json")
     if mapa.get("unidad_duracion") not in (None, "ms", "s", "us"):
         raise MapaError(f"{path}: unidad_duracion tiene que ser ms, s o us")
     return {key: (str(value) if key in FIELDS else value) for key, value in mapa.items()}
+
+
+def check_required(mapa, path="el mapa"):
+    """Las claves obligatorias, cuando el mapa es el que lee el log."""
+    missing = [key for key in REQUIRED if not mapa.get(key)]
+    if missing:
+        raise MapaError(f"{path}: faltan las claves obligatorias {missing}")
 
 
 def guess_mapa(columns):
@@ -233,6 +244,7 @@ def read_json_records(path):
 
 def read_with_mapa(path, mapa, formato=None):
     """Lee el log con el mapa -> (DataFrame del contrato, {"lineas", "descartadas", "unidad_duracion"})."""
+    check_required(mapa)
     formato = mapa.get("formato") or formato or "csv"
     if formato == "json":
         records = read_json_records(path)

@@ -14,8 +14,9 @@ import numpy as np
 from jar_parser.parser import compare_with_logs, parse_jar, read_jar_classes
 from jmx_generator.generator import generate_jmx
 from log_parser.mapeo import MapaError
-from log_parser.universal import (add_to_side_file, describe_improvements, describe_reading, empty_error,
-                                  few_warning, improvements_report, read_logs_report)
+from log_parser.universal import (LecturaError, add_to_side_file, describe_improvements, describe_reading,
+                                  empty_error, few_warning, improvements_report, no_states_error,
+                                  read_logs_report)
 from traffic_model.body_rules import hide_unique_values, learn_body_rules
 from traffic_model.correlation import build_correlation, strip_own_ids, unlinked_params
 from traffic_model.habitual import concurrency_curve, write_side_file
@@ -129,6 +130,9 @@ def main() -> None:
         except MapaError as error:
             print(f"ERROR en --mapa-campos: {error}", file=sys.stderr)
             sys.exit(2)
+        except LecturaError as error:
+            print(error, file=sys.stderr)
+            sys.exit(2)
         if lectura["peticiones"] == 0:
             print(empty_error(lectura), file=sys.stderr)
             sys.exit(2)
@@ -166,6 +170,10 @@ def main() -> None:
     print("--- 2. MODELADO DEL TRÁFICO ---")
     model = build_markov_model(df_logs, opts.min_probability, opts.max_steps,
                                endpoints=endpoints, jar_weight=opts.jar_weight)
+    # T-L: nunca un plan vacío en silencio, tampoco cuando no queda nada que modelar
+    if lectura is not None and not model["states"]:
+        print(no_states_error(lectura), file=sys.stderr)
+        sys.exit(2)
     think_times = add_default_pauses(build_think_times(df_logs), model, pause_range(opts.default_pause))
     visit_groups = None
     report = None

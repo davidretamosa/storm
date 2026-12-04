@@ -4,6 +4,9 @@ Formatos que entiende, una petición por línea:
     common   : 10.0.0.1 - juan [28/Oct/2026:19:23:56 +0000] "GET /api/accounts/1 HTTP/1.1" 200 71
     combined : common + "referer" "user-agent"
     y en los dos, opcionalmente, la duración al final: %D (micro o milisegundos) o %T (segundos).
+También: el vhost delante (vhost_combined de Apache: "example.com:80 10.0.0.1 ..."), campos entre
+comillas de más después del user-agent ("$http_x_forwarded_for" del formato main de Nginx), comillas
+escapadas (\\") dentro de los campos y la hora con fracciones de segundo ([28/Oct/2026:19:23:56.123 +0000]).
 
 Lo que no trae el formato (sesión, body, endpoint) queda a None; el endpoint se saca de la ruta
 cambiando los identificadores por {id} (tabla.template_path). La IP va a client_ip y el
@@ -14,10 +17,12 @@ from datetime import datetime
 
 from log_parser.tabla import base_row, template_path, to_frame, to_ms
 
+_QUOTED = r'"(?:[^"\\]|\\.)*"'
 _LINE = re.compile(
-    r'^(?P<ip>\S+) (?P<ident>\S+) (?P<user>\S+) \[(?P<time>[^\]]+)\] '
-    r'"(?P<request>[^"]*)" (?P<status>\d{3}|-) (?P<bytes>\d+|-)'
-    r'(?: "(?P<referer>[^"]*)" "(?P<agent>[^"]*)")?'
+    r'^(?:(?P<vhost>[^\s\[]+:\d+) )?'
+    r'(?P<ip>\S+) (?P<ident>\S+) (?P<user>\S+) \[(?P<time>[^\]]+)\] '
+    r'"(?P<request>(?:[^"\\]|\\.)*)" (?P<status>\d{3}|-) (?P<bytes>\d+|-)'
+    r'(?: "(?P<referer>(?:[^"\\]|\\.)*)" "(?P<agent>(?:[^"\\]|\\.)*)"(?: ' + _QUOTED + r')*)?'
     r'(?: (?P<duration>\d+(?:\.\d+)?))?\s*$'
 )
 
@@ -37,10 +42,12 @@ def match_line(line):
 
 def _iso(text):
     """'28/Oct/2026:19:23:56 +0000' -> ISO 8601, o None."""
-    try:
-        return datetime.strptime(text, "%d/%b/%Y:%H:%M:%S %z").isoformat()
-    except ValueError:
-        return None
+    for fmt in ("%d/%b/%Y:%H:%M:%S %z", "%d/%b/%Y:%H:%M:%S.%f %z"):
+        try:
+            return datetime.strptime(text, fmt).isoformat()
+        except ValueError:
+            pass
+    return None
 
 
 def _dash(value):
@@ -73,7 +80,7 @@ def parse_access_log(log_file_path, duration_unit=None):
             row["response_size_bytes"] = _dash(fields["bytes"])
             row["user_id"] = _dash(fields["user"])
             row["client_ip"] = _dash(fields["ip"])
-            row["user_agent"] = _dash(fields["agent"])
+            row["user_agent"] = _dash(fields["agent"].replace('\\"', '"') if fields["agent"] else None)
             rows.append(row)
             durations.append(fields["duration"])
     durations_ms, unit = to_ms(durations, duration_unit)
