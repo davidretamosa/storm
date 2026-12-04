@@ -413,6 +413,40 @@ def test_groups_too_small_to_validate_are_merged(tmp_path):
     assert report["one_group"] == "los grupos navegan igual o son demasiado pequeños"
 
 
+def test_only_the_small_group_rule_gives_its_own_reason(tmp_path):
+    """T-R (riesgos 5.3 y 5.4 del T-2.2): si solo se ha aplicado la regla 2, el motivo no dice «navegan igual»;
+    y un grupo de 1 sesión es «1 sesión», en singular."""
+    odd = [visit(["DELETE /z", "GET /a", "DELETE /z", "GET /b"], 1)]
+    groups, report = groups_of(tmp_path, [visit(["GET /a", "GET /b"], 2)] * 20 + odd)
+
+    assert report["k"] == 2
+    assert [merge["why"] for merge in report["merges"]] == ["demasiado pequeño (1 sesión)"]
+    assert set(groups.values()) == {0}
+    assert report["one_group"] == "los grupos son demasiado pequeños"
+    assert describe(report) == "1 (los grupos son demasiado pequeños); el plan es el de la cadena"
+
+    # Control: con 2 sesiones raras, el plural se queda
+    groups, report = groups_of(tmp_path, [visit(["GET /a", "GET /b"], 2)] * 20 + odd * 2, "two.jsonl")
+    assert [merge["why"] for merge in report["merges"]] == ["demasiado pequeño (2 sesiones)"]
+    assert report["one_group"] == "los grupos son demasiado pequeños"
+
+
+def test_one_group_because_too_few_sessions_is_not_all_equal(tmp_path, monkeypatch):
+    """T-R (riesgo 5.1 del T-2.1): k = 1 también sale con 2 sesiones diferentes (la silueta pide k <= n - 1).
+    Entonces el motivo no puede ser «todas las sesiones son iguales». En main.py no se llega (con menos de
+    2 * FOLDS sesiones no se agrupa): se baja FOLDS para llegar."""
+    monkeypatch.setattr(visit_groups, "FOLDS", 1)
+    different = [visit(["GET /a"], 1), visit(["GET /b", "POST /c"], 9, status=404)]
+    _, report = groups_of(tmp_path, different)
+    assert (report["k"], report["distinct"]) == (1, 2)
+    assert report["one_group"] == "hay muy pocas sesiones para agruparlas"
+
+    # Control: 2 sesiones iguales sí son «todas iguales»
+    _, report = groups_of(tmp_path, [visit(["GET /a"], 1)] * 2, "same.jsonl")
+    assert (report["k"], report["distinct"]) == (1, 1)
+    assert report["one_group"] == "todas las sesiones son iguales"
+
+
 def test_folds_partition_the_sessions():
     """5 trozos: en cada uno, ninguna sesión está en el entrenamiento y en la prueba a la vez, y cada sesión
     está en la prueba de un solo trozo."""
