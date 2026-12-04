@@ -1,6 +1,8 @@
 
 // Nueva sesión: libreta de ids vacía, primera petición según model.start, sin pausa
 vars.putObject("stormIds", [:])
+// #5: y la lista de todo lo que crea la sesión (lo único que puede borrar un DELETE)
+vars.putObject("stormCreatedIds", [:])
 
 // Si la app pide iniciar sesión: con qué usuario (el POST lo hace el plan justo después)
 if (model.session) {

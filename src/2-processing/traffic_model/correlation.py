@@ -438,6 +438,38 @@ def _nested_resources(field, resources):
     return matches
 
 
+def parent_child_map(creates, path_resources, body_resources, nested_body_resources):
+    """#5 (T-B5): qué recursos son padres de cuáles, según lo que lleva el POST que crea al hijo.
+
+    Un recurso es padre del que crea un POST si ese POST lleva su id: en un {parámetro} de la ruta
+    (POST /api/attendees/addattendee/{eventId} → el attendee es hijo del event), en un campo «…Id» del
+    body (body_resources) o en una referencia niada ("owner": {"id": 7}, nested_body_resources).
+
+    Devuelve {padre: {POST que crea al hijo: de dónde sale el id del padre}}, con
+        {"param": p}             el {p} de la ruta del POST,
+        {"field": f}             el campo f del body,
+        {"field": f, "key": k}   el campo k dentro del objeto f del body.
+    El hijo es creates[POST]. Un recurso no es padre de sí mismo. Si el POST lleva el id del mismo padre
+    por varios sitios, vale el primero: ruta, después campo, después referencia niada.
+    """
+    children = {}
+
+    for state, child in creates.items():
+        links = [(parent, {"param": param}) for param, parent in path_resources.get(state, {}).items()]
+        links += [(parent, {"field": field}) for field, parent in body_resources.get(state, {}).items()]
+        links += [
+            (parent, {"field": field, "key": ref["key"]})
+            for field, ref in nested_body_resources.get(state, {}).items()
+            for parent in ref["resources"]
+        ]
+
+        for parent, link in links:
+            if parent != child:
+                children.setdefault(parent, {}).setdefault(state, link)
+
+    return children
+
+
 def build_correlation(model, bodies):
     """Calcula las relaciones entre recursos creados y sus identificadores.
 
@@ -459,6 +491,10 @@ def build_correlation(model, bodies):
 
         deletes:
             Operaciones DELETE y sus recursos asociados.
+
+        children:
+            El mapa padre→hijo (parent_child_map): un DELETE no borra un padre mientras
+            la sesión tenga hijos suyos sin borrar.
     """
 
     # 1. Identificar las peticiones que crean recursos.
@@ -542,6 +578,7 @@ def build_correlation(model, bodies):
         "body_resources": body_resources,
         "nested_body_resources": nested_body_resources,
         "deletes": deletes,
+        "children": parent_child_map(creates, path_resources, body_resources, nested_body_resources),
     }
 
 
