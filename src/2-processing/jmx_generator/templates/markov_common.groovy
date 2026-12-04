@@ -184,12 +184,8 @@ def pickNested = { String state ->
 }
 
 // Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
-// (entonces la petición no se puede hacer). Tampoco se puede si una referencia niada del body no tiene
-// id (pickNested). No cambia ninguna variable del hilo.
-def pickParams = { String state ->
-    if (pickNested(state) == null) {
-        return null
-    }
+// (entonces la petición no se puede hacer). No cambia ninguna variable del hilo.
+def pickPathParams = { String state ->
     def ids = vars.getObject("stormIds") ?: [:]
     def chosen = [:]
 
@@ -304,15 +300,22 @@ def pickParams = { String state ->
     return chosen
 }
 
+// ¿Se puede hacer la petición? Los parámetros de la ruta (pickPathParams), o null si a la ruta o a una
+// referencia niada del body (pickNested) le falta un id. No cambia ninguna variable del hilo.
+def pickParams = { String state ->
+    return pickNested(state) == null ? null : pickPathParams(state)
+}
+
 // Cuántas peticiones seguidas se pueden saltar por falta de identificador antes de acabar la visita
 def MAX_SKIPPED = 20
 
 // Prepara la petición: índice, parámetros de ruta y cuerpo.
 // Devuelve false, sin tocar el estado, si falta un identificador: solo se salta esta petición.
 def goTo = { String state ->
-    def chosen = pickParams(state)
-    def nestedIds = chosen == null ? null : pickNested(state)
-    if (chosen == null || nestedIds == null) {
+    // Una sola llamada a pickNested: los ids que se comprueban son los que van al body
+    def nestedIds = pickNested(state)
+    def chosen = nestedIds == null ? null : pickPathParams(state)
+    if (chosen == null) {
         log.warn("STORM: Petición omitida sin identificador (la visita sigue): " + state)
         return false
     }

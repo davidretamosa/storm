@@ -894,7 +894,8 @@ def test_markov_common_still_fixes_body_ids_the_same_way():
     assert "correlation.nested_body_resources?.get(state)" in common
     assert "def pickNested = { String state ->" in common
     assert "if (!available) {\n                return null" in common
-    assert "if (pickNested(state) == null) {\n        return null" in common
+    assert "return pickNested(state) == null ? null : pickPathParams(state)" in common
+    assert "def chosen = nestedIds == null ? null : pickPathParams(state)" in common
     assert "for (link in nestedIds) {" in common
     fix = FIX_TEMPLATE.read_text(encoding="utf-8")
     assert "body_resources" in fix and "stormDeletedIds" in fix
