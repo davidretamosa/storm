@@ -431,6 +431,35 @@ def test_only_the_small_group_rule_gives_its_own_reason(tmp_path):
     assert report["one_group"] == "los grupos son demasiado pequeños"
 
 
+def empty_pseudosession_log(path, sessions, empty):
+    """El log de write_log con las sesiones de `empty` (por posición) con sessionId "" (la pseudosesión de
+    los login y logout de la bankapp sin --session)."""
+    write_log(path, sessions)
+    text = path.read_text(encoding="utf-8")
+    for n in empty:
+        text = text.replace(f'"sessionId": "s{n}",', '"sessionId": "",')
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_the_empty_pseudosession_is_not_a_visit(tmp_path):
+    """T-R (riesgo 5.5 del T-2.1): la pseudosesión "" queda fuera de los grupos, como en habitual.py."""
+    logins = [visit(["POST /api/sessions", "DELETE /api/sessions/{id}"], 1)] * 5
+    df = parse_logs(empty_pseudosession_log(tmp_path / "log.jsonl", two_kinds() + logins, range(60, 65)))
+    assert (df["session_id"].astype("object") == "").sum() == 10
+
+    groups, report = find_visit_groups(df)
+    assert "" not in groups
+    assert report["sessions"] == 60
+    # Los mismos grupos que sin esas peticiones
+    assert groups == groups_of(tmp_path, two_kinds(), "plain.jsonl")[0]
+
+    # Un log en el que solo está la pseudosesión no tiene sesiones
+    only = parse_logs(empty_pseudosession_log(tmp_path / "only.jsonl", readers(15), range(15)))
+    assert not visit_groups.has_sessions(only)
+    assert find_visit_groups(only) == ({}, {"sessions": 0, "one_group": "el log no tiene sesiones"})
+
+
 def test_one_group_because_too_few_sessions_is_not_all_equal(tmp_path, monkeypatch):
     """T-R (riesgo 5.1 del T-2.1): k = 1 también sale con 2 sesiones diferentes (la silueta pide k <= n - 1).
     Entonces el motivo no puede ser «todas las sesiones son iguales». En main.py no se llega (con menos de

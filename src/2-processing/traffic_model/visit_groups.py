@@ -17,7 +17,8 @@ transiciones por código HTTP) con las mismas funciones de la cadena, pero solo 
 grupo. Las transiciones por código solo se guardan si tienen al menos MIN_STATUS_CASES casos.
 
 La función que usa main.py (por defecto; se apaga con --no-visit-groups o --sin-ia) es find_visit_groups(), y describe() es el texto
-que escribe. Si el log no tiene sesiones no se hacen grupos: el plan es el de la cadena.
+que escribe. Si el log no tiene sesiones no se hacen grupos: el plan es el de la cadena. La pseudosesión ""
+(sessionId vacío) no cuenta como sesión, como en traffic_model/habitual.py.
 """
 from collections import Counter
 from itertools import combinations
@@ -51,13 +52,24 @@ RATE_4XX = "<taxa_4xx>"
 CREATES = "<crea>"
 
 
+def _session_rows(df):
+    """True en las filas que tienen sesión: session_id no nulo y no vacío.
+
+    La pseudosesión "" (los login y logout de la bankapp sin --session) no es una visita: queda fuera,
+    como en habitual.concurrency_curve. Si entrara, sería un grupo de una sola «sesión» con todas esas
+    peticiones.
+    """
+    ids = df["session_id"]
+    return ids.notna() & (ids.astype("object") != "")
+
+
 def has_sessions(df):
-    """True si el log tiene al menos una petición con sessionId (sin lanzar nada si no)."""
+    """True si el log tiene al menos una petición con sessionId no vacío (sin lanzar nada si no)."""
     return (
         df is not None
         and not df.empty
         and "session_id" in df.columns
-        and bool(df["session_id"].notna().any())
+        and bool(_session_rows(df).any())
     )
 
 
@@ -71,8 +83,8 @@ def session_table(df):
     - names: una columna por petición (cuántas veces la hace, en orden alfabético) y después
       <longitud>, <pausa_log>, <taxa_4xx> y <crea>.
     """
-    # Las peticiones sin sessionId quedan fuera (get_steps solo quita los nulos: "" es una sesión)
-    steps = get_steps(df)
+    # Las peticiones sin sessionId quedan fuera, y también la pseudosesión "" (get_steps solo quita los nulos)
+    steps = get_steps(df[_session_rows(df)])
     ids = list(steps["session_id"].unique())
     by_session = steps.groupby("session_id", sort=False)
 
@@ -308,8 +320,8 @@ def find_visit_groups(df, chain=None):
     if not has_sessions(df):
         return {}, {"sessions": 0, "one_group": "el log no tiene sesiones"}
 
-    # Las sesiones por orden de aparición (como en session_table)
-    ids = list(get_steps(df)["session_id"].unique())
+    # Las sesiones por orden de aparición (como en session_table): sin la pseudosesión ""
+    ids = list(get_steps(df[_session_rows(df)])["session_id"].unique())
     report = {"sessions": len(ids)}
 
     if len(ids) < 2 * FOLDS:
