@@ -20,6 +20,7 @@ OWNERS = "POST /api/owners"
 PETS = "POST /api/owners/{ownerId}/pets"
 VISITS = "POST /api/visits"
 STATES = [OWNERS, PETS, VISITS]
+PET_RESOURCE = "/api/owners/{ownerId}/pets"     # el recurso que crea PETS (stormAvailableIds va por recurso)
 
 
 def choice(value):
@@ -133,7 +134,10 @@ int sessions = args[1] as int
 def responses = new JsonSlurper().parseText(args[2])
 def shell = new GroovyShell()
 def scripts = ["start", "next"].collectEntries { [(it): shell.parse(new File(dir, it + ".groovy").getText("UTF-8"))] }
-def vars = new JMeterVariables()
+// args[5]: el hilo de cada visita (lista); cada hilo tiene sus variables y todos comparten props
+def threads = new JsonSlurper().parseText(args[5])
+def varsOf = [:]
+def vars = null
 def props = new Properties()
 def prev = new SampleResult()
 prev.setSuccessful(true)
@@ -147,27 +151,47 @@ def run = { name ->
                                    ctx: JMeterContextService.getContext()]))
     script.run()
 }
+// Estado global de la prueba antes de la primera visita (ids creados por otros hilos): args[3]
+def available = new JsonSlurper().parseText(args[3])
+def deleted = new JsonSlurper().parseText(args[4])
+[[available, "stormAvailableIds"], [deleted, "stormDeletedIds"]].each { pair ->
+    if (pair[0]) {
+        def shared = new java.util.concurrent.ConcurrentHashMap()
+        pair[0].each { resource, list ->
+            def set = java.util.concurrent.ConcurrentHashMap.newKeySet()
+            set.addAll(list)
+            shared[resource] = set
+        }
+        props.put(pair[1], shared)
+    }
+}
 new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
-    sessions.times {
+    sessions.times { n ->
+        def thread = threads ? String.valueOf(threads[n]) : "0"
+        vars = varsOf.computeIfAbsent(thread) { new JMeterVariables() }
+        def answers = responses.containsKey(thread) ? responses[thread] : responses
         run("start")
         def steps = []
         while (vars.get("stormState") != "END" && vars.get("stormSkipRequest") != "true") {
             def state = vars.get("stormState")
-            steps << [state: state, ownerId: vars.get("ownerId"), body: vars.get("stormBody")]
-            prev.setResponseData(JsonOutput.toJson([id: responses[state] ?: 99]), "UTF-8")
+            def params = (state =~ /\{(\w+)\}/).collect { it[1] }.collectEntries { [(it): vars.get(it)] }
+            steps << [state: state, ownerId: vars.get("ownerId"), params: params, body: vars.get("stormBody")]
+            prev.setResponseData(JsonOutput.toJson([id: answers[state] ?: 99]), "UTF-8")
             run("next")
         }
-        out << JsonOutput.toJson([steps: steps]) << "\n"
+        out << JsonOutput.toJson([thread: thread, steps: steps]) << "\n"
     }
 }
 """
 
 
-def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause=""):
+def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause="",
+         available=None, deleted=None, threads=None, path_params=None):
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
     generate_jmx(model, think_times or {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
-                 bodies=bodies, correlation=build_correlation({"states": model["states"]}, bodies))
+                 bodies=bodies, correlation=build_correlation({"states": model["states"]}, bodies),
+                 path_params=path_params or {})
     scripts = {element.get("testname"): element.findtext("stringProp[@name='script']")
                for element in ET.parse(plan).getroot().iter() if element.tag.startswith("JSR223")}
     (tmp_path / "start.groovy").write_text(scripts[FIRST], encoding="utf-8")
@@ -176,7 +200,8 @@ def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None,
     lib = JMETER.parent.parent / "lib"
     result = subprocess.run(["java", "-cp", f"{lib}/*:{lib}/ext/ApacheJMeter_core.jar", "groovy.ui.GroovyMain",
                              str(tmp_path / "walk.groovy"), str(tmp_path), str(sessions),
-                             json.dumps(responses or {OWNERS: 7, PETS: 12})],
+                             json.dumps(responses or {OWNERS: 7, PETS: 12}),
+                             json.dumps(available or {}), json.dumps(deleted or {}), json.dumps(threads or [])],
                             capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout + result.stderr
     walks = [json.loads(line) for line in (tmp_path / "walks.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -207,31 +232,74 @@ def test_nested_field_is_created_when_the_body_lacks_it(tmp_path):
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
 
 
+# Una petición que no crea nada (no es el POST de un hijo): su referencia niada puede tomar un id disponible
+PUT_VISIT = "PUT /api/visits"
+WITH_PUT = {"states": [*STATES, PUT_VISIT], "start": {PUT_VISIT: 1.0}, "transitions": {PUT_VISIT: {END: 1.0}}}
+PUT_BODIES = {**BODIES, PUT_VISIT: BODIES[VISITS]}
+
+
 @needs_groovy
-def test_negative_without_a_pet_in_the_session_the_body_stays(tmp_path):
-    """Visitas que empiezan sin crear mascota: "pet": {"id": 1}, como lo hace la Nerea. Van mezcladas con
-    visitas que sí crean la mascota 12 en el mismo hilo: el modelo no se queda con el 12."""
-    model = {**CHAIN, "start": {OWNERS: 0.5, VISITS: 0.5}}
-    walks = walk(tmp_path, model, BODIES, sessions=100)
-    alone = [w for w in walks if w["steps"][0]["state"] == VISITS]
-    chained = [w for w in walks if w["steps"][0]["state"] == OWNERS]
-    assert alone and chained
-    for w in alone:
-        assert json.loads(w["steps"][0]["body"])["pet"] == {"id": 1}
-    for w in chained:
+def test_without_a_pet_in_the_session_a_put_takes_an_available_one(tmp_path):
+    """T-B7b: la sesión no tiene mascota, pero otro hilo ha creado la 33 (stormAvailableIds): el PUT lleva
+    "pet": {"id": 33}, como número, y no el id fijo de payloads.py."""
+    walks = walk(tmp_path, WITH_PUT, PUT_BODIES, sessions=20, available={PET_RESOURCE: ["33"]})
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [PUT_VISIT]
+        assert json.loads(w["steps"][0]["body"]) == {"date": "2026-12-04", "description": "revisión",
+                                                     "pet": {"id": 33}}
+
+
+@needs_groovy
+def test_a_post_that_creates_a_child_never_takes_another_threads_parent(tmp_path):
+    """T-B7b (addenda 1): POST /api/visits crea una visita, hija de la mascota. Sin mascota de la sesión, no
+    toma la 33 de otro hilo: la petición se salta y la visita se acaba sin enviar nada."""
+    model = {**CHAIN, "start": {VISITS: 1.0}}
+    walks = walk(tmp_path, model, BODIES, sessions=5, available={PET_RESOURCE: ["33"]})
+    assert all(w["steps"] == [] for w in walks)
+
+
+@needs_groovy
+def test_the_session_pet_wins_over_an_available_one(tmp_path):
+    """T-B7b: con la mascota 33 de otro hilo disponible, una sesión que crea la 12 la sigue usando."""
+    for w in walk(tmp_path, CHAIN, BODIES, sessions=20, available={PET_RESOURCE: ["33"]}):
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
 
 
 @needs_groovy
+def test_a_deleted_available_pet_is_not_used(tmp_path):
+    """T-B7b: de las disponibles, nunca la eliminada (33). Con los dos creadores de mascotas, las disponibles
+    de los dos cuentan: salen la 34 y la 40, y nunca la 33 (en un PUT, que no crea nada)."""
+    both = {"states": ["POST /api/pets", *STATES, PUT_VISIT], "start": {PUT_VISIT: 1.0},
+            "transitions": {PUT_VISIT: {END: 1.0}}}
+    bodies = {**PUT_BODIES, "POST /api/pets": BODIES[PETS]}
+    walks = walk(tmp_path, both, bodies, sessions=60, available={PET_RESOURCE: ["33", "34"], "/api/pets": ["40"]},
+                 deleted={PET_RESOURCE: ["33"]})
+    sent = {json.loads(w["steps"][0]["body"])["pet"]["id"] for w in walks}
+    assert sent == {34, 40}
+
+
+@needs_groovy
+def test_negative_without_any_pet_the_visit_is_skipped_not_the_session(tmp_path):
+    """T-B7b: ni la sesión ni otro hilo tienen mascota: la visita no se envía nunca (ni con el id fijo 1);
+    se salta la petición y la visita sigue con otra (el comportamiento del T-B6)."""
+    model = {**CHAIN, "start": {OWNERS: 0.5, VISITS: 0.5}, "transitions": {OWNERS: {END: 1.0}, VISITS: {END: 1.0}}}
+    walks = walk(tmp_path, model, BODIES, sessions=50)
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [OWNERS]
+    # Solo la visita como inicio: se salta MAX_SKIPPED veces y se acaba la visita sin enviar nada
+    walks = walk(tmp_path, {**model, "start": {VISITS: 1.0}}, BODIES, sessions=5)
+    assert all(w["steps"] == [] for w in walks)
+
+
+@needs_groovy
 def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
-    """Verificador: otro hilo borra la mascota 12 mientras se espera antes de la visita. La visita sale con
-    "pet": {"id": 1}, como lo hace la Nerea, y no con el id eliminado."""
+    """Verificador (T-B7) y T-B7b: otro hilo borra la mascota 12 mientras se espera antes de la visita, y no
+    hay otra disponible. La visita no se envía: ni con el id eliminado ni con el id fijo 1 de payloads.py."""
     deleted = ('deletedIds.computeIfAbsent("/api/owners/{ownerId}/pets") '
                '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("12")')
     walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={PETS: {VISITS: [1]}}, during_pause=deleted)
     for w in walks:
-        assert [step["state"] for step in w["steps"]] == STATES
-        assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 1}
+        assert [step["state"] for step in w["steps"]] == [OWNERS, PETS]
 
 
 @needs_groovy
@@ -250,3 +318,80 @@ def test_with_two_pet_creators_the_visit_takes_the_one_the_session_made(tmp_path
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": expected}
         seen.add(made)
     assert seen == {PETS, "POST /api/pets"}
+
+
+ADD_EVENT = "POST /api/events/addevent"
+ADD_ATTENDEE = "POST /api/attendees/addattendee/{eventId}"
+DELETE_EVENT = "DELETE /api/events/deleteevent/{event_id}"
+
+
+@needs_groovy
+def test_thread_b_cannot_add_an_attendee_to_the_event_of_thread_a(tmp_path):
+    """T-B7b (addenda 1): dos hilos con props compartidas. El hilo A crea el event 5 y el B el 6. Un attendee
+    (hijo del event) solo va al event de su propia sesión: el B nunca lo pone en el 5 del A (que está en
+    stormAvailableIds), y una visita que empieza por addattendee sin event propio se salta.
+    Así el DELETE del event del A no se encuentra hijos de otro hilo (el 500 de la FK en Event)."""
+    model = {"states": [ADD_EVENT, ADD_ATTENDEE, DELETE_EVENT], "start": {ADD_EVENT: 0.5, ADD_ATTENDEE: 0.5},
+             "transitions": {ADD_EVENT: {ADD_ATTENDEE: 0.5, END: 0.5}, ADD_ATTENDEE: {END: 1.0}}}
+    bodies = {ADD_EVENT: {"name": choice("fira")}, ADD_ATTENDEE: {"name": choice("Ana")}}
+    threads = [0] * 10 + [1, 0] * 30
+    walks = walk(tmp_path, model, bodies, sessions=len(threads), threads=threads,
+                 responses={"0": {ADD_EVENT: 5, ADD_ATTENDEE: 50}, "1": {ADD_EVENT: 6, ADD_ATTENDEE: 60}})
+    own = {"0": "5", "1": "6"}
+    attendees = 0
+    for w in walks:
+        states = [step["state"] for step in w["steps"]]
+        assert states in ([ADD_EVENT], [ADD_EVENT, ADD_ATTENDEE]), states
+        for step in w["steps"]:
+            if step["state"] == ADD_ATTENDEE:
+                attendees += 1
+                assert step["params"] == {"eventId": own[w["thread"]]}
+    assert attendees > 0
+
+
+@needs_groovy
+def test_negative_other_params_still_take_available_ids(tmp_path):
+    """T-B7b: la regla solo vale para el padre en el POST que crea al hijo. Un GET del event sin event propio
+    sigue tomando el id disponible de otro hilo (el 5), como antes."""
+    get_event = "GET /api/events/getevent/{event_id}"
+    model = {"states": [ADD_EVENT, get_event], "start": {get_event: 1.0}, "transitions": {get_event: {END: 1.0}}}
+    walks = walk(tmp_path, model, {ADD_EVENT: {"name": choice("fira")}}, sessions=10,
+                 available={"/api/events/addevent": ["5"]})
+    for w in walks:
+        assert [(step["state"], step["params"]) for step in w["steps"]] == [(get_event, {"event_id": "5"})]
+
+
+@needs_groovy
+def test_negative_a_deleted_own_parent_is_not_used(tmp_path):
+    """T-B7b (verificador, mutante MG): la sesión ha creado el dueño 7, pero otro hilo lo borra mientras se
+    espera antes de la mascota. POST /api/owners/{ownerId}/pets no va contra el 7 eliminado: se salta."""
+    deleted = ('deletedIds.computeIfAbsent("/api/owners") '
+               '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("7")')
+    walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={OWNERS: {PETS: [1]}}, during_pause=deleted)
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == [OWNERS]
+
+
+DELETE_OWNER = "DELETE /api/owners/{ownerId}"
+
+
+@needs_groovy
+def test_a_parent_from_the_logs_can_take_a_child_and_no_delete_removes_it(tmp_path):
+    """T-B7b (addenda 2): sin dueño de la sesión, POST /api/owners/{ownerId}/pets toma el dueño 7 de los logs
+    (ya estaba en la app), aunque haya el 33 de otro hilo disponible. Y el DELETE del dueño 7 no se hace nunca:
+    no lo ha creado la sesión (T-B5)."""
+    model = {"states": [OWNERS, PETS, DELETE_OWNER], "start": {PETS: 1.0},
+             "transitions": {PETS: {DELETE_OWNER: 1.0}, DELETE_OWNER: {END: 1.0}}}
+    learned = {PETS: {"ownerId": [["7", 1.0]]}, DELETE_OWNER: {"ownerId": [["7", 1.0]]}}
+    walks = walk(tmp_path, model, BODIES, sessions=10, available={"/api/owners": ["33"]}, path_params=learned)
+    for w in walks:
+        assert [(step["state"], step["params"]) for step in w["steps"]] == [(PETS, {"ownerId": "7"})]
+
+
+@needs_groovy
+def test_negative_without_logs_nor_session_the_child_post_is_skipped(tmp_path):
+    """T-B7b (addenda 2), en negativo: sin dueño de la sesión ni de los logs, el 33 de otro hilo no vale:
+    el POST del hijo se salta."""
+    model = {"states": [OWNERS, PETS], "start": {PETS: 1.0}, "transitions": {PETS: {END: 1.0}}}
+    walks = walk(tmp_path, model, BODIES, sessions=5, available={"/api/owners": ["33"]})
+    assert all(w["steps"] == [] for w in walks)

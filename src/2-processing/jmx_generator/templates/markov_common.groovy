@@ -126,9 +126,68 @@ def pickDeletable = { Map deletion ->
     return own ? own[-1] : null
 }
 
+// #5 (T-B7b, addendas 1 y 2): de dónde sale el id de cada padre en un POST que crea un hijo
+// (correlation.children): [[resource: padre, link: [param: p] | [field: f] | [field: f, key: k]], ...]. Vacía si
+// el estado no crea un hijo. El id de un padre nunca sale de otro hilo: así los hijos de un padre de la sesión
+// son siempre de la sesión, y el DELETE del padre (#5, los hijos antes que los padres) no se encuentra hijos de
+// otro hilo. Un {param} padre puede salir de los logs (pickPathParams); una referencia niada padre, solo de la
+// sesión (pickNested: su valor del body no distingue un id de los logs del id fijo de payloads.py).
+def parentLinks = { String state ->
+    (correlation.children ?: [:]).findAll { it.value[state] != null }.collect { [resource: it.key, link: it.value[state]] }
+}
+
+// Referencias niadas del body ("pet": {"id": 1}): el id que va dentro de cada objeto, por campo
+// ([campo: [key: "id", id: …]]), o null si alguna no tiene id (entonces la petición no se puede hacer).
+// Mismo orden que los {param} de la ruta, sin los ids aprendidos de los logs (el id fijo de payloads.py
+// no existe en la app):
+//   1. el id de la sesión, del primero de sus recursos que la sesión tenga y no esté eliminado;
+//   2. si no hay, un id disponible global (stormAvailableIds: creado por otro hilo y no eliminado),
+//      al azar entre todos sus recursos;
+//   3. si tampoco hay, null: se salta la petición (no la sesión), como un {param} sin id.
+// Si la referencia es el padre del hijo que crea la petición (parentLinks), solo vale el paso 1.
+// No cambia ninguna variable del hilo.
+def pickNested = { String state ->
+    def chosen = [:]
+    if (!model.bodies?.get(state)) {
+        return chosen
+    }
+    def ids = vars.getObject("stormIds") ?: [:]
+    def parentFields = parentLinks(state).findAll { it.link.key != null }.collect { it.link.field } as Set
+    for (link in (correlation.nested_body_resources?.get(state) ?: [:])) {
+        def resources = link.value.resources
+        def own = resources.find { candidate ->
+            def candidateId = ids[candidate]
+            def removed = deletedIds[candidate] ?: []
+            candidateId != null && !removed.contains(String.valueOf(candidateId))
+        }
+        def value = own != null ? ids[own] : null
+        if (value == null && parentFields.contains(link.key)) {
+            return null
+        }
+        if (value == null) {
+            def available = []
+            for (candidate in resources) {
+                def removed = deletedIds[candidate] ?: []
+                available.addAll((availableIds[candidate] ?: []).findAll { !removed.contains(String.valueOf(it)) })
+            }
+            available = available.unique()
+            if (!available) {
+                return null
+            }
+            value = available[ThreadLocalRandom.current().nextInt(available.size())]
+            // stormAvailableIds guarda los ids como texto: un número vuelve a ir como número en el JSON
+            if (value instanceof String && value ==~ /-?\d{1,18}/) {
+                value = Long.parseLong(value)
+            }
+        }
+        chosen[link.key] = [key: link.value.key, id: value]
+    }
+    return chosen
+}
+
 // Valor de cada parámetro de la ruta de una petición, o null si alguno no tiene identificador
 // (entonces la petición no se puede hacer). No cambia ninguna variable del hilo.
-def pickParams = { String state ->
+def pickPathParams = { String state ->
     def ids = vars.getObject("stormIds") ?: [:]
     def chosen = [:]
 
@@ -145,6 +204,9 @@ def pickParams = { String state ->
             return null
         }
     }
+
+    // #5 (T-B7b): los {param} de un padre en el POST que crea al hijo, que solo toman el id de la sesión
+    def parentParams = parentLinks(state).findAll { it.link.param != null }.collect { it.link.param } as Set
 
     // Selección de identificadores de recursos no eliminados
     def params = new LinkedHashMap(model.path_params[state] ?: [:])
@@ -182,6 +244,23 @@ def pickParams = { String state ->
         // Identificadores aprendidos que no han sido eliminados
         def candidates = (param.value ?: []).findAll {
             !removed.contains(String.valueOf(it[0]))
+        }
+
+        // #5 (T-B7b, addendas 1 y 2): el padre del hijo que crea este POST sale de la sesión o, si no tiene
+        // ninguno sin eliminar, de los logs (datos que ya estaban en la app: ningún DELETE los borra, porque
+        // un DELETE solo borra lo que ha creado la sesión). Nunca de otro hilo (stormAvailableIds): el DELETE
+        // de ese padre se encontraría hijos que su sesión no conoce. Si no hay ninguno, la petición se salta.
+        if (resource && parentParams.contains(param.key)) {
+            def own = ids[resource]
+            if (own != null && !removed.contains(String.valueOf(own))) {
+                chosen[param.key] = own
+            } else if (candidates) {
+                def total = candidates.sum { it[1] }
+                chosen[param.key] = pickValue(candidates.collect { [it[0], it[1] / total] })
+            } else {
+                return null
+            }
+            continue
         }
 
         // Identificadores disponibles creados durante la prueba
@@ -229,13 +308,21 @@ def pickParams = { String state ->
     return chosen
 }
 
+// ¿Se puede hacer la petición? Los parámetros de la ruta (pickPathParams), o null si a la ruta o a una
+// referencia niada del body (pickNested) le falta un id. No cambia ninguna variable del hilo.
+def pickParams = { String state ->
+    return pickNested(state) == null ? null : pickPathParams(state)
+}
+
 // Cuántas peticiones seguidas se pueden saltar por falta de identificador antes de acabar la visita
 def MAX_SKIPPED = 20
 
 // Prepara la petición: índice, parámetros de ruta y cuerpo.
 // Devuelve false, sin tocar el estado, si falta un identificador: solo se salta esta petición.
 def goTo = { String state ->
-    def chosen = pickParams(state)
+    // Una sola llamada a pickNested: los ids que se comprueban son los que van al body
+    def nestedIds = pickNested(state)
+    def chosen = nestedIds == null ? null : pickPathParams(state)
     if (chosen == null) {
         log.warn("STORM: Petición omitida sin identificador (la visita sigue): " + state)
         return false
@@ -277,22 +364,13 @@ def goTo = { String state ->
     }
 }
 
-        // Referencias niadas ("pet": {"id": 1}): el id de la sesión va dentro del objeto, el del primero de
-        // sus recursos que la sesión tenga y no esté eliminado. Si no hay ninguno, el body se queda como está.
-        for (link in (correlation.nested_body_resources?.get(state) ?: [:])) {
-            def resource = link.value.resources.find { candidate ->
-                def candidateId = ids[candidate]
-                def removed = deletedIds[candidate] ?: []
-                candidateId != null && !removed.contains(String.valueOf(candidateId))
-            }
-            if (resource == null) {
-                continue
-            }
-            def id = ids[resource]
+        // Referencias niadas ("pet": {"id": 1}): el id que ha elegido pickNested va dentro del objeto (el de la
+        // sesión o uno disponible). Nunca se envía el id fijo de payloads.py: sin id, la petición se ha saltado.
+        for (link in nestedIds) {
             // Copia: el objeto sale del modelo (pickValue) y no se puede cambiar el modelo compartido
             def current = body[link.key]
             def nested = current instanceof Map ? new LinkedHashMap(current) : [:]
-            nested[link.value.key] = id
+            nested[link.value.key] = link.value.id
             body[link.key] = nested
         }
 
