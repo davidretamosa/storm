@@ -412,7 +412,7 @@ def _object_values(spec):
 
 
 def _nested_id_key(objects):
-    """La clave del id dentro del objeto: "id" si está (o si no hay ninguna), si no la única «…Id»."""
+    """La clave del id dentro del objeto: "id" si está, si no la única «…Id»; None si no hay ninguna o hay varias."""
     keys = {key for value in objects for key in value}
 
     if "id" in keys:
@@ -420,7 +420,22 @@ def _nested_id_key(objects):
 
     id_keys = sorted(key for key in keys if ID_FIELD.search(key))
 
-    return id_keys[0] if len(id_keys) == 1 else "id"
+    return id_keys[0] if len(id_keys) == 1 else None
+
+
+def _nested_resource(field, resources):
+    """El recurso cuyo nombre es exactamente el del campo ("pet" → .../pets); None si no hay o hay varios.
+
+    Más estricto que resource_of_field (que acepta el final del nombre): "carpet" no es una mascota.
+    """
+    name = singularize(re.sub(r"[^a-z0-9]", "", field.lower()))
+
+    matches = [
+        resource for resource in sorted(resources)
+        if singularize(re.sub(r"[^a-z0-9]", "", resource.rstrip("/").split("/")[-1].lower())) == name
+    ]
+
+    return matches[0] if len(matches) == 1 else None
 
 
 def build_correlation(model, bodies):
@@ -495,16 +510,18 @@ def build_correlation(model, bodies):
                 continue
 
             objects = _object_values(spec)
+            key = _nested_id_key(objects)
 
-            if not objects:
+            # Solo un objeto que lleva su id es una referencia ("address": {"street": …} no lo es)
+            if not key:
                 continue
 
-            resource = resource_of_field(name, resources)
+            resource = _nested_resource(name, resources)
 
             # Un POST no se referencia a sí mismo: el recurso que crea aún no tiene id
             if resource and resource != own:
                 nested_body_resources.setdefault(state, {})[name] = {
-                    "key": _nested_id_key(objects),
+                    "key": key,
                     "resource": resource,
                 }
 

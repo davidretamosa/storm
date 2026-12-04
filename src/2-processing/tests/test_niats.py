@@ -83,6 +83,21 @@ def test_nested_key_is_the_inner_id_field():
     assert corr["nested_body_resources"][VISITS]["pet"]["key"] == "petId"
 
 
+def test_only_the_exact_resource_name_is_nested():
+    """Verificador: "carpet" acababa en "pet" y se llevaba el id de la mascota; "lineItem", el de /api/items."""
+    states = ["POST /api/pets", "POST /api/items", "POST /api/rooms"]
+    bodies = {"POST /api/rooms": {"carpet": choice({"id": 3, "color": "red"}), "lineItem": choice({"id": 1})}}
+    assert build_correlation({"states": states}, bodies)["nested_body_resources"] == {}
+
+
+def test_an_object_without_an_id_is_not_a_reference():
+    """Verificador: "address": {"street", "city"} recibía un "id" nuevo; con dos «…Id» y ningún "id", tampoco."""
+    states = [OWNERS, "POST /api/addresses", "POST /api/rooms"]
+    bodies = {OWNERS: {"address": choice({"street": "Main", "city": "BCN"})},
+              "POST /api/rooms": {"owner": choice({"petId": 1, "ownerId": 2})}}
+    assert build_correlation({"states": states}, bodies)["nested_body_resources"] == {}
+
+
 def test_a_post_does_not_reference_what_it_creates():
     corr = correlation_of(STATES, {**BODIES, PETS: {"pet": choice({"id": 1})}})
     assert PETS not in corr["nested_body_resources"]
@@ -140,15 +155,15 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
 """
 
 
-def walk(tmp_path, model, bodies, sessions=50, responses=None):
+def walk(tmp_path, model, bodies, sessions=50, responses=None, think_times=None, during_pause=""):
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
-    generate_jmx(model, {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
+    generate_jmx(model, think_times or {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(plan),
                  bodies=bodies, correlation=build_correlation({"states": model["states"]}, bodies))
     scripts = {element.get("testname"): element.findtext("stringProp[@name='script']")
                for element in ET.parse(plan).getroot().iter() if element.tag.startswith("JSR223")}
     (tmp_path / "start.groovy").write_text(scripts[FIRST], encoding="utf-8")
-    (tmp_path / "next.groovy").write_text(scripts[NEXT].replace("Thread.sleep(pauseMs)", ""), encoding="utf-8")
+    (tmp_path / "next.groovy").write_text(scripts[NEXT].replace("Thread.sleep(pauseMs)", during_pause), encoding="utf-8")
     (tmp_path / "walk.groovy").write_text(WALK, encoding="utf-8")
     lib = JMETER.parent.parent / "lib"
     result = subprocess.run(["java", "-cp", f"{lib}/*:{lib}/ext/ApacheJMeter_core.jar", "groovy.ui.GroovyMain",
@@ -197,3 +212,15 @@ def test_negative_without_a_pet_in_the_session_the_body_stays(tmp_path):
         assert json.loads(w["steps"][0]["body"])["pet"] == {"id": 1}
     for w in chained:
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
+
+
+@needs_groovy
+def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
+    """Verificador: otro hilo borra la mascota 12 mientras se espera antes de la visita. La visita sale con
+    "pet": {"id": 1}, como lo hace la Nerea, y no con el id eliminado."""
+    deleted = ('deletedIds.computeIfAbsent("/api/owners/{ownerId}/pets") '
+               '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("12")')
+    walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={PETS: {VISITS: [1]}}, during_pause=deleted)
+    for w in walks:
+        assert [step["state"] for step in w["steps"]] == STATES
+        assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 1}
