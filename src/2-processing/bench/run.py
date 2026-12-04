@@ -101,11 +101,26 @@ def session_requests(options):
     return [f"POST {options.session_endpoint}", f"DELETE {options.session_endpoint}/{{id}}"]
 
 
-def fidelity_run(plan, log, options, folder, properties, original_df):
+def _stop(server, timeout=10):
+    """Atura el servidor eco. Primer SIGINT (surt net); si no plega, SIGTERM i al final SIGKILL.
+    Cal perquè un procés llançat en segon pla (`&`) des d'un shell no interactiu, com fa el torn de
+    JMeter, hereta SIGINT ignorat i no el rep mai."""
+    for send in (lambda: server.send_signal(signal.SIGINT), server.terminate, server.kill):
+        send()
+        try:
+            server.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None, ignore=None):
+    """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure.
+    `ignore`: les peticions que no compten; si no es dona, les d'inici i final de sessió (--session)."""
     from log_parser.parser import parse_logs
 
     folder.mkdir(parents=True, exist_ok=True)
-    port = bankapp.free_port()
+    port = port or bankapp.free_port()
     received = folder / "rebut.jsonl"
     command = [sys.executable, "-m", "bench.echo_server", "--out", str(received), "--port", str(port),
                "--logs", str(log)]
@@ -120,19 +135,19 @@ def fidelity_run(plan, log, options, folder, properties, original_df):
             code, output = jmeter.run(plan, folder / "fidelitat.jtl", folder / "jmeter.log",
                                       {"host": "127.0.0.1", "port": port, **properties})
         finally:
-            server.send_signal(signal.SIGINT)
-            server.wait(timeout=30)
+            _stop(server)
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
     if code != 0:
         raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")
-    ignore = session_requests(options)
+    ignore = session_requests(options) if ignore is None else ignore
     jtl = jmeter.read_jtl(folder / "fidelitat.jtl")
-    return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore)
+    return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore, visit_types)
 
 
-def acceptance_run(plan, jar, folder, properties):
+def acceptance_run(plan, jar, folder, properties, port=None):
+    """JMeter contra una bankapp nova. La bankapp escriu el seu log a folder/logs/bankapp.jsonl."""
     folder.mkdir(parents=True, exist_ok=True)
-    with bankapp.Bankapp(jar, folder / "bankapp.out") as app:
+    with bankapp.Bankapp(jar, folder / "bankapp.out", port=port) as app:
         code, output = jmeter.run(plan, folder / "acceptacio.jtl", folder / "jmeter.log",
                                   {"host": "127.0.0.1", "port": app.port, **properties})
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
