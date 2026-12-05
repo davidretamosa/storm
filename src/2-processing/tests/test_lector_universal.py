@@ -350,9 +350,10 @@ def test_changes_the_plan_matches_the_plan_hash(tmp_path):
 
 
 def test_access_log_with_ip_gets_inferred_sessions(tmp_path):
-    """Integración ia3: el lector universal da client_ip y user_agent, y la IA-07 infiere las sesiones con esa clave."""
+    """Integración ia3: el lector universal da client_ip y user_agent, y la IA-07 (apagada por defecto desde el
+    banco v2, D-8 Addenda 6) infiere las sesiones con esa clave cuando se pide."""
     plan = tmp_path / "plan.jmx"
-    result = run_main("--logs", COMBINED, "--lector-universal", "--output", plan)
+    result = run_main("--logs", COMBINED, "--lector-universal", "--inferir-sesiones", "--output", plan)
     assert result.returncode == 0, result.stderr
     assert "Sesiones inferidas: 40 peticiones en 12 sesiones (clave client_ip+user_agent)" in result.stdout
     assert "Logs: 40 peticiones, 12 sesiones." in result.stdout
