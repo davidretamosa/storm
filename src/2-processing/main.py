@@ -18,7 +18,8 @@ from traffic_model.correlation import build_correlation, strip_own_ids, unlinked
 from traffic_model.habitual import concurrency_curve, write_side_file
 from traffic_model.dto_bodies import add_dto_bodies
 from traffic_model.markov import build_markov_model
-from traffic_model.payloads import build_body_models, build_path_params, build_query_params
+from traffic_model.payloads import (build_body_models, build_path_params, build_query_params,
+                                    jar_header_models, jar_query_params)
 from traffic_model.scaling import predict_traffic_scale
 from traffic_model.session import build_session_config, remove_session_requests
 from traffic_model.think_time import add_default_pauses, build_think_times
@@ -163,6 +164,10 @@ def main() -> None:
         df_logs,
         allowed_headers
     )
+    # Lo que el .jar declara obligatorio (@RequestHeader, @RequestParam) y los logs no traen
+    if endpoints:
+        header_models.update(jar_header_models(endpoints, header_models))
+        query_params.update(jar_query_params(endpoints, query_params))
     print(f"{len(header_models)} peticiones con cabeceras HTTP.")
     bodies = build_body_models(df_logs, endpoints, only_2xx=opts.realistic_bodies)
     dto_unique = {}

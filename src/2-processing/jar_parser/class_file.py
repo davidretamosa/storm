@@ -145,11 +145,12 @@ def read_annotation(reader, pool):
 def read_attributes(reader, pool):
     """Lee los atributos de una clase, campo o método y devuelve solo las anotaciones:
 
-    {"annotations": [...], "param_annotations": [[...], [...], ...], "signature": "..." | None}
+    {"annotations": [...], "param_annotations": [[...], [...], ...], "signature": "..." | None,
+     "param_names": ["id", "keyword", ...]}
 
     "signature" lleva los genéricos: List<Role> se guarda como "Ljava/util/List<Lcom/x/Role;>;".
     """
-    result = {"annotations": [], "param_annotations": [], "signature": None}
+    result = {"annotations": [], "param_annotations": [], "signature": None, "param_names": []}
     for _ in range(reader.u2()):
         name = pool[reader.u2()]
         length = reader.u4()
@@ -160,6 +161,11 @@ def read_attributes(reader, pool):
                 result["param_annotations"].append(
                     [read_annotation(reader, pool) for _ in range(reader.u2())]
                 )
+        elif name == "MethodParameters":      # nombres de los parámetros (con javac -parameters, como Spring Boot)
+            for _ in range(reader.u1()):
+                name_index = reader.u2()
+                reader.u2()                    # modificadores
+                result["param_names"].append(pool[name_index] if name_index else None)
         elif name == "Signature":
             result["signature"] = pool[reader.u2()]
         else:
@@ -218,6 +224,7 @@ def read_class(data):
             "params": method_parameter_types(descriptor),
             "annotations": attributes["annotations"],
             "param_annotations": attributes["param_annotations"],
+            "param_names": attributes["param_names"],
         })
 
     class_annotations = read_attributes(reader, pool)["annotations"]

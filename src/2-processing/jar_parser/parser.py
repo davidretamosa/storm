@@ -97,6 +97,11 @@ def join_paths(prefix, path):
     return full
 
 
+# Tipos que, aunque lleven @RequestParam / @RequestHeader, no hay que mandar
+OPTIONAL_INPUTS = {"java.util.Optional", "java.util.Map", "org.springframework.util.MultiValueMap",
+                   "org.springframework.http.HttpHeaders"}
+
+
 def dto_fields(classes, class_name):
     """Campos de un DTO: {"amount": "BigDecimal", ...}. None si la clase no está en el .jar."""
     if class_name not in classes:
@@ -329,6 +334,49 @@ def request_body(classes, method):
     return None
 
 
+def enum_constants(classes, type_name):
+    """Constantes de un enum del .jar (['ACTIVE', 'CLOSED']), o None si el tipo no es un enum del .jar."""
+    info = classes.get(type_name)
+    if not info:
+        return None
+    names = [field["name"] for field in info["fields"] if field["enum"]]
+    return names or None
+
+
+def request_inputs(classes, method):
+    """Cabeceras y parámetros de consulta que la petición exige: @RequestHeader / @RequestParam con required
+    (por defecto, sí) y sin defaultValue. Un Optional, un Map o un fichero no son obligatorios en la práctica.
+
+    Devuelve (cabeceras, consultas), cada una una lista de {"name", "type", "enum"}; "enum" lleva las constantes
+    si el tipo es un enum del .jar (la primera siempre vale).
+    """
+    headers, queries = [], []
+    names = method.get("param_names", [])
+    for position, annotations in enumerate(method["param_annotations"]):
+        for annotation in annotations:
+            if annotation["type"] == SPRING + "RequestHeader":
+                target = headers
+            elif annotation["type"] == SPRING + "RequestParam":
+                target = queries
+            else:
+                continue
+            values = annotation["values"]
+            if values.get("defaultValue") is not None or values.get("required") == 0:
+                continue
+            java_type = method["params"][position]
+            if java_type in OPTIONAL_INPUTS or java_type.startswith("org.springframework.web.multipart"):
+                continue
+            name = values.get("name") or values.get("value")
+            if isinstance(name, list):
+                name = name[0] if name else None
+            if not name and position < len(names):
+                name = names[position]
+            if not name:
+                continue  # sin -parameters ni nombre explícito no sabemos cómo se llama
+            target.append({"name": name, "type": java_type, "enum": enum_constants(classes, java_type)})
+    return headers, queries
+
+
 def parse_jar(jar_path):
     """Lista de endpoints de la aplicación, p. ej.:
 
@@ -367,12 +415,15 @@ def parse_jar(jar_path):
                                 if (http_method, endpoint) in found:  # ya visto (p. ej. método repetido)
                                     continue
                                 found.add((http_method, endpoint))
+                                headers, queries = request_inputs(classes, method)
                                 endpoints.append({
                                     "method": http_method,
                                     "endpoint": endpoint,
                                     "controller": class_name,
                                     "handler": method["name"],
                                     "body": request_body(classes, method),
+                                    "headers": headers,
+                                    "query": queries,
                                 })
 
     endpoints.sort(key=lambda e: (e["endpoint"], e["method"]))

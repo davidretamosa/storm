@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 
 from jar_parser.parser import parse_jar
-from traffic_model.payloads import build_body_models, format_java_date, schema_field_model
+from traffic_model.payloads import (build_body_models, format_java_date, jar_header_models, jar_query_params,
+                                    schema_field_model, simple_value)
 from traffic_model.regex_sample import sample
 
 JAR = str(Path(__file__).parent / "fixtures" / "validation-app" / "validation-app.jar")
@@ -109,3 +110,46 @@ def test_past_dates_go_backwards():
     model = schema_field_model("birthDate", {"type": "LocalDate", "rules": {}})
     dates = [value for value, _ in model["values"]]
     assert dates[0] == "2020-06-15" and dates[1] == "2020-06-14"
+
+
+# ---------------------------------------------------------------------------
+# Cabeceras y parámetros de consulta obligatorios (@RequestHeader, @RequestParam)
+# ---------------------------------------------------------------------------
+
+def cart():
+    return {e["endpoint"]: e for e in parse_jar(JAR)}["/api/cart"]
+
+
+def test_parser_reads_only_the_required_headers_and_params():
+    endpoint = cart()
+    assert [h["name"] for h in endpoint["headers"]] == ["X-Owner-Id"]
+    # page (required=false), size (defaultValue) y note (Optional) no hacen falta; kind usa name = "kind"
+    assert [q["name"] for q in endpoint["query"]] == ["keyword", "kind"]
+    assert endpoint["query"][1]["enum"] == ["ACTIVE", "CLOSED"]
+
+
+def test_endpoints_without_inputs_have_empty_lists():
+    owners = {e["endpoint"]: e for e in parse_jar(JAR)}["/api/owners"]
+    assert owners["headers"] == [] and owners["query"] == []
+
+
+def test_required_inputs_get_a_valid_value():
+    assert jar_header_models(parse_jar(JAR), {}) == {"GET /api/cart": [[{"X-Owner-Id": ["test"]}, 1.0]]}
+    assert jar_query_params(parse_jar(JAR), {}) == {"GET /api/cart": [["keyword=test&kind=ACTIVE", 1.0]]}
+
+
+def test_simple_values_by_type_and_name():
+    assert simple_value("productId", "java.lang.Long") == "1"
+    assert simple_value("page", "int") == "0"
+    assert simple_value("size", "int") == "10"
+    assert simple_value("active", "boolean") == "true"
+    assert simple_value("email", "java.lang.String") == "test@example.com"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d", simple_value("from", "java.time.LocalDate"))
+
+
+def test_inputs_from_the_logs_are_kept_and_completed():
+    endpoints = parse_jar(JAR)
+    queries = jar_query_params(endpoints, {"GET /api/cart": [["keyword=shoes", 0.7], ["keyword=bags&kind=CLOSED", 0.3]]})
+    assert queries["GET /api/cart"] == [["keyword=shoes&kind=ACTIVE", 0.7], ["keyword=bags&kind=CLOSED", 0.3]]
+    headers = jar_header_models(endpoints, {"GET /api/cart": [[{"x-owner-id": ["7"], "accept": ["*/*"]}, 1.0]]})
+    assert headers["GET /api/cart"] == [[{"x-owner-id": ["7"], "accept": ["*/*"]}, 1.0]]

@@ -12,6 +12,7 @@ import json
 import re
 from collections import Counter
 from decimal import Decimal
+from urllib.parse import parse_qsl, quote
 
 from traffic_model.status_filter import successful_rows
 from traffic_model.regex_sample import sample as regex_sample
@@ -126,6 +127,79 @@ def build_query_params(df):
             result[request] = distribution(values)
 
     return result
+
+# ---------------------------------------------------------------------------
+# Cabeceras y parámetros de consulta que el .jar declara obligatorios
+# ---------------------------------------------------------------------------
+
+INPUT_NUMBER_TYPES = {"int", "long", "short", "byte", "float", "double", "java.lang.Integer", "java.lang.Long",
+                "java.lang.Short", "java.lang.Byte", "java.lang.Float", "java.lang.Double",
+                "java.math.BigDecimal", "java.math.BigInteger"}
+INPUT_DATE_TYPES = {"java.time.LocalDate", "java.time.LocalDateTime", "java.time.LocalTime", "java.time.Instant",
+              "java.time.OffsetDateTime", "java.time.ZonedDateTime", "java.util.Date"}
+PAGE_NAMES = {"page": "0", "pageno": "0", "pagenumber": "0", "size": "10", "pagesize": "10", "limit": "10"}
+
+
+def simple_value(name, java_type, enum=None):
+    """Un valor que la app acepta para una cabecera o un parámetro de consulta, según su tipo (y su nombre)."""
+    key = re.sub(r"[^a-z]", "", name.lower())
+    if enum:
+        return enum[0]
+    if java_type in INPUT_NUMBER_TYPES:
+        return PAGE_NAMES.get(key, "1")
+    if java_type in ("boolean", "java.lang.Boolean"):
+        return "true"
+    if java_type in INPUT_DATE_TYPES:
+        return date_value(java_type.split(".")[-1], {}, name)
+    if java_type == "java.util.UUID":
+        return "123e4567-e89b-12d3-a456-426614174000"
+    if "email" in key:
+        return "test@example.com"
+    return "test"
+
+
+def jar_header_models(endpoints, existing):
+    """Cabeceras obligatorias del .jar: {"GET /api/cart": [[{"X-User-Id": ["1"]}, 1.0]]}.
+
+    Si los logs ya traen cabeceras de esa petición, se les añaden las obligatorias que falten.
+    """
+    result = {}
+    for endpoint in endpoints or []:
+        required = {h["name"]: [simple_value(h["name"], h["type"], h["enum"])] for h in endpoint.get("headers") or []}
+        if not required:
+            continue
+        state = endpoint["method"] + " " + endpoint["endpoint"]
+        if state in existing:
+            combinations = []
+            for headers, probability in existing[state]:
+                present = {name.lower() for name in headers}
+                missing = {name: value for name, value in required.items() if name.lower() not in present}
+                combinations.append([{**headers, **missing}, probability])
+            result[state] = combinations
+        else:
+            result[state] = [[required, 1.0]]
+    return result
+
+
+def jar_query_params(endpoints, existing):
+    """Parámetros de consulta obligatorios del .jar: {"GET /api/products/search": [["keyword=test", 1.0]]}.
+
+    Si los logs ya traen parámetros de esa petición, se les añaden los obligatorios que falten.
+    """
+    result = {}
+    for endpoint in endpoints or []:
+        required = [(q["name"], simple_value(q["name"], q["type"], q["enum"])) for q in endpoint.get("query") or []]
+        if not required:
+            continue
+        state = endpoint["method"] + " " + endpoint["endpoint"]
+        combinations = existing.get(state) or [["", 1.0]]
+        result[state] = []
+        for query, probability in combinations:
+            present = {name for name, _ in parse_qsl(query, keep_blank_values=True)}
+            missing = [f"{quote(name)}={quote(value)}" for name, value in required if name not in present]
+            result[state].append(["&".join(part for part in [query, *missing] if part), probability])
+    return result
+
 
 # ---------------------------------------------------------------------------
 # 3. Bodies desde los logs: cómo es cada campo
