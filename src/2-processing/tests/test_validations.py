@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from jar_parser.parser import parse_jar
-from traffic_model.payloads import (build_body_models, format_java_date, jar_header_models, jar_query_params,
+from traffic_model.payloads import (build_body_models, format_java_date, drop_typed_links, jar_header_models, jar_path_params, jar_query_params,
                                     schema_field_model, simple_value)
 from traffic_model.regex_sample import sample
 
@@ -155,3 +155,33 @@ def test_inputs_from_the_logs_are_kept_and_completed():
     assert queries["GET /api/cart"] == [["keyword=shoes&kind=ACTIVE", 0.7], ["keyword=bags&kind=CLOSED", 0.3]]
     headers = jar_header_models(endpoints, {"GET /api/cart": [[{"x-owner-id": ["7"], "accept": ["*/*"]}, 1.0]]})
     assert headers["GET /api/cart"] == [[{"x-owner-id": ["7"], "accept": ["*/*"]}, 1.0]]
+
+
+# ---------------------------------------------------------------------------
+# Parámetros de ruta que no son ids ({status} booleano, enums, fechas)
+# ---------------------------------------------------------------------------
+
+def test_parser_reads_the_type_of_the_path_variables():
+    endpoints = {e["endpoint"]: e for e in parse_jar(JAR)}
+    assert endpoints["/api/items/completed/{status}"]["path_types"]["status"]["type"] == "boolean"
+    assert endpoints["/api/items/{itemId}"]["path_types"]["itemId"]["type"] == "java.lang.Long"
+    assert endpoints["/api/items/kind/{kind}"]["path_types"]["kind"]["enum"] == ["ACTIVE", "CLOSED"]
+
+
+def test_boolean_and_enum_path_params_get_their_own_values_but_ids_do_not():
+    params = jar_path_params(parse_jar(JAR), {})
+    assert params["GET /api/items/completed/{status}"] == {"status": [["true", 0.5], ["false", 0.5]]}
+    assert params["GET /api/items/kind/{kind}"] == {"kind": [["ACTIVE", 0.5], ["CLOSED", 0.5]]}
+    assert "GET /api/items/{itemId}" not in params                         # un Long sí puede ser un id
+
+
+def test_path_params_learned_from_the_logs_win():
+    existing = {"GET /api/items/completed/{status}": {"status": [["false", 1.0]]}}
+    assert "GET /api/items/completed/{status}" not in jar_path_params(parse_jar(JAR), existing)
+
+
+def test_typed_params_are_removed_from_the_correlation():
+    correlation = {"path_resources": {"GET /api/items/completed/{status}": {"status": "/api/items"},
+                                      "GET /api/items/{itemId}": {"itemId": "/api/items"}}}
+    drop_typed_links(correlation, jar_path_params(parse_jar(JAR), {}))
+    assert correlation["path_resources"] == {"GET /api/items/{itemId}": {"itemId": "/api/items"}}

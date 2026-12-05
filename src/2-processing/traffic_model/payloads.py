@@ -203,6 +203,48 @@ def jar_query_params(endpoints, existing):
     return result
 
 
+def typed_path_values(name, entry):
+    """Valores de un {parámetro} de ruta que NO es un id: booleano, enum o fecha. None si puede ser un id."""
+    java_type = entry["type"]
+    if entry.get("enum"):
+        return [[value, round(1 / len(entry["enum"]), 4)] for value in entry["enum"]]
+    if java_type in ("boolean", "java.lang.Boolean"):
+        return [["true", 0.5], ["false", 0.5]]
+    if java_type in INPUT_DATE_TYPES:
+        return [[simple_value(name, java_type), 1.0]]
+    return None
+
+
+def jar_path_params(endpoints, existing):
+    """{ "GET /api/tasks/completed/{status}": {"status": [["true", 0.5], ["false", 0.5]]} }
+
+    Solo para los parámetros de ruta que el .jar declara booleanos, enums o fechas: ahí un id creado por la
+    sesión nunca vale (completed/7 da 500). Lo aprendido de los logs tiene prioridad.
+    """
+    result = {}
+    for endpoint in endpoints or []:
+        state = endpoint["method"] + " " + endpoint["endpoint"]
+        for name, entry in (endpoint.get("path_types") or {}).items():
+            if existing.get(state, {}).get(name):
+                continue
+            values = typed_path_values(name, entry)
+            if values:
+                result.setdefault(state, {})[name] = values
+    return result
+
+
+def drop_typed_links(correlation, typed_params):
+    """Quita de la correlación los parámetros que son booleanos/enums/fechas: no se rellenan con ids creados."""
+    for state, params in typed_params.items():
+        links = correlation.get("path_resources", {}).get(state)
+        if not links:
+            continue
+        for name in params:
+            links.pop(name, None)
+        if not links:
+            del correlation["path_resources"][state]
+
+
 # ---------------------------------------------------------------------------
 # 3. Bodies desde los logs: cómo es cada campo
 # ---------------------------------------------------------------------------

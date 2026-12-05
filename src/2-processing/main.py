@@ -19,7 +19,7 @@ from traffic_model.habitual import concurrency_curve, write_side_file
 from traffic_model.dto_bodies import add_dto_bodies
 from traffic_model.markov import build_markov_model
 from traffic_model.payloads import (build_body_models, build_path_params, build_query_params,
-                                    jar_header_models, jar_query_params)
+                                    jar_header_models, jar_path_params, jar_query_params, drop_typed_links)
 from traffic_model.scaling import predict_traffic_scale
 from traffic_model.session import build_session_config, remove_session_requests
 from traffic_model.think_time import add_default_pauses, build_think_times
@@ -185,6 +185,12 @@ def main() -> None:
     profile = predict_traffic_scale(df_logs)
     curve = concurrency_curve(df_logs) if opts.habitual_traffic else None
     correlation = build_correlation(model, bodies)
+    # {status} booleano, enum o fecha: valores propios del tipo, nunca el id de un recurso creado
+    if endpoints:
+        typed = jar_path_params(endpoints, path_params)
+        for state, params in typed.items():
+            path_params.setdefault(state, {}).update(params)
+        drop_typed_links(correlation, typed)
     # Los POST que crean algo no mandan su propio id (lo pone la app)
     bodies = strip_own_ids(bodies, correlation)
     print(f"{len(model['states'])} estados en la cadena de Markov; {profile['vusers']} usuarios virtuales.")

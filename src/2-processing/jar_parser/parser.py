@@ -343,6 +343,27 @@ def enum_constants(classes, type_name):
     return names or None
 
 
+def path_variable_types(classes, method):
+    """Tipo de cada @PathVariable: {"status": {"type": "boolean", "enum": None}}.
+
+    Sirve para no tratar como id un {status} booleano, un enum o una fecha.
+    """
+    result = {}
+    names = method.get("param_names", [])
+    for position, annotations in enumerate(method["param_annotations"]):
+        for annotation in annotations:
+            if annotation["type"] != SPRING + "PathVariable":
+                continue
+            values = annotation["values"]
+            name = values.get("name") or values.get("value")
+            if not name and position < len(names):
+                name = names[position]
+            if name:
+                java_type = method["params"][position]
+                result[name] = {"type": java_type, "enum": enum_constants(classes, java_type)}
+    return result
+
+
 def request_inputs(classes, method):
     """Cabeceras y parámetros de consulta que la petición exige: @RequestHeader / @RequestParam con required
     (por defecto, sí) y sin defaultValue. Un Optional, un Map o un fichero no son obligatorios en la práctica.
@@ -424,6 +445,7 @@ def parse_jar(jar_path):
                                     "body": request_body(classes, method),
                                     "headers": headers,
                                     "query": queries,
+                                    "path_types": path_variable_types(classes, method),
                                 })
 
     endpoints.sort(key=lambda e: (e["endpoint"], e["method"]))
