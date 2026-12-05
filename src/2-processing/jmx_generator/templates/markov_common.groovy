@@ -316,6 +316,8 @@ def pickPathParams = { String state ->
         }
     }
 
+    def logChildren = [] as Set   // los {param} hijos que han salido de los logs en un POST de nieto (C9)
+
     for (param in params) {
         // #5 (T-B8): ya elegido como padre de un hijo de la ruta
         if (chosen.containsKey(param.key)) {
@@ -349,15 +351,21 @@ def pickPathParams = { String state ->
         // un DELETE solo borra lo que ha creado la sesión). Nunca de otro hilo (stormAvailableIds): el DELETE
         // de ese padre se encontraría hijos que su sesión no conoce. Si no hay ninguno, la petición se salta.
         if (resource && parentParams.contains(param.key)) {
+            // T-B8 (addenda 1, C9): si un hijo de la ruta ha salido de los logs, este padre también sale de los
+            // logs (el owner de la sesión nunca tiene pets de los logs: 404 seguro); si no hay, se salta
+            def ofLogChild = logChildren.any { routeParents[it]?.containsKey(param.key) }
+            // Un id de los logs que coincide con un hijo creado durante la prueba (stormParentOf) no se usa: sería
+            // el hijo vivo de otro hilo, su padre no es el de esta petición, y el 404 del #4 lo daría por borrado
+            def fromLogs = candidates.findAll { !parentOf[resource]?.containsKey(String.valueOf(it[0])) }
             def own = ids[resource]
-            if (own != null && !removed.contains(String.valueOf(own)) && acceptChild(param.key, own)) {
+            if (!ofLogChild && own != null && !removed.contains(String.valueOf(own)) && acceptChild(param.key, own)) {
                 chosen[param.key] = own
                 fillParents(param.key)
-            } else if (candidates) {
-                // Un id de los logs: sus padres no se toman de stormParentOf (si coincide con un id que ha
-                // creado otro hilo, serían de ese hilo, y el padre de un hijo nunca sale de otro hilo: T-B7b)
-                def total = candidates.sum { it[1] }
-                chosen[param.key] = pickValue(candidates.collect { [it[0], it[1] / total] })
+            } else if (fromLogs) {
+                // Un id de los logs: sus padres no se toman de stormParentOf (T-B7b), y también saldrán de los logs
+                def total = fromLogs.sum { it[1] }
+                chosen[param.key] = pickValue(fromLogs.collect { [it[0], it[1] / total] })
+                logChildren << param.key
             } else {
                 return null
             }
@@ -614,6 +622,8 @@ def rememberDeletedId = { String state, def result ->
     if (id != null) {
         // Retirar el recurso del registro de disponibles
         availableIds[resource]?.remove(id)
+        // T-B8 (addenda 1): y su padre del registro de padres (si no, crece sin fin)
+        parentOf[resource]?.remove(id)
 
         // Registrar el recurso como eliminado
         deletedIds.computeIfAbsent(resource) {
@@ -648,6 +658,7 @@ def rememberNotFoundIds = { String state, def result ->
         }
 
         availableIds[resource]?.remove(id)
+        parentOf[resource]?.remove(id)
 
         deletedIds.computeIfAbsent(resource) {
             java.util.concurrent.ConcurrentHashMap.newKeySet()
