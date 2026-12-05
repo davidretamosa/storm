@@ -95,7 +95,7 @@ def get_baseline():
     if jmx:
         path = Path(jmx).expanduser().resolve()
     else:
-        path = K8S_DIR / "planes" / "storm.jmx"
+        path = K8S_DIR.parent / "lab-jmeter" / "jmeter" / "plan.jmx"
 
     if not path.is_file():
         raise ValueError(
@@ -107,7 +107,7 @@ def get_baseline():
     return read_baseline_users(path)
 
 
-def run_test(mode, scenario):
+def run_test(mode, scenario, workers=0):
     """
     Execute a real load test through Kubernetes.
 
@@ -127,6 +127,9 @@ def run_test(mode, scenario):
         "--mode",
         mode
     ]
+
+    if workers > 0:
+        command.extend(["--workers", str(workers)])
 
     print("\nStarting load test...", flush=True)
 
@@ -424,11 +427,16 @@ def select_steps():
             print("Invalid option.")
             continue
 
+        workers = ask_setting(
+            "Workers (0 = local)", 0, minimum=0
+        )
+
         target = os.environ.get(
             "STORM_TARGET", "storm"
         )
 
         print(f"\nTarget: {target}")
+        print(f"Workers: {workers}")
 
         confirmation = input(
             "Confirm real load test? [y/N]: "
@@ -461,7 +469,8 @@ def select_steps():
 
         run_test(
             mode="steps",
-            scenario=preset
+            scenario=preset,
+            workers=workers
         )
 
         return
