@@ -268,3 +268,14 @@ def test_the_parent_registry_stays_bounded_over_many_children(tmp_path):
     sent = run(tmp_path, threads, sends)
     assert sum(1 for s in sent if s["state"] == DEL_PET and s["code"] == "204") == 200
     assert _parents(tmp_path) == {"/api/owners/{ownerId}/pets": {}}
+
+
+@needs_groovy
+def test_a_colliding_log_id_is_not_used_even_with_an_owner_in_the_logs(tmp_path):
+    """Como el C9, pero con un owner en los logs (800): la regla «el padre del hijo de los logs sale de los logs»
+    sí encontraría pareja (800, 101), mal emparejada con el pet vivo 101 de A (404, el #4 lo marcaría y A daría
+    500 al borrar su owner). El filtro de colisión no deja usar el 101: se salta (mutante m3 del verificador)."""
+    sent = run(tmp_path, {"A": [PETS], "B": [VISITS_UNDER]}, ["A", "A", "B", "B"],
+               states=STATES + [VISITS_UNDER],
+               path_params={VISITS_UNDER: {"petId": [[101, 1.0]], "ownerId": [[800, 1.0]]}})
+    assert [(s["thread"], s["state"]) for s in sent] == [("A", OWNERS), ("A", PETS), ("B", OWNERS)]
