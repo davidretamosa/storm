@@ -134,7 +134,7 @@ def test_endpoints_without_inputs_have_empty_lists():
 
 
 def test_required_inputs_get_a_valid_value():
-    assert jar_header_models(parse_jar(JAR), {}) == {"GET /api/cart": [[{"X-Owner-Id": ["test"]}, 1.0]]}
+    assert jar_header_models(parse_jar(JAR), {}) == {"GET /api/cart": [[{"X-Owner-Id": ["1"]}, 1.0]]}
     assert jar_query_params(parse_jar(JAR), {}) == {"GET /api/cart": [["keyword=test&kind=ACTIVE", 1.0]]}
 
 
@@ -144,6 +144,8 @@ def test_simple_values_by_type_and_name():
     assert simple_value("size", "int") == "10"
     assert simple_value("active", "boolean") == "true"
     assert simple_value("email", "java.lang.String") == "test@example.com"
+    assert simple_value("X-User-Id", "java.lang.String") == "1"              # un id en texto: la app lo busca
+    assert simple_value("keyword", "java.lang.String") == "test"
     assert re.fullmatch(r"\d{4}-\d\d-\d\d", simple_value("from", "java.time.LocalDate"))
 
 

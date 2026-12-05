@@ -155,6 +155,8 @@ def simple_value(name, java_type, enum=None):
         return "123e4567-e89b-12d3-a456-426614174000"
     if "email" in key:
         return "test@example.com"
+    if key.endswith("id"):               # X-User-Id, ownerId...: un texto que la app busca como id
+        return "1"
     return "test"
 
 
