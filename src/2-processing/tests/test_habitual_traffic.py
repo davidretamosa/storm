@@ -666,14 +666,12 @@ def test_the_curve_goes_right_before_the_new_session(tmp_path):
 
 
 def test_no_curve_without_sessions(tmp_path):
-    # Control negativo: un log sin sessionId (el modo sin sesiones) no tiene curva, ni en el plan ni en el .ai.json.
-    # Con --no-inferir-sesiones: la IA-07 (encendida por defecto) le pondría sesiones por userId, y entonces sí
-    # habría curva (lo comprueba tests/test_sesiones.py con la v2)
+    # Control negativo: un log sin sessionId (el modo sin sesiones) no tiene curva, ni en el plan ni en el .ai.json
     line = ('{{"timestamp":"2026-01-01T00:{minute}:00Z","userId":1,"method":"GET",'
             '"endpoint":"/api/x","path":"/api/x","status":200,"durationMs":5}}')
     log = tmp_path / "log.jsonl"
     log.write_text("\n".join(line.format(minute=m) for m in ("00", "10", "20")) + "\n", encoding="utf-8")
-    plan = generate(["--logs", str(log), "--habitual-traffic", "--no-inferir-sesiones"], tmp_path / "plan.jmx")
+    plan = generate(["--logs", str(log), "--habitual-traffic"], tmp_path / "plan.jmx")
     assert CURVE_TESTNAME not in plan.read_text(encoding="utf-8")
     content = json.loads(side_file_path(plan).read_text(encoding="utf-8"))
     assert content["curve"] is None
