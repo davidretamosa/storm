@@ -1,6 +1,7 @@
-"""La capa de IA, encendida por defecto (D-8, Addendas 5 y 6): main.py sin flags = las mejoras explícitas
+"""La capa de IA, encendida por defecto (D-8, Addenda 5): main.py sin flags = las tres mejoras explícitas
 (sin --logs, sin los bodies); --sin-ia = el plan del equipo; --no-<mejora> quita solo esa mejora; una mejora
-explícita manda sobre --sin-ia.
+explícita manda sobre --sin-ia. La cuarta, --inferir-sesiones (IA-07), va apagada por defecto (D-8, Addenda 6):
+la línea del resumen la dice; el resto lo prueba tests/test_sesiones.py.
 """
 import os
 import subprocess
@@ -11,8 +12,8 @@ import pytest
 from bench.tests.support import INPUTS, JAR, ROOT, generate, sha256
 from bench.tests.test_negatiu import EXPECTED
 
-ALL_ON = ["--habitual-traffic", "--visit-groups", "--realistic-bodies", "--inferir-sesiones"]
-IMPROVEMENTS = {"habitual-traffic", "visit-groups", "realistic-bodies", "inferir-sesiones"}
+ALL_ON = ["--habitual-traffic", "--visit-groups", "--realistic-bodies"]
+IMPROVEMENTS = {"habitual-traffic", "visit-groups", "realistic-bodies"}
 
 
 def without_flags(name):
@@ -25,7 +26,7 @@ def has_logs(name):
 
 
 def on_by_default(name):
-    """Las mejoras que se encienden sin flags: todas, salvo los bodies sin --logs."""
+    """Las mejoras que se encienden sin flags: las tres, salvo los bodies sin --logs."""
     return IMPROVEMENTS if has_logs(name) else IMPROVEMENTS - {"realistic-bodies"}
 
 
@@ -56,7 +57,7 @@ def test_default_is_the_explicit_improvements(tmp_path, name):
         assert expected == sorted(ALL_ON)
     else:
         # Sin --logs, los bodies apagados explícitamente: si el defecto los encendiera, el hash cambiaría
-        assert expected == ["--habitual-traffic", "--inferir-sesiones", "--visit-groups"]
+        assert expected == ["--habitual-traffic", "--visit-groups"]
         expected = expected + ["--no-realistic-bodies"]
     explicit_plan = generate(without_flags(name) + expected, tmp_path / "explicit" / "plan.jmx")
     assert sha256(default) == sha256(explicit_plan)
@@ -92,15 +93,13 @@ def test_reference_log_groups_on_by_default(tmp_path):
     # --no-visit-groups lo quita: sin el selector, el plan de las otras dos
     no_groups = generate(REFERENCE + ["--no-visit-groups"], tmp_path / "no" / "plan.jmx")
     assert PICKER not in no_groups.read_text(encoding="utf-8")
-    others = generate(REFERENCE + ["--sin-ia", "--habitual-traffic", "--realistic-bodies", "--inferir-sesiones"],
-                      tmp_path / "o" / "plan.jmx")
+    others = generate(REFERENCE + ["--sin-ia", "--habitual-traffic", "--realistic-bodies"], tmp_path / "o" / "plan.jmx")
     assert sha256(no_groups) == sha256(others)
 
 
 def test_reference_log_explicit_groups_win_over_sin_ia(tmp_path):
     mixed = generate(REFERENCE + ["--sin-ia", "--visit-groups"], tmp_path / "a" / "plan.jmx")
-    only = generate(REFERENCE + ["--visit-groups", "--no-habitual-traffic", "--no-realistic-bodies",
-                                 "--no-inferir-sesiones"],
+    only = generate(REFERENCE + ["--visit-groups", "--no-habitual-traffic", "--no-realistic-bodies"],
                     tmp_path / "b" / "plan.jmx")
     assert mixed.read_text(encoding="utf-8").count(PICKER) == 1
     assert sha256(mixed) == sha256(only)
@@ -111,8 +110,7 @@ def test_reference_log_explicit_groups_win_over_sin_ia(tmp_path):
 @pytest.mark.parametrize("name", sorted(INPUTS))
 def test_explicit_improvement_wins_over_sin_ia(tmp_path, name):
     mixed = generate(without_flags(name) + ["--sin-ia", "--visit-groups"], tmp_path / "a" / "plan.jmx")
-    only = generate(without_flags(name) + ["--visit-groups", "--no-habitual-traffic", "--no-realistic-bodies",
-                                           "--no-inferir-sesiones"],
+    only = generate(without_flags(name) + ["--visit-groups", "--no-habitual-traffic", "--no-realistic-bodies"],
                     tmp_path / "b" / "plan.jmx")
     assert sha256(mixed) == sha256(only)
 
@@ -141,13 +139,15 @@ def test_side_file_by_default_and_not_with_sin_ia(tmp_path, name):
 
 # (e) La línea «Capa de IA: …» del resumen
 @pytest.mark.parametrize("args, expected", [
-    (without_flags("logs+jar+session"), "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones sí"),
+    (without_flags("logs+jar+session"), "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones no"),
     (INPUTS["logs+jar+session"], "Capa de IA: grupos no, bodies no, habitual no, sesiones no"),
-    (without_flags("jar"), "Capa de IA: grupos sí, bodies no, habitual sí, sesiones sí"),
-    (without_flags("jar") + ["--realistic-bodies"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones sí"),
-    (without_flags("logs") + ["--no-visit-groups"], "Capa de IA: grupos no, bodies sí, habitual sí, sesiones sí"),
-    (without_flags("logs") + ["--no-inferir-sesiones"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones no"),
-], ids=["sin-flags", "sin-ia", "jar-solo", "jar-bodies-explicitos", "no-visit-groups", "no-inferir-sesiones"])
+    (without_flags("jar"), "Capa de IA: grupos sí, bodies no, habitual sí, sesiones no"),
+    (without_flags("jar") + ["--realistic-bodies"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones no"),
+    (without_flags("logs") + ["--no-visit-groups"], "Capa de IA: grupos no, bodies sí, habitual sí, sesiones no"),
+    (without_flags("logs") + ["--inferir-sesiones"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones sí"),
+    (INPUTS["logs"] + ["--inferir-sesiones"], "Capa de IA: grupos no, bodies no, habitual no, sesiones sí"),
+], ids=["sin-flags", "sin-ia", "jar-solo", "jar-bodies-explicitos", "no-visit-groups", "inferir-sesiones",
+        "sin-ia-inferir-sesiones"])
 def test_summary_line(tmp_path, args, expected):
     lines = run_main(args, tmp_path / "plan.jmx")
     assert [line for line in lines if line.startswith("Capa de IA: ")] == [expected]
@@ -161,18 +161,16 @@ def test_resolve_ai_flags_rules():
 
     def resolved(logs="x.log", sin_ia=False, **given):
         opts = Namespace(logs=logs, sin_ia=sin_ia, habitual_traffic=None, visit_groups=None,
-                         realistic_bodies=None, inferir_sesiones=None)
+                         realistic_bodies=None, **{})
         for key, value in given.items():
             setattr(opts, key, value)
         resolve_ai_flags(opts)
-        return opts.habitual_traffic, opts.visit_groups, opts.realistic_bodies, opts.inferir_sesiones
+        return opts.habitual_traffic, opts.visit_groups, opts.realistic_bodies
 
-    assert resolved() == (True, True, True, True)
-    assert resolved(logs=None) == (True, True, False, True)
-    assert resolved(logs=None, realistic_bodies=True) == (True, True, True, True)
-    assert resolved(sin_ia=True) == (False, False, False, False)
-    assert resolved(sin_ia=True, visit_groups=True) == (False, True, False, False)
-    assert resolved(visit_groups=False) == (True, False, True, True)
-    assert resolved(sin_ia=True, habitual_traffic=False) == (False, False, False, False)
-    assert resolved(sin_ia=True, inferir_sesiones=True) == (False, False, False, True)
-    assert resolved(inferir_sesiones=False) == (True, True, True, False)
+    assert resolved() == (True, True, True)
+    assert resolved(logs=None) == (True, True, False)
+    assert resolved(logs=None, realistic_bodies=True) == (True, True, True)
+    assert resolved(sin_ia=True) == (False, False, False)
+    assert resolved(sin_ia=True, visit_groups=True) == (False, True, False)
+    assert resolved(visit_groups=False) == (True, False, True)
+    assert resolved(sin_ia=True, habitual_traffic=False) == (False, False, False)

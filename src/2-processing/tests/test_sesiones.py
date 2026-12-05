@@ -157,7 +157,8 @@ def test_reference_log_plan_is_the_same_with_and_without_the_flag(tmp_path):
 
 
 def test_end_to_end_v2_without_sessions(tmp_path):
-    """La variante v2 de la consultora (el log de referencia sin sessionId): las sesiones vuelven."""
+    """La variante v2 de la consultora (el log de referencia sin sessionId): con --inferir-sesiones las sesiones
+    vuelven; sin el flag (apagada por defecto, D-8 Addenda 6), el plan es el de --no-inferir-sesiones."""
     v2 = tmp_path / "v2_sense_sessions.jsonl"
     with open(ROOT / REFERENCE_LOG, encoding="utf-8") as src, open(v2, "w", encoding="utf-8") as dst:
         for line in src:
@@ -166,8 +167,12 @@ def test_end_to_end_v2_without_sessions(tmp_path):
                 row.pop("sessionId", None)
                 dst.write(json.dumps(row) + "\n")
     args = ["--logs", str(v2), "--jar", JAR]
-    on = main_output(args, tmp_path / "on" / "plan.jmx")
+    on = main_output(args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
     off = main_output(args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
+    default = main_output(args, tmp_path / "default" / "plan.jmx")
+    assert sha256(tmp_path / "default" / "plan.jmx") == sha256(tmp_path / "off" / "plan.jmx")
+    assert "Logs: 12811 peticiones, 0 sesiones." in default
+    assert not any(line.startswith("Sesiones inferidas") for line in default)
     inferred = [line for line in on if line.startswith("Sesiones inferidas: ")]
     assert len(inferred) == 1 and inferred[0].startswith(
         "Sesiones inferidas: 6921 peticiones en 244 sesiones (clave user_id); "
@@ -175,12 +180,14 @@ def test_end_to_end_v2_without_sessions(tmp_path):
     assert "Logs: 12811 peticiones, 244 sesiones." in on
     assert "Logs: 12811 peticiones, 0 sesiones." in off
     assert not any(line.startswith("Sesiones inferidas") for line in off)
-    # --sin-ia también la apaga (la prueba en negativo no lo ve: ninguna de sus 5 entradas tiene qué inferir)
+    # Con --sin-ia sigue apagada, y --inferir-sesiones la enciende igual (una mejora explícita manda)
     team = main_output(args + ["--sin-ia"], tmp_path / "team" / "plan.jmx")
     assert "Logs: 12811 peticiones, 0 sesiones." in team
     assert not any(line.startswith("Sesiones inferidas") for line in team)
     assert sha256(tmp_path / "team" / "plan.jmx") == sha256(
         generate(args + ["--sin-ia", "--no-inferir-sesiones"], tmp_path / "team2" / "plan.jmx"))
+    team_on = main_output(args + ["--sin-ia", "--inferir-sesiones"], tmp_path / "team_on" / "plan.jmx")
+    assert "Logs: 12811 peticiones, 244 sesiones." in team_on
     # La curva horaria vuelve (sin sesiones, habitual.py no la puede calcular)
     side_on = json.loads((tmp_path / "on" / "plan.jmx.ai.json").read_text(encoding="utf-8"))
     side_off = json.loads((tmp_path / "off" / "plan.jmx.ai.json").read_text(encoding="utf-8"))

@@ -42,7 +42,7 @@ def resolve_ai_flags(opts) -> None:
     2. Si no, con --sin-ia, False.
     3. Si no, True, salvo los bodies sin --logs: con el .jar solo empeoran el plan.
     """
-    for name in ("habitual_traffic", "visit_groups", "realistic_bodies", "inferir_sesiones"):
+    for name in ("habitual_traffic", "visit_groups", "realistic_bodies"):
         if getattr(opts, name) is not None:
             continue
         if opts.sin_ia:
@@ -98,11 +98,14 @@ def main() -> None:
                            "aprende cuantiles, campos distintos y campos únicos, "
                            "y JMeter corrige cada body justo antes de enviarlo. "
                            "Por defecto: sí con --logs, no con el .jar solo; se apaga con --no-realistic-bodies o --sin-ia")
-    args.add_argument("--inferir-sesiones", action=argparse.BooleanOptionalAction, default=None,
+    # IA-07 va aparte de resolve_ai_flags: apagada por defecto (D-8, Addenda 6)
+    args.add_argument("--inferir-sesiones", action=argparse.BooleanOptionalAction, default=False,
                       help="sesiones inferidas (capa de IA): a las peticiones del log sin sessionId se les pone "
                            "una sesión por usuario (o por client_ip + user_agent), cortada tras 30 min sin "
                            "peticiones o en cada login (--session-endpoint). Las que ya traen sesión no cambian. "
-                           "Por defecto: sí; se apaga con --no-inferir-sesiones o --sin-ia")
+                           "Por defecto: no (D-8, Addenda 6): en el banco de fidelidad con el log sin sesiones (v2) "
+                           "empeora el plan (forma horaria 0,207 contra 0,173 sin ella; bodies 0,252 contra 0,109; "
+                           "17 sesiones contra 86). Se enciende con --inferir-sesiones, también con --sin-ia")
     args.add_argument("--sin-ia", action="store_true",
                       help="apaga las mejoras de la capa de IA: el plan del equipo, byte a byte. "
                            "Por defecto: no. Una mejora pedida explícitamente (p. ej. --visit-groups) manda sobre --sin-ia")
