@@ -95,6 +95,7 @@ def send = { t ->
 T.keySet().each { run(it, "start") }
 sends.each { send(it) }
 out.close()
+new File(dir, "parents.json").text = JsonOutput.toJson(props.get("stormParentOf") ?: [:])
 """
 
 
@@ -195,14 +196,75 @@ def test_three_levels_the_parent_of_the_parent_comes_from_the_middle_child(tmp_p
     assert sent[-1]["params"] == {"ownerId": "100", "petId": "101", "visitId": "102"}
 
 
+VISITS_UNDER = "POST /api/owners/{ownerId}/pets/{petId}/visits"
+
+
 @needs_groovy
-def test_a_log_id_in_a_post_does_not_bring_a_parent_from_another_thread(tmp_path):
-    """C9 del verificador: el petId de POST /api/owners/{ownerId}/pets/{petId}/visits sale de los logs (101) y
-    coincide con el pet 101 que ha creado el hilo A. El owner no sale de stormParentOf (sería el de A): el
-    padre de un hijo nunca sale de otro hilo (T-B7b). B usa su owner, 102, como antes."""
-    visits = "POST /api/owners/{ownerId}/pets/{petId}/visits"
-    sent = run(tmp_path, {"A": [PETS], "B": [visits]}, ["A", "A", "B", "B"],
-               states=STATES + [visits], path_params={visits: {"petId": [[101, 1.0]]}})
-    assert [(s["thread"], s["state"], s["params"]) for s in sent] == [
-        ("A", OWNERS, {}), ("A", PETS, {"ownerId": "100"}), ("B", OWNERS, {}),
-        ("B", visits, {"ownerId": "102", "petId": "101"})]
+def test_a_log_id_that_is_a_live_child_of_another_thread_is_not_used(tmp_path):
+    """C9 (verificador del T-B8 y de la central): el petId de POST /api/owners/{ownerId}/pets/{petId}/visits
+    sale de los logs (101) y coincide con el pet vivo 101 del hilo A. Antes salía con el owner de B (102) o de A:
+    un par mal emparejado, 404, el #4 daba el pet 101 por borrado y A borraba su owner con el pet vivo (500).
+    Ahora ese id no se usa y, sin otro, la petición se salta."""
+    sent = run(tmp_path, {"A": [PETS], "B": [VISITS_UNDER]}, ["A", "A", "B", "B"],
+               states=STATES + [VISITS_UNDER], path_params={VISITS_UNDER: {"petId": [[101, 1.0]]}})
+    assert [(s["thread"], s["state"]) for s in sent] == [("A", OWNERS), ("A", PETS), ("B", OWNERS)]
+
+
+@needs_groovy
+def test_a_child_from_the_logs_takes_its_parent_from_the_logs(tmp_path):
+    """Si el pet sale de los logs (900, no lo ha creado nadie), el owner también sale de los logs (800), no de la
+    sesión (100): el owner de la sesión no tiene pets de los logs."""
+    sent = run(tmp_path, {"A": [VISITS_UNDER]}, ["A"] * 2, states=STATES + [VISITS_UNDER],
+               path_params={VISITS_UNDER: {"petId": [[900, 1.0]], "ownerId": [[800, 1.0]]}})
+    assert [(s["state"], s["params"]) for s in sent] == [
+        (OWNERS, {}), (VISITS_UNDER, {"ownerId": "800", "petId": "900"})]
+
+
+@needs_groovy
+def test_negative_a_child_from_the_logs_without_a_parent_in_the_logs_is_skipped(tmp_path):
+    """El pet de los logs (900) sin ningún owner en los logs: no se usa el owner de la sesión; se salta."""
+    sent = run(tmp_path, {"A": [VISITS_UNDER]}, ["A"] * 2, states=STATES + [VISITS_UNDER],
+               path_params={VISITS_UNDER: {"petId": [[900, 1.0]]}})
+    assert [s["state"] for s in sent] == [OWNERS]
+
+
+@needs_groovy
+def test_negative_the_own_pet_still_goes_with_its_owner(tmp_path):
+    """Control: con un pet de la sesión (101, del owner 100) la visita sale con ese par, aunque los logs traigan
+    otros (900 y 800)."""
+    sent = run(tmp_path, {"A": [PETS, VISITS_UNDER]}, ["A"] * 3, states=STATES + [VISITS_UNDER],
+               path_params={VISITS_UNDER: {"petId": [[900, 1.0]], "ownerId": [[800, 1.0]]}})
+    assert sent[-1]["state"] == VISITS_UNDER and sent[-1]["params"] == {"ownerId": "100", "petId": "101"}
+
+
+def _parents(tmp_path):
+    return json.loads((tmp_path / "parents.json").read_text(encoding="utf-8"))
+
+
+@needs_groovy
+def test_the_parent_registry_forgets_a_deleted_child(tmp_path):
+    """Addenda 1 (memoria): stormParentOf no crece sin fin. Al borrar el pet (DELETE 204) sale del registro,
+    igual que de stormAvailableIds."""
+    sent = run(tmp_path, {"A": [PETS, DEL_PET]}, ["A"] * 3)
+    assert [s["state"] for s in sent] == [OWNERS, PETS, DEL_PET]
+    assert _parents(tmp_path) == {"/api/owners/{ownerId}/pets": {}}
+
+
+@needs_groovy
+def test_the_parent_registry_forgets_a_child_after_a_404(tmp_path):
+    """Y si el pet da 404 (#4: ya no existe), también sale del registro."""
+    sent = run(tmp_path, {"A": [PETS, OWNER_PET]}, ["A"] * 3, forced={OWNER_PET: "404"})
+    assert [s["state"] for s in sent] == [OWNERS, PETS, OWNER_PET]
+    assert _parents(tmp_path) == {"/api/owners/{ownerId}/pets": {}}
+
+
+@needs_groovy
+def test_the_parent_registry_stays_bounded_over_many_children(tmp_path):
+    """20 hilos × 10 vueltas de crear y borrar un pet: el registro acaba vacío (antes, 200 entradas; ~320 bytes
+    cada una, ~320 MB por millón de hijos, scratchpad/v2/atk/mem.groovy del verificador)."""
+    seq = [PETS, DEL_PET] * 10
+    threads = {f"T{i}": list(seq) for i in range(20)}
+    sends = [name for name in threads for _ in range(len(seq) + 1)]
+    sent = run(tmp_path, threads, sends)
+    assert sum(1 for s in sent if s["state"] == DEL_PET and s["code"] == "204") == 200
+    assert _parents(tmp_path) == {"/api/owners/{ownerId}/pets": {}}
