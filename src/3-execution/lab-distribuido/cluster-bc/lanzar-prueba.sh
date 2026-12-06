@@ -12,6 +12,10 @@
 #                Sin la opción, un solo pod de JMeter genera toda la carga (como siempre).
 #                Los recursos de cada worker se eligen con ./desplegar.sh --worker-ram/--worker-cpu;
 #                antes de arrancar se comprueba que caben N (./nodos.sh) y se muestra en qué nodo va cada uno.
+#   --mode M     ramp (por defecto): el escenario de escenarios/*.properties
+#                steps: carga por escalones (Step Load, ../../scenario_generator). El escenario es el
+#                perfil (gentle, standard, fast o custom) y la configuración sale de
+#                steps-output/steps.properties (la escribe el menú: python3 -m scenario_generator.menu)
 set -e
 cd "$(dirname "$0")"
 # En Git Bash (Windows) evita que rutas como pod:/resultados se conviertan a rutas de Windows
@@ -20,6 +24,7 @@ NS=lab-jmeter
 
 # Argumentos: escenario y objetivo por posición; --workers N en cualquier sitio
 NUM_WORKERS=0
+LOAD_MODE=ramp
 HOST=192.168.10.1
 PUERTO=30081
 POSICIONALES=""
@@ -29,6 +34,8 @@ while [ $# -gt 0 ]; do
     --workers=*) NUM_WORKERS="${1#--workers=}"; shift ;;
     --host)      HOST="${2:?Uso: --host IP}"; shift 2 ;;
     --puerto)    PUERTO="${2:?Uso: --puerto N}"; shift 2 ;;
+    --mode)      LOAD_MODE="${2:?Uso: --mode ramp|steps}"; shift 2 ;;
+    --mode=*)    LOAD_MODE="${1#--mode=}"; shift ;;
     *)           POSICIONALES="$POSICIONALES $1"; shift ;;
   esac
 done
@@ -39,11 +46,31 @@ case "$NUM_WORKERS" in
   ''|*[!0-9]*) echo "--workers necesita un número (0 = sin workers)"; exit 1 ;;
 esac
 
-if [ ! -f "escenarios/$ESCENARIO.properties" ]; then
-  echo "No existe el escenario '$ESCENARIO'. Disponibles:"
-  ls escenarios | sed 's/\.properties$//; s/^/  /'
-  exit 1
-fi
+# Generador de escalones (Step Load): en el repo está en src/3-execution/scenario_generator,
+# dos carpetas por encima de esta. En pcb hay que copiarlo igual: junto a lab-distribuido.
+GENERADOR_DIR="$(cd ../.. && pwd)"
+STEP_CONFIG="steps-output/steps.properties"
+# Servicio de parada (parada.yaml): NodePort 30082 del nodo controller (pcb)
+export STORM_PARADA_URL="${STORM_PARADA_URL:-http://192.168.10.2:30082}"
+
+case "$LOAD_MODE" in
+  ramp)
+    if [ ! -f "escenarios/$ESCENARIO.properties" ]; then
+      echo "No existe el escenario '$ESCENARIO'. Disponibles:"
+      ls escenarios | sed 's/\.properties$//; s/^/  /'
+      exit 1
+    fi ;;
+  steps)
+    case "$ESCENARIO" in
+      gentle|standard|fast|custom) ;;
+      *) echo "Perfil de escalones desconocido '$ESCENARIO': usa gentle, standard, fast o custom"; exit 1 ;;
+    esac
+    [ -s "$STEP_CONFIG" ] || { echo "Falta $STEP_CONFIG: créalo con el menú (python3 -m scenario_generator.menu)"; exit 1; }
+    [ -f "$GENERADOR_DIR/scenario_generator/generate_step_jmx.py" ] || {
+      echo "No está el generador de escalones en $GENERADOR_DIR/scenario_generator (cópialo junto a lab-distribuido)"; exit 1; }
+    command -v python3 >/dev/null || { echo "Hace falta python3 para el modo steps"; exit 1; } ;;
+  *) echo "Modo desconocido '$LOAD_MODE': usa ramp o steps"; exit 1 ;;
+esac
 
 # Plan (ConfigMap) y criterios de aprobado. La app no está en este clúster: está en PC A
 # (host y puerto de arriba), así que no se busca su Service como en k8s/.
@@ -69,6 +96,21 @@ echo "App de PC A: http://$HOST:$PUERTO (responde)"
 # Criterios de aprobado (MAX_ERRORES_PCT y MAX_P95_MS)
 . "criterios/$CRITERIOS.properties"
 
+# Escalones: los criterios salen de steps.properties, el Job usa escenarios/normal.properties solo
+# para las propiedades auxiliares (los usuarios los pone el plan generado) y antes de la prueba
+# se configura la autoparada del servicio de parada con esos mismos límites.
+JOB_ESCENARIO="$ESCENARIO"
+if [ "$LOAD_MODE" = steps ]; then
+  JOB_ESCENARIO=normal
+  MAX_ERRORES_PCT=$(sed -n 's/^max_error_percent=//p' "$STEP_CONFIG" | tr -d '\r ')
+  MAX_P95_MS=$(sed -n 's/^max_p95_ms=//p' "$STEP_CONFIG" | tr -d '\r ')
+  [ -n "$MAX_ERRORES_PCT" ] && [ -n "$MAX_P95_MS" ] || { echo "Faltan max_error_percent o max_p95_ms en $STEP_CONFIG"; exit 1; }
+  python3 "$GENERADOR_DIR/scenario_generator/configure_autostop.py" "$STEP_CONFIG" || {
+    echo "No se pudo configurar la autoparada en $STORM_PARADA_URL (¿está desplegada la parada? kubectl -n $NS get pods -l app=parada)"
+    exit 2
+  }
+fi
+
 # Cada prueba guarda sus resultados en su propia carpeta
 ID="$ESCENARIO-$OBJETIVO-$(date +%Y%m%d-%H%M%S)"
 
@@ -80,7 +122,11 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     exit 1
   fi
   # No tiene sentido tener más workers que usuarios (cada worker lleva al menos uno)
-  VUSERS=$(sed -n 's/^vusers=//p' "escenarios/$ESCENARIO.properties" | tr -d '\r ')
+  if [ "$LOAD_MODE" = steps ]; then
+    VUSERS=$(sed -n 's/^max_virtual_users=//p' "$STEP_CONFIG" | tr -d '\r ')
+  else
+    VUSERS=$(sed -n 's/^vusers=//p' "escenarios/$ESCENARIO.properties" | tr -d '\r ')
+  fi
   if [ -n "$VUSERS" ] && [ "$NUM_WORKERS" -gt "$VUSERS" ]; then
     echo "El escenario '$ESCENARIO' tiene $VUSERS usuarios: se usan $VUSERS workers en lugar de $NUM_WORKERS."
     NUM_WORKERS=$VUSERS
@@ -127,6 +173,45 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     sleep 2
   done
   echo "Workers listos: $WORKERS"
+  # Si no han aparecido todos los pedidos, se para: el reparto de la carga cuenta con N
+  LISTOS=$(printf '%s' "$WORKERS" | tr ',' '\n' | grep -c . || true)
+  if [ "$LISTOS" -ne "$NUM_WORKERS" ]; then
+    echo "Solo hay $LISTOS de $NUM_WORKERS workers listos: se cancela la prueba."
+    kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
+    exit 2
+  fi
+fi
+
+# Escalones: se genera el plan por escalones a partir del plan cargado (jmeter-plan-storm) y se
+# publica como otro ConfigMap (storm-step-plan), que es el que monta el Job.
+if [ "$LOAD_MODE" = steps ]; then
+  STEP_BASE=$(mktemp /tmp/storm-base-XXXXXX)
+  STEP_JMX=$(mktemp /tmp/storm-steps-XXXXXX)
+  kubectl -n "$NS" get configmap "$PLAN" -o 'jsonpath={.data.plan\.jmx}' > "$STEP_BASE"
+  [ -s "$STEP_BASE" ] || { echo "No se pudo leer el plan $PLAN del clúster."; rm -f "$STEP_BASE" "$STEP_JMX"; exit 2; }
+  STEP_WORKERS=$NUM_WORKERS
+  [ "$STEP_WORKERS" -eq 0 ] && STEP_WORKERS=1
+  PYTHONPATH="$GENERADOR_DIR" python3 -m scenario_generator.generate_step_jmx \
+    --plan "$STEP_BASE" --config "$STEP_CONFIG" --output "$STEP_JMX" --workers "$STEP_WORKERS"
+  # El plan por escalones lleva una copia de las peticiones por escalón y crece mucho (una prueba
+  # de 1 h con escalones de 60 s pasa de 5 MB): va comprimido, porque un ConfigMap admite como
+  # mucho 1 MiB. Se borra y se crea (no apply: apply guarda una copia en una anotación de 256 KB).
+  gzip -9 -c "$STEP_JMX" > "$STEP_JMX.gz"
+  TAMANO=$(wc -c < "$STEP_JMX.gz")
+  if [ "$TAMANO" -gt 750000 ]; then
+    echo "El plan por escalones ocupa demasiado incluso comprimido ($TAMANO bytes; máximo ~750 KB)."
+    echo "Usa menos escalones: escalones más largos o menos duración máxima."
+    rm -f "$STEP_BASE" "$STEP_JMX" "$STEP_JMX.gz"
+    [ "$NUM_WORKERS" -gt 0 ] && kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
+    exit 2
+  fi
+  kubectl -n "$NS" delete configmap storm-step-plan --ignore-not-found >/dev/null
+  kubectl -n "$NS" create configmap storm-step-plan --from-file=plan.jmx.gz="$STEP_JMX.gz" >/dev/null
+  # Por si ejecutar-y-evaluar.sh ha cambiado desde el último ./desplegar.sh
+  kubectl -n "$NS" create configmap jmeter-scripts --from-file=ejecutar-y-evaluar.sh \
+    --from-file=backend-listener.xml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f "$STEP_BASE" "$STEP_JMX" "$STEP_JMX.gz"
+  PLAN=storm-step-plan
 fi
 
 # El master usa la misma imagen que los workers (la que puso desplegar.sh, con su ETIQUETA)
@@ -135,15 +220,19 @@ POLITICA=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.templat
 
 # Un Job no se puede volver a ejecutar: se borra el anterior y se crea otro
 kubectl -n "$NS" delete job jmeter --ignore-not-found
-sed -e "s/__ESCENARIO__/$ESCENARIO/g" -e "s/__PLAN__/$PLAN/g" -e "s/__HOST__/$HOST/g" -e "s/__ID__/$ID/g" \
+sed -e "s/__LOAD_MODE__/$LOAD_MODE/g" -e "s/__ESCENARIO__/$JOB_ESCENARIO/g" -e "s/__PLAN__/$PLAN/g" -e "s/__HOST__/$HOST/g" -e "s/__ID__/$ID/g" \
     -e "s/__PUERTO__/$PUERTO/g" \
     -e "s/__WORKERS__/$WORKERS/g" \
     -e "s|image: lab-jmeter:latest|image: ${IMAGEN:-lab-jmeter:latest}|" \
     -e "s|imagePullPolicy: Never|imagePullPolicy: ${POLITICA:-Never}|" \
     -e "s/__MAX_ERRORES_PCT__/$MAX_ERRORES_PCT/g" -e "s/__MAX_P95_MS__/$MAX_P95_MS/g" jmeter-job.yaml | kubectl apply -f -
 
-echo "Escenario '$ESCENARIO' contra $OBJETIVO en marcha:"
-grep -v '^#' "escenarios/$ESCENARIO.properties" | grep . | sed 's/^/  /'
+echo "Escenario '$ESCENARIO' ($LOAD_MODE) contra $OBJETIVO en marcha:"
+if [ "$LOAD_MODE" = steps ]; then
+  grep -v '^#' "$STEP_CONFIG" | grep . | sed 's/^/  /'
+else
+  grep -v '^#' "escenarios/$ESCENARIO.properties" | grep . | sed 's/^/  /'
+fi
 IP_CONTROLLER=$(kubectl get nodes -l rol=controller -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 echo "Dashboard: http://$IP_CONTROLLER:30000/d/lab-jmeter-k8s"
 kubectl -n "$NS" wait --for=condition=ready pod -l job-name=jmeter --timeout=120s >/dev/null 2>&1 || true

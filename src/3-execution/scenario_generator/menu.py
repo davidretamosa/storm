@@ -11,7 +11,13 @@ from .export_config import export_config
 
 
 ROOT = Path(__file__).resolve().parent.parent
-K8S_DIR = ROOT / "k8s"
+
+# Laboratorio donde se lanzan las pruebas (su lanzar-prueba.sh). Por defecto, el lab distribuido
+# (en el repo, src/3-execution/lab-distribuido/cluster-bc; en pcb, junto a esta carpeta).
+# Se puede cambiar con STORM_LAB_DIR (y el objetivo con STORM_TARGET).
+LAB_DIR = Path(
+    os.environ.get("STORM_LAB_DIR", ROOT / "lab-distribuido" / "cluster-bc")
+).expanduser().resolve()
 
 
 # Continuous Ramp profiles
@@ -95,7 +101,8 @@ def get_baseline():
     if jmx:
         path = Path(jmx).expanduser().resolve()
     else:
-        path = K8S_DIR.parent / "lab-jmeter" / "jmeter" / "plan.jmx"
+        # El plan cargado con ./cargar-plan.sh
+        path = LAB_DIR / "planes" / "storm.jmx"
 
     if not path.is_file():
         raise ValueError(
@@ -116,7 +123,7 @@ def run_test(mode, scenario, workers=0):
     """
 
     target = os.environ.get(
-        "STORM_TARGET", "storm"
+        "STORM_TARGET", "externo"
     )
 
     command = [
@@ -136,7 +143,7 @@ def run_test(mode, scenario, workers=0):
     try:
         result = subprocess.run(
             command,
-            cwd=K8S_DIR,
+            cwd=LAB_DIR,
             check=False
         )
 
@@ -432,7 +439,7 @@ def select_steps():
         )
 
         target = os.environ.get(
-            "STORM_TARGET", "storm"
+            "STORM_TARGET", "externo"
         )
 
         print(f"\nTarget: {target}")
@@ -448,7 +455,7 @@ def select_steps():
 
         try:
             output = (
-                ROOT / "steps-output" / "steps.properties"
+                LAB_DIR / "steps-output" / "steps.properties"
             )
 
             export_config(

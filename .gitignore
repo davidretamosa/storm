@@ -35,6 +35,7 @@ src/3-execution/k8s/resultados/
 # resultados, planes generados e imágenes exportadas (.tar) no se suben
 src/3-execution/lab-distribuido/**/resultados/
 src/3-execution/lab-distribuido/**/planes/
+src/3-execution/lab-distribuido/**/steps-output/
 src/3-execution/lab-distribuido/**/*.tar
 src/3-execution/lab-distribuido/**/*token*
 src/3-execution/lab-distribuido/**/.env

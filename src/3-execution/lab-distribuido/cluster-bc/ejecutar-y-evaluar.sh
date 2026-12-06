@@ -21,11 +21,17 @@ mkdir -p "$RESULTADOS"
 # JMeter ejecuta una copia del plan (/test es de solo lectura) con los ajustes de abajo
 PLAN=/test/plan.jmx
 COPIA=/tmp/plan.jmx
-cp "$PLAN" "$COPIA"
+# Los planes por escalones (--mode steps) llegan comprimidos (plan.jmx.gz): se descomprimen aquí
+ORIGEN=$PLAN
+if [ -f /test/plan.jmx.gz ]; then
+  ORIGEN=/tmp/plan-original.jmx
+  gunzip -c /test/plan.jmx.gz > "$ORIGEN"
+fi
+cp "$ORIGEN" "$COPIA"
 
 # Si el plan no envía métricas a InfluxDB (los generados por 2-processing no lo hacen),
 # se inserta el Backend Listener justo después del TestPlan.
-if ! grep -q "<BackendListener" "$PLAN"; then
+if ! grep -q "<BackendListener" "$ORIGEN"; then
   echo "El plan no envía métricas a Grafana: se añade el Backend Listener (backend-listener.xml)."
   awk -v bloque=/scripts/backend-listener.xml '
     { print }
@@ -33,7 +39,7 @@ if ! grep -q "<BackendListener" "$PLAN"; then
       while ((getline linea < bloque) > 0) if (dentro || linea ~ /<BackendListener/) { dentro = 1; print linea }
       tras_testplan = 0
     }
-    /<\/TestPlan>/ { tras_testplan = 1 }' "$PLAN" > "$COPIA"
+    /<\/TestPlan>/ { tras_testplan = 1 }' "$ORIGEN" > "$COPIA"
 fi
 
 # Los planes de 2-processing esperan entre petición y petición la pausa observada en los
@@ -66,7 +72,13 @@ for arg in "$@"; do
   ANTERIOR="$arg"
 done
 
-if [ "$NUM_WORKERS" -gt 0 ]; then
+if [ "$NUM_WORKERS" -gt 0 ] && [ "${LOAD_MODE:-ramp}" = steps ]; then
+  # Escalones: el plan generado ya reparte los usuarios de cada escalón entre los workers.
+  # Cada worker busca su IP (POD_IP) en storm.worker.ips para saber qué parte le toca.
+  echo "Escalones en modo distribuido: $NUM_WORKERS workers ($WORKERS)"
+  set -- "$@" -R "$WORKERS" "-Gstorm.worker.ips=$(printf '%s' "$WORKERS" | tr ',' ';')" \
+    "-Djava.rmi.server.hostname=$POD_IP" -Jclient.rmi.localport=60000 -Jserver.rmi.ssl.disable=true
+elif [ "$NUM_WORKERS" -gt 0 ]; then
   # Cada worker ejecuta el escenario entero: los usuarios del escenario son el total y se
   # reparten (redondeando hacia arriba) para que la carga sea la misma con 1 o con N workers.
   TOTAL=$(sed -n 's/^vusers=//p' "$FICHERO_ESCENARIO" | tr -d '\r ')

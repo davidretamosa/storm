@@ -36,6 +36,9 @@ def test_export_config(tmp_path):
         "pause_factor": "1.0",
         "max_test_duration": "3600",
         "max_virtual_users": "100",
+        "auto_stop_enabled": "true",
+        "max_error_percent": "5.0",
+        "max_p95_ms": "1000",
     }
 
 
