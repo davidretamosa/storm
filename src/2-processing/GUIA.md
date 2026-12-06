@@ -80,6 +80,8 @@ A partir de aquí **nadie vuelve a leer el archivo de log**: todos trabajan con 
 
 Columnas que **nadie usa todavía**: `request_id`, `user_id`, `status`, `duration_ms`, `request_size_bytes`, `response_size_bytes`. Se guardan para el futuro (evaluar resultados, errores…).
 
+> **Ahora (rama de la capa de IA):** `status` lo usa siempre `markov.py` (transiciones por código HTTP); con el tráfico habitual, los grupos de visita y los bodies realistas (por defecto; se apagan con `--no-…` o `--sin-ia`) sirve además para quedarse con las 2xx, contar los 4xx/5xx y describir las sesiones. `duration_ms` lo usa `think_time.py` (pausas netas, si el log marca `timestampKind`) y `--habitual-traffic` (p50/p95 de cada petición). `user_id` lo usa `--session` (con qué usuarios se inicia sesión). Siguen sin usarse `request_id`, `request_size_bytes` y `response_size_bytes`. Ver `README.md`, sección 7.
+
 ### Quién recibe **lo aprendido**
 
 | Código | Recibe | Devuelve |
@@ -303,6 +305,9 @@ Cuando decidáis una, apuntad la decisión aquí y pasadla a la [sección 7](#7-
 | **b) Generar el body desde el DTO del `.jar`** | Sabemos sus campos y tipos (`DepositRequest` → `amount: BigDecimal`) → generamos valores por tipo (números entre 1 y 100, textos `"test"`, ids = valores vistos en otros endpoints…) |
 
 **Recomendación:** b). Es la forma más clara de que el `.jar` aporte algo al `.jmx`.
+
+> **Ahora:** con los bodies realistas (por defecto con `--logs`; se apagan con `--no-realistic-bodies` o `--sin-ia`) y `--jar`, las peticiones sin campos en los logs salen del DTO del `.jar`, con valores sintéticos que respetan sus validaciones estándar (`traffic_model/dto_bodies.py`; `README.md`, sección 7).
+
 **Hay que decidir también:** qué valores por defecto usar para cada tipo (número, texto, fecha, booleano).
 
 ### D4. Correlación entre peticiones
@@ -346,6 +351,8 @@ Cuando decidáis una, apuntad la decisión aquí y pasadla a la [sección 7](#7-
 
 **Recomendación:** b) en una segunda versión. Hay que confirmar con `3-execution` si pueden instalar plugins de JMeter.
 
+> **Ahora:** por defecto (se apaga con `--no-habitual-traffic` o `--sin-ia`) el plan lleva la curva horaria del log, sin plugins (un temporizador Groovy), apagada salvo `-Jcurva_horaria=1` (el escenario `habitual` del laboratorio) (`traffic_model/habitual.py`, `templates/hourly_curve.groovy`; `README.md`, sección 7).
+
 ### D7. Peticiones con error en los logs
 
 **Problema.** Los logs incluyen peticiones que fallaron (400 sin saldo, 404 cuenta inexistente). Ahora **se incluyen en el modelo**: el `.jmx` también reproducirá esos errores.
@@ -356,6 +363,8 @@ Cuando decidáis una, apuntad la decisión aquí y pasadla a la [sección 7](#7-
 | **b) Quitarlas** | El `.jmx` solo hace peticiones "correctas"; los errores en la prueba indicarían fallos de la app |
 
 **Recomendación:** a), pero dejarlo explicado en la presentación. Afecta a `parser.py` (filtrar por `status`).
+
+> **Ahora:** con `--sin-ia` se sigue con a). Por defecto (se apagan con `--no-habitual-traffic` y `--no-realistic-bodies`), los `{id}` de las rutas y los bodies salen solo de las peticiones 2xx (`traffic_model/status_filter.py`); la cadena de Markov sigue incluyendo los errores (`README.md`, sección 7).
 
 ### D8. Qué es "la IA" y cómo la presentamos
 
@@ -368,6 +377,8 @@ Cuando decidáis una, apuntad la decisión aquí y pasadla a la [sección 7](#7-
 | **c) Añadir ML** | P. ej. agrupar usuarios por comportamiento (clustering) para tener varios tipos de usuario |
 
 **Recomendación:** a) para la primera versión; c) es una mejora natural (tipos de usuario: "el que solo consulta", "el que transfiere"…).
+
+> **Ahora:** la c) la cubren los grupos de visita, por defecto (se apagan con `--no-visit-groups` o `--sin-ia`): agrupa las sesiones con KMeans (scikit-learn) y hace un modelo por grupo si predicen mejor que una sola cadena (`traffic_model/visit_groups.py`; `README.md`, sección 7).
 
 ### Hecho: inicio de sesión (antes "autenticación", P2)
 

@@ -65,17 +65,6 @@ for arg in "$@"; do
 done
 
 if [ "$NUM_WORKERS" -gt 0 ]; then
-  if [ "${LOAD_MODE:-ramp}" = steps ]; then
-    WORKER_IPS=$(printf '%s' "$WORKERS" | tr ',' ';')
-    echo "Step Load distribuït: $NUM_WORKERS workers"
-    echo "IPs: $WORKER_IPS"
-    set -- "$@" -R "$WORKERS" \
-      "-Gstorm.worker.ips=$WORKER_IPS" \
-      "-Djava.rmi.server.hostname=$POD_IP" \
-      -Jclient.rmi.localport=60000 \
-      -Jserver.rmi.ssl.disable=true
-  else
-
   # Cada worker ejecuta el escenario entero: los usuarios del escenario son el total y se
   # reparten (redondeando hacia arriba) para que la carga sea la misma con 1 o con N workers.
   TOTAL=$(sed -n 's/^vusers=//p' "$FICHERO_ESCENARIO" | tr -d '\r ')
@@ -83,23 +72,12 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
   echo "Modo distribuido: $NUM_WORKERS workers ($WORKERS); $TOTAL usuarios en total, $POR_WORKER en cada uno."
   # -R: a quién mandar la prueba. El resto, igual que con los 3 PCs: la IP del master para
   # que los workers le devuelvan los resultados, puerto de vuelta fijo y RMI sin SSL.
-    set -- "$@" -R "$WORKERS" "-Gvusers=$POR_WORKER" \
+  set -- "$@" -R "$WORKERS" "-Gvusers=$POR_WORKER" \
     "-Djava.rmi.server.hostname=$POD_IP" -Jclient.rmi.localport=60000 -Jserver.rmi.ssl.disable=true
 fi
 
-fi
-
 jmeter "$@" || { echo "JMeter ha terminado con error: no se puede evaluar la prueba."; exit 2; }
-if [ -f "$RESULTADOS/abortada.txt" ]; then
-  echo "VEREDICTO: PRUEBA ABORTADA"
-  cat "$RESULTADOS/abortada.txt"
-  exit 3
-fi
-
-[ -s "$JTL" ] || {
-  echo "La prueba no ha generado resultados."
-  exit 2
-}
+[ -s "$JTL" ] || { echo "La prueba no ha generado resultados."; exit 2; }
 
 evaluar() {
   TIEMPOS=/tmp/tiempos.txt
@@ -160,6 +138,12 @@ evaluar() {
 
 # La evaluación se guarda junto a los resultados y se muestra en el log del pod
 evaluar > "$VEREDICTO"
+# Prueba parada a mano, con el botón rojo o por una alerta: quien la para deja abortada.txt.
+# Se evalúa lo que dio tiempo a medir, pero no cuenta como superada porque no se completó.
+if [ -f "$RESULTADOS/abortada.txt" ]; then
+  PARADA=$(cat "$RESULTADOS/abortada.txt")
+  sed -i "s/^VEREDICTO: .*/VEREDICTO: PRUEBA ABORTADA (parada $PARADA)/" "$VEREDICTO"
+fi
 echo
 cat "$VEREDICTO"
 grep -q "VEREDICTO: PRUEBA SUPERADA" "$VEREDICTO"

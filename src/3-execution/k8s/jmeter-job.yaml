@@ -28,8 +28,6 @@ spec:
           imagePullPolicy: Never
           command: ["sh", "/scripts/ejecutar-y-evaluar.sh"]
           env:
-            - name: LOAD_MODE
-              value: "__LOAD_MODE__"
             - name: MAX_ERRORES_PCT
               value: "__MAX_ERRORES_PCT__"
             - name: MAX_P95_MS
