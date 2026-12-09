@@ -17,7 +17,8 @@ transiciones por código HTTP) con las mismas funciones de la cadena, pero solo 
 grupo. Las transiciones por código solo se guardan si tienen al menos MIN_STATUS_CASES casos.
 
 La función que usa main.py (por defecto; se apaga con --no-visit-groups o --sin-ia) es find_visit_groups(), y describe() es el texto
-que escribe. Si el log no tiene sesiones no se hacen grupos: el plan es el de la cadena.
+que escribe. Si el log no tiene sesiones no se hacen grupos: el plan es el de la cadena. La pseudosesión ""
+(sessionId vacío) no cuenta como sesión, como en traffic_model/habitual.py.
 """
 from collections import Counter
 from itertools import combinations
@@ -51,13 +52,24 @@ RATE_4XX = "<taxa_4xx>"
 CREATES = "<crea>"
 
 
+def _session_rows(df):
+    """True en las filas que tienen sesión: session_id no nulo y no vacío.
+
+    La pseudosesión "" (los login y logout de la bankapp sin --session) no es una visita: queda fuera,
+    como en habitual.concurrency_curve. Si entrara, sería un grupo de una sola «sesión» con todas esas
+    peticiones.
+    """
+    ids = df["session_id"]
+    return ids.notna() & (ids.astype("object") != "")
+
+
 def has_sessions(df):
-    """True si el log tiene al menos una petición con sessionId (sin lanzar nada si no)."""
+    """True si el log tiene al menos una petición con sessionId no vacío (sin lanzar nada si no)."""
     return (
         df is not None
         and not df.empty
         and "session_id" in df.columns
-        and bool(df["session_id"].notna().any())
+        and bool(_session_rows(df).any())
     )
 
 
@@ -71,8 +83,8 @@ def session_table(df):
     - names: una columna por petición (cuántas veces la hace, en orden alfabético) y después
       <longitud>, <pausa_log>, <taxa_4xx> y <crea>.
     """
-    # Las peticiones sin sessionId quedan fuera (get_steps solo quita los nulos: "" es una sesión)
-    steps = get_steps(df)
+    # Las peticiones sin sessionId quedan fuera, y también la pseudosesión "" (get_steps solo quita los nulos)
+    steps = get_steps(df[_session_rows(df)])
     ids = list(steps["session_id"].unique())
     by_session = steps.groupby("session_id", sort=False)
 
@@ -212,7 +224,7 @@ def merge_alike(labels, sequences, threshold=SAME_NAVIGATION, min_size=MIN_GROUP
                 return labels, merges
             js, other = min((distance[tuple(sorted((small, group)))], group) for group in groups if group != small)
             i, j = small, other
-            why = f"demasiado pequeño ({sizes[small]} sesiones)"
+            why = f"demasiado pequeño ({sizes[small]} {'sesión' if sizes[small] == 1 else 'sesiones'})"
 
         # El grande se queda el número; si tienen el mismo tamaño, el número más bajo
         if sizes[i] > sizes[j] or (sizes[i] == sizes[j] and i < j):
@@ -228,14 +240,17 @@ def group_labels(df, ids, seed=SEED):
     """El agrupamiento (KMeans) y las reglas 1 y 2, solo con las sesiones de `ids`.
 
     Las columnas de la tabla salen solo de esas sesiones: nada de las demás.
-    Devuelve ({sesión: grupo}, {"k", "silhouettes", "merges"}).
+    Devuelve ({sesión: grupo}, {"k", "silhouettes", "merges", "distinct"}), con distinct = cuántas filas
+    diferentes tiene la tabla (para el motivo de un solo grupo: con k = 1 y más de una fila diferente, las
+    sesiones no son iguales, son muy pocas).
     """
     sub = df[df["session_id"].isin(set(ids))]
     names_ids, sequences, matrix, _ = session_table(sub)
     found, k, silhouettes = cluster_sessions(matrix, seed=seed)
     labels = {session: int(label) for session, label in zip(names_ids, found)}
     labels, merges = merge_alike(labels, sequences)
-    return labels, {"k": k, "silhouettes": silhouettes, "merges": merges}
+    distinct = int(len(np.unique(matrix, axis=0)))
+    return labels, {"k": k, "silhouettes": silhouettes, "merges": merges, "distinct": distinct}
 
 
 def log_likelihood(sequence, model):
@@ -295,8 +310,8 @@ def find_visit_groups(df, chain=None):
 
     - groups: {session_id: grupo}, con los grupos numerados de 0 (el más grande) en adelante;
       si dos tienen el mismo tamaño, va antes el que aparece antes en el log.
-    - report: {"sessions", "sizes"}; si se ha agrupado, también "k", "silhouettes" y "merges"
-      (las fusiones de las reglas 1 y 2); si ha pasado por la puerta, "heldout_gain" (la ganancia de
+    - report: {"sessions", "sizes"}; si se ha agrupado, también "k", "silhouettes", "merges"
+      (las fusiones de las reglas 1 y 2) y "distinct" (las filas diferentes de la tabla); si ha pasado por la puerta, "heldout_gain" (la ganancia de
       cada trozo); y, con un solo grupo o ninguno, "one_group" (el motivo).
 
     `chain` son los argumentos de build_markov_model del plan, para la puerta de validación.
@@ -305,8 +320,8 @@ def find_visit_groups(df, chain=None):
     if not has_sessions(df):
         return {}, {"sessions": 0, "one_group": "el log no tiene sesiones"}
 
-    # Las sesiones por orden de aparición (como en session_table)
-    ids = list(get_steps(df)["session_id"].unique())
+    # Las sesiones por orden de aparición (como en session_table): sin la pseudosesión ""
+    ids = list(get_steps(df[_session_rows(df)])["session_id"].unique())
     report = {"sessions": len(ids)}
 
     if len(ids) < 2 * FOLDS:
@@ -321,9 +336,16 @@ def find_visit_groups(df, chain=None):
                 labels = dict.fromkeys(ids, 0)
                 report["one_group"] = "los grupos no predicen mejor las visitas nuevas que un solo modelo"
         elif info["k"] == 1:
-            report["one_group"] = "todas las sesiones son iguales"
+            # k = 1 sale con una sola fila diferente (todas iguales) o con muy pocas sesiones (la silueta
+            # pide k <= sesiones - 1): con 2 sesiones diferentes no son iguales
+            if info["distinct"] <= 1:
+                report["one_group"] = "todas las sesiones son iguales"
+            else:
+                report["one_group"] = "hay muy pocas sesiones para agruparlas"
         elif all(merge["why"] == "navegan igual" for merge in info["merges"]):
             report["one_group"] = "los grupos navegan igual"
+        elif all(merge["why"].startswith("demasiado pequeño") for merge in info["merges"]):
+            report["one_group"] = "los grupos son demasiado pequeños"
         else:
             report["one_group"] = "los grupos navegan igual o son demasiado pequeños"
 

@@ -1,6 +1,7 @@
 """La capa de IA, encendida por defecto (D-8, Addenda 5): main.py sin flags = las tres mejoras explícitas
 (sin --logs, sin los bodies); --sin-ia = el plan del equipo; --no-<mejora> quita solo esa mejora; una mejora
-explícita manda sobre --sin-ia.
+explícita manda sobre --sin-ia. La cuarta, --inferir-sesiones (IA-07), va apagada por defecto (D-8, Addenda 6):
+la línea del resumen la dice; el resto lo prueba tests/test_sesiones.py.
 """
 import os
 import subprocess
@@ -138,12 +139,15 @@ def test_side_file_by_default_and_not_with_sin_ia(tmp_path, name):
 
 # (e) La línea «Capa de IA: …» del resumen
 @pytest.mark.parametrize("args, expected", [
-    (without_flags("logs+jar+session"), "Capa de IA: grupos sí, bodies sí, habitual sí"),
-    (INPUTS["logs+jar+session"], "Capa de IA: grupos no, bodies no, habitual no"),
-    (without_flags("jar"), "Capa de IA: grupos sí, bodies no, habitual sí"),
-    (without_flags("jar") + ["--realistic-bodies"], "Capa de IA: grupos sí, bodies sí, habitual sí"),
-    (without_flags("logs") + ["--no-visit-groups"], "Capa de IA: grupos no, bodies sí, habitual sí"),
-], ids=["sin-flags", "sin-ia", "jar-solo", "jar-bodies-explicitos", "no-visit-groups"])
+    (without_flags("logs+jar+session"), "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones no"),
+    (INPUTS["logs+jar+session"], "Capa de IA: grupos no, bodies no, habitual no, sesiones no"),
+    (without_flags("jar"), "Capa de IA: grupos sí, bodies no, habitual sí, sesiones no"),
+    (without_flags("jar") + ["--realistic-bodies"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones no"),
+    (without_flags("logs") + ["--no-visit-groups"], "Capa de IA: grupos no, bodies sí, habitual sí, sesiones no"),
+    (without_flags("logs") + ["--inferir-sesiones"], "Capa de IA: grupos sí, bodies sí, habitual sí, sesiones sí"),
+    (INPUTS["logs"] + ["--inferir-sesiones"], "Capa de IA: grupos no, bodies no, habitual no, sesiones sí"),
+], ids=["sin-flags", "sin-ia", "jar-solo", "jar-bodies-explicitos", "no-visit-groups", "inferir-sesiones",
+        "sin-ia-inferir-sesiones"])
 def test_summary_line(tmp_path, args, expected):
     lines = run_main(args, tmp_path / "plan.jmx")
     assert [line for line in lines if line.startswith("Capa de IA: ")] == [expected]
