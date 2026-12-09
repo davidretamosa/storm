@@ -234,11 +234,11 @@ def main() -> None:
       f"{len(query_params)} con parámetros de consulta; "
       f"{len(bodies)} con cuerpo JSON.")
     print(f"Correlación: {len(correlation['creates'])} peticiones crean algo; sus ids se reutilizan en la sesión.")
-    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba
+    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba; la visita sigue
     sin_origen = unlinked_params(model, correlation, path_params)
     if sin_origen:
-        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree) "
-              "y se saltarán en la prueba:")
+        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree). "
+              "En la prueba se saltan solo estas peticiones y la visita sigue con otra:")
         for state in sin_origen:
             print(f"   - {state}")
 

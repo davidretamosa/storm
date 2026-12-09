@@ -57,6 +57,14 @@ try {
             }
         }
     }
+    // Y las referencias niadas ("pet": {"id": …}): markov_common.groovy las pone siempre (el id de la sesión o
+    // uno disponible); si no tiene ninguno, la petición se salta y no llega aquí. Así que todas están fijadas.
+    def nestedLinks = model?.correlation?.nested_body_resources?.get(state)
+    if (nestedLinks) {
+        nestedLinks.each { field, link ->
+            fixed << field
+        }
+    }
 
     // 1. Números: CDF inversa con los cuantiles (interpolación lineal entre dos cuantiles seguidos)
     (rule.numbers ?: [:]).each { name, spec ->
