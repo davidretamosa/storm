@@ -7,12 +7,16 @@ Uso (desde src/2-processing):
     python main.py --logs logs/access.log --output output/plan.jmx --host bankapp --port 8080
 """
 import argparse
+import sys
 
 import numpy as np
 
 from jar_parser.parser import compare_with_logs, parse_jar, read_jar_classes
 from jmx_generator.generator import generate_jmx
-from log_parser.parser import parse_logs
+from log_parser.mapeo import MapaError
+from log_parser.universal import (LecturaError, add_to_side_file, describe_improvements, describe_reading,
+                                  empty_error, few_warning, improvements_report, no_states_error,
+                                  read_logs_report)
 from traffic_model.body_rules import hide_unique_values, learn_body_rules
 from traffic_model.correlation import build_correlation, strip_own_ids, unlinked_params
 from traffic_model.habitual import concurrency_curve, write_side_file
@@ -21,6 +25,7 @@ from traffic_model.markov import build_markov_model
 from traffic_model.payloads import build_body_models, build_path_params, build_query_params
 from traffic_model.scaling import predict_traffic_scale
 from traffic_model.session import build_session_config, remove_session_requests
+from traffic_model.sesiones import describe_inference, infer_sessions
 from traffic_model.think_time import add_default_pauses, build_think_times
 from traffic_model.visit_groups import build_group_models, describe, describe_models, find_visit_groups
 from traffic_model.headers import build_header_models
@@ -56,7 +61,7 @@ def ai_summary(opts) -> str:
     """La línea del resumen con el estado de la capa de IA."""
     yes_no = lambda on: "sí" if on else "no"
     return (f"Capa de IA: grupos {yes_no(opts.visit_groups)}, bodies {yes_no(opts.realistic_bodies)}, "
-            f"habitual {yes_no(opts.habitual_traffic)}")
+            f"habitual {yes_no(opts.habitual_traffic)}, sesiones {yes_no(opts.inferir_sesiones)}")
 
 
 def main() -> None:
@@ -97,9 +102,24 @@ def main() -> None:
                            "aprende cuantiles, campos distintos y campos únicos, "
                            "y JMeter corrige cada body justo antes de enviarlo. "
                            "Por defecto: sí con --logs, no con el .jar solo; se apaga con --no-realistic-bodies o --sin-ia")
+    # IA-07 va aparte de resolve_ai_flags: apagada por defecto (D-8, Addenda 6)
+    args.add_argument("--inferir-sesiones", action=argparse.BooleanOptionalAction, default=False,
+                      help="sesiones inferidas (capa de IA): a las peticiones del log sin sessionId se les pone "
+                           "una sesión por usuario (o por client_ip + user_agent), cortada tras 30 min sin "
+                           "peticiones o en cada login (--session-endpoint). Las que ya traen sesión no cambian. "
+                           "Por defecto: no (D-8, Addenda 6): en el banco de fidelidad con el log sin sesiones (v2) "
+                           "empeora el plan (forma horaria 0,207 contra 0,173 sin ella; bodies 0,252 contra 0,109; "
+                           "17 sesiones contra 86). Se enciende con --inferir-sesiones, también con --sin-ia")
     args.add_argument("--sin-ia", action="store_true",
-                      help="apaga las tres mejoras de la capa de IA: el plan del equipo, byte a byte. "
+                      help="apaga las mejoras de la capa de IA: el plan del equipo, byte a byte. "
                            "Por defecto: no. Una mejora pedida explícitamente (p. ej. --visit-groups) manda sobre --sin-ia")
+    # T-L: lector universal (apagado por defecto, fuera de resolve_ai_flags: --sin-ia no lo toca)
+    args.add_argument("--lector-universal", action=argparse.BooleanOptionalAction, default=False,
+                      help="detecta el formato del log y lee también access logs de texto (Apache, Nginx, Tomcat) "
+                           "y CSV con cabecera. Por defecto: no (se lee como siempre: JSON del equipo y OTel)")
+    args.add_argument("--mapa-campos",
+                      help="fichero .yaml o .json que dice qué campo del log es cada dato, para un formato "
+                           "desconocido (ejemplo: samples/mapa_campos_ejemplo.yaml); implica --lector-universal")
     opts = args.parse_args()
     resolve_ai_flags(opts)
 
@@ -111,9 +131,30 @@ def main() -> None:
 
     print("--- 1. LECTURA ---")
     df_logs = None
+    lectura = None
     if opts.logs:
-        df_logs = parse_logs(opts.logs)
+        # T-L: lectura por log_parser/universal.py, con diagnóstico; nunca un plan vacío en silencio
+        try:
+            df_logs, lectura = read_logs_report(opts.logs, opts.lector_universal, opts.mapa_campos)
+        except MapaError as error:
+            print(f"ERROR en --mapa-campos: {error}", file=sys.stderr)
+            sys.exit(2)
+        except LecturaError as error:
+            print(error, file=sys.stderr)
+            sys.exit(2)
+        if lectura["peticiones"] == 0:
+            print(empty_error(lectura), file=sys.stderr)
+            sys.exit(2)
+        # Capa de IA (IA-07): sesiones para las peticiones que el log trae sin sessionId
+        if opts.inferir_sesiones:
+            df_logs, inferred = infer_sessions(df_logs, login_endpoints=[opts.session_endpoint])
+            print(f"Sesiones inferidas: {describe_inference(inferred)}")
         print(f"Logs: {len(df_logs)} peticiones, {df_logs['session_id'].nunique()} sesiones.")
+        for line in describe_reading(lectura):
+            print(line)
+        warning = few_warning(lectura)
+        if warning:
+            print(warning)
 
     endpoints = None
     if opts.jar:
@@ -142,8 +183,13 @@ def main() -> None:
     print("--- 2. MODELADO DEL TRÁFICO ---")
     model = build_markov_model(df_logs, opts.min_probability, opts.max_steps,
                                endpoints=endpoints, jar_weight=opts.jar_weight)
+    # T-L: nunca un plan vacío en silencio, tampoco cuando no queda nada que modelar
+    if lectura is not None and not model["states"]:
+        print(no_states_error(lectura), file=sys.stderr)
+        sys.exit(2)
     think_times = add_default_pauses(build_think_times(df_logs), model, pause_range(opts.default_pause))
     visit_groups = None
+    report = None
     if opts.visit_groups:
         chain = {"min_probability": opts.min_probability, "endpoints": endpoints, "jar_weight": opts.jar_weight}
         groups, report = find_visit_groups(df_logs, chain)
@@ -166,6 +212,7 @@ def main() -> None:
     print(f"{len(header_models)} peticiones con cabeceras HTTP.")
     bodies = build_body_models(df_logs, endpoints, only_2xx=opts.realistic_bodies)
     dto_unique = {}
+    replaced = []
     if opts.realistic_bodies and opts.jar:
         replaced, dto_unique = add_dto_bodies(bodies, df_logs, endpoints, read_jar_classes(opts.jar))
         print(f"Bodies realistas: {len(replaced)} peticiones con el body del DTO del .jar.")
@@ -187,13 +234,18 @@ def main() -> None:
       f"{len(query_params)} con parámetros de consulta; "
       f"{len(bodies)} con cuerpo JSON.")
     print(f"Correlación: {len(correlation['creates'])} peticiones crean algo; sus ids se reutilizan en la sesión.")
-    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba
+    # Cobertura: las peticiones con {id} sin origen se saltan durante la prueba; la visita sigue
     sin_origen = unlinked_params(model, correlation, path_params)
     if sin_origen:
-        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree) "
-              "y se saltarán en la prueba:")
+        print(f"AVISO de cobertura: {len(sin_origen)} peticiones tienen un {{id}} sin origen (ni logs ni un POST que lo cree). "
+              "En la prueba se saltan solo estas peticiones y la visita sigue con otra:")
         for state in sin_origen:
             print(f"   - {state}")
+
+    # T-L: diagnóstico de mejoras (si se han aplicado, si cambian el plan y por qué)
+    mejoras = improvements_report(opts, df_logs, endpoints, report, visit_groups, body_rules, replaced, curve,
+                                  path_params)
+    print(describe_improvements(mejoras))
 
     print("--- 3. GENERACIÓN DEL ESCENARIO ---")
     generate_jmx(
@@ -208,6 +260,7 @@ def main() -> None:
     print(f"Plan generado: {opts.output}")
     if opts.habitual_traffic:
         side_file = write_side_file(opts.output, df_read, curve)
+        add_to_side_file(side_file, {"lectura": lectura, "mejoras": mejoras})
         print(f"Tráfico habitual: {side_file}")
     print(ai_summary(opts))
 
