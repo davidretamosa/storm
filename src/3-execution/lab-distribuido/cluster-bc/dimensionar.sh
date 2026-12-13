@@ -328,7 +328,7 @@ BEGIN {
   k = nn; tam(k)                                             # un worker por nodo
   printf "✗ Not enough: you would need %d worker(s) with %s and %s CPU (one per node),\n", k, gb(ram_w), cpus(cpu_w)
   printf "  and you have %s and %s CPU free in total.\n\n", gb(tot_m), cpus(tot_c)
-  print "  a) Enlarge the VMs"
+  print "  a) Give the injection nodes more resources"
   for (j = 1; j <= nn; j++) {
     fm = ram_w - lm[j]; fc = cpu_w - lc[j]
     if (fm > 0 && fc > 0) printf "     %-8s +%s RAM and +%s CPU\n", nombre[j] ":", gb(techo(fm, 512)), cpus(techo(fc, 1))

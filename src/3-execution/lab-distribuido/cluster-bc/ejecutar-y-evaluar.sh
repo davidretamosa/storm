@@ -32,7 +32,7 @@ cp "$ORIGEN" "$COPIA"
 # Si el plan no envía métricas a InfluxDB (los generados por 2-processing no lo hacen),
 # se inserta el Backend Listener justo después del TestPlan.
 if ! grep -q "<BackendListener" "$ORIGEN"; then
-  echo "El plan no envía métricas a Grafana: se añade el Backend Listener (backend-listener.xml)."
+  echo "The plan does not send metrics to Grafana: adding the Backend Listener (backend-listener.xml)."
   awk -v bloque=/scripts/backend-listener.xml '
     { print }
     tras_testplan && /<hashTree>/ {
@@ -75,7 +75,7 @@ done
 if [ "$NUM_WORKERS" -gt 0 ] && [ "${LOAD_MODE:-ramp}" = steps ]; then
   # Escalones: el plan generado ya reparte los usuarios de cada escalón entre los workers.
   # Cada worker busca su IP (POD_IP) en storm.worker.ips para saber qué parte le toca.
-  echo "Escalones en modo distribuido: $NUM_WORKERS workers ($WORKERS)"
+  echo "Distributed step load: $NUM_WORKERS workers ($WORKERS)"
   set -- "$@" -R "$WORKERS" "-Gstorm.worker.ips=$(printf '%s' "$WORKERS" | tr ',' ';')" \
     "-Djava.rmi.server.hostname=$POD_IP" -Jclient.rmi.localport=60000 -Jserver.rmi.ssl.disable=true
 elif [ "$NUM_WORKERS" -gt 0 ]; then
@@ -83,15 +83,15 @@ elif [ "$NUM_WORKERS" -gt 0 ]; then
   # reparten (redondeando hacia arriba) para que la carga sea la misma con 1 o con N workers.
   TOTAL=$(sed -n 's/^vusers=//p' "$FICHERO_ESCENARIO" | tr -d '\r ')
   POR_WORKER=$(( (TOTAL + NUM_WORKERS - 1) / NUM_WORKERS ))
-  echo "Modo distribuido: $NUM_WORKERS workers ($WORKERS); $TOTAL usuarios en total, $POR_WORKER en cada uno."
+  echo "Distributed mode: $NUM_WORKERS workers ($WORKERS); $TOTAL users in total, $POR_WORKER on each."
   # -R: a quién mandar la prueba. El resto, igual que con los 3 PCs: la IP del master para
   # que los workers le devuelvan los resultados, puerto de vuelta fijo y RMI sin SSL.
   set -- "$@" -R "$WORKERS" "-Gvusers=$POR_WORKER" \
     "-Djava.rmi.server.hostname=$POD_IP" -Jclient.rmi.localport=60000 -Jserver.rmi.ssl.disable=true
 fi
 
-jmeter "$@" || { echo "JMeter ha terminado con error: no se puede evaluar la prueba."; exit 2; }
-[ -s "$JTL" ] || { echo "La prueba no ha generado resultados."; exit 2; }
+jmeter "$@" || { echo "JMeter finished with an error: the test cannot be evaluated."; exit 2; }
+[ -s "$JTL" ] || { echo "The test produced no results."; exit 2; }
 
 evaluar() {
   TIEMPOS=/tmp/tiempos.txt
@@ -108,16 +108,16 @@ evaluar() {
       print ms > tiempos
     }
     END {
-      printf "=== RESULTADO DE LA PRUEBA ===\n"
-      printf "%-40s %10s %16s %13s %10s\n", "Operación", "Peticiones", "Errores servidor", "Rechazos 4xx", "Media"
+      printf "=== TEST RESULTS ===\n"
+      printf "%-40s %10s %16s %13s %10s\n", "Operation", "Requests", "Server errors", "4xx rejects", "Average"
       for (op in n) {
         pct = 100 * err[op] / n[op]
-        printf "%-40s %10d %15.2f%% %12.2f%% %8.0f ms%s\n", op, n[op], pct, 100 * rech[op] / n[op], suma[op] / n[op], (pct > max_err ? "  <-- supera el límite" : "")
+        printf "%-40s %10d %15.2f%% %12.2f%% %8.0f ms%s\n", op, n[op], pct, 100 * rech[op] / n[op], suma[op] / n[op], (pct > max_err ? "  <-- over the limit" : "")
         if (pct > peor_pct) { peor_pct = pct; peor_op = op }
       }
       printf "%-40s %10d %15.2f%% %12.2f%%\n", "TOTAL", total, 100 * errores / total, 100 * rechazos / total
-      printf "(Errores servidor: 5xx o sin respuesta; cuentan para el veredicto. Rechazos 4xx: la app\n"
-      printf " rechaza un error del usuario, como saldo insuficiente; es correcto y solo es informativo.)\n"
+      printf "(Server errors: 5xx or no response; they count for the verdict. 4xx rejects: the app\n"
+      printf " rejects a user mistake, such as insufficient balance; this is correct and informative only.)\n"
       # Para el veredicto: peor % de errores y la operación que lo tiene
       printf "%.4f|%s\n", peor_pct, peor_op > "/tmp/peor.txt"
     }' "$JTL"
@@ -127,26 +127,26 @@ evaluar() {
   PEOR_OP=$(cut -d'|' -f2 /tmp/peor.txt)
 
   echo
-  echo "=== CRITERIOS DE APROBADO ==="
+  echo "=== PASS CRITERIA ==="
   SUPERADA=si
   if awk -v a="$PEOR_PCT" -v b="$MAX_ERRORES_PCT" 'BEGIN { exit !(a <= b) }'; then
-    printf "[OK]    Errores del servidor: ninguna operación pasa del %s %% (la peor: %.2f %%)\n" "$MAX_ERRORES_PCT" "$PEOR_PCT"
+    printf "[OK]    Server errors: no operation is above %s %% (worst: %.2f %%)\n" "$MAX_ERRORES_PCT" "$PEOR_PCT"
   else
-    printf "[FALLO] Errores del servidor: \"%s\" tiene un %.2f %%, el máximo es %s %%\n" "$PEOR_OP" "$PEOR_PCT" "$MAX_ERRORES_PCT"
+    printf "[FAIL]  Server errors: \"%s\" has %.2f %%, the maximum is %s %%\n" "$PEOR_OP" "$PEOR_PCT" "$MAX_ERRORES_PCT"
     SUPERADA=no
   fi
   if [ "$P95" -le "$MAX_P95_MS" ]; then
-    echo "[OK]    Tiempo: el 95 % de las peticiones responde en ${P95} ms o menos (máximo ${MAX_P95_MS} ms)"
+    echo "[OK]    Latency: 95 % of requests respond in ${P95} ms or less (maximum ${MAX_P95_MS} ms)"
   else
-    echo "[FALLO] Tiempo: el 95 % de las peticiones tarda hasta ${P95} ms, el máximo es ${MAX_P95_MS} ms"
+    echo "[FAIL]  Latency: 95 % of requests take up to ${P95} ms, the maximum is ${MAX_P95_MS} ms"
     SUPERADA=no
   fi
 
   echo
   if [ "$SUPERADA" = si ]; then
-    echo "VEREDICTO: PRUEBA SUPERADA"
+    echo "VERDICT: TEST PASSED"
   else
-    echo "VEREDICTO: PRUEBA NO SUPERADA"
+    echo "VERDICT: TEST FAILED"
   fi
 }
 
@@ -156,8 +156,8 @@ evaluar > "$VEREDICTO"
 # Se evalúa lo que dio tiempo a medir, pero no cuenta como superada porque no se completó.
 if [ -f "$RESULTADOS/abortada.txt" ]; then
   PARADA=$(cat "$RESULTADOS/abortada.txt")
-  sed -i "s/^VEREDICTO: .*/VEREDICTO: PRUEBA ABORTADA (parada $PARADA)/" "$VEREDICTO"
+  sed -i "s/^VERDICT: .*/VERDICT: TEST ABORTED (stopped: $PARADA)/" "$VEREDICTO"
 fi
 echo
 cat "$VEREDICTO"
-grep -q "VEREDICTO: PRUEBA SUPERADA" "$VEREDICTO"
+grep -q "VERDICT: TEST PASSED" "$VEREDICTO"

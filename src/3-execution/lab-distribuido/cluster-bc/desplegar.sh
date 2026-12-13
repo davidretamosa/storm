@@ -29,21 +29,21 @@ ETIQUETA_PARADA="${ETIQUETA_PARADA:-sha-cbc0b85}"
 WORKER_RAM=""; WORKER_CPU=""; DEFECTO=no; FORZAR=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --worker-ram)     WORKER_RAM="${2:?Uso: --worker-ram 3Gi}"; shift 2 ;;
+    --worker-ram)     WORKER_RAM="${2:?Usage: --worker-ram 3Gi}"; shift 2 ;;
     --worker-ram=*)   WORKER_RAM="${1#*=}"; shift ;;
-    --worker-cpu)     WORKER_CPU="${2:?Uso: --worker-cpu 2}"; shift 2 ;;
+    --worker-cpu)     WORKER_CPU="${2:?Usage: --worker-cpu 2}"; shift 2 ;;
     --worker-cpu=*)   WORKER_CPU="${1#*=}"; shift ;;
     --worker-defecto) DEFECTO=si; shift ;;
     --forzar)         FORZAR=si; shift ;;
-    *) echo "Opción desconocida: $1 (ver la cabecera de desplegar.sh)"; exit 1 ;;
+    *) echo "Unknown option: $1 (see the header of desplegar.sh)"; exit 1 ;;
   esac
 done
-[ "$ETIQUETA" = latest ] && echo "Aviso: ETIQUETA=latest. Para la demo fija una versión: ETIQUETA=sha-xxxxxxx ./desplegar.sh"
+[ "$ETIQUETA" = latest ] && echo "Warning: ETIQUETA=latest. For the demo, pin a version: ETIQUETA=sha-xxxxxxx ./desplegar.sh"
 
 # Cada componente va a un nodo concreto (nodeSelector rol=...): sin las labels, los pods no arrancan
 for rol in controller worker; do
   if [ -z "$(kubectl get nodes -l rol=$rol -o name)" ]; then
-    echo "Ningún nodo tiene la label rol=$rol: kubectl label node <nodo> rol=$rol"
+    echo "No node has the label rol=$rol: kubectl label node <node> rol=$rol"
     exit 1
   fi
 done
@@ -61,13 +61,13 @@ if [ -n "$WORKER_RAM$WORKER_CPU" ] && [ "$DEFECTO" = no ]; then
   RAM_MI=1536
   if [ -n "$WORKER_RAM" ]; then
     RAM_MI=$(a_mi "$WORKER_RAM")
-    [ -n "$RAM_MI" ] || { echo "--worker-ram no válido: '$WORKER_RAM' (ejemplos: 3Gi, 2.5Gi, 1536Mi)"; exit 1; }
-    [ "$RAM_MI" -ge 768 ] || { echo "--worker-ram: mínimo 768Mi (JMeter no arranca bien con menos)"; exit 1; }
+    [ -n "$RAM_MI" ] || { echo "Invalid --worker-ram: '$WORKER_RAM' (examples: 3Gi, 2.5Gi, 1536Mi)"; exit 1; }
+    [ "$RAM_MI" -ge 768 ] || { echo "--worker-ram: minimum 768Mi (JMeter does not start properly with less)"; exit 1; }
   fi
   CPU_M=250; CPU_LIMITE=""
   if [ -n "$WORKER_CPU" ]; then
     CPU_M=$(a_milicores "$WORKER_CPU")
-    [ -n "$CPU_M" ] && [ "$CPU_M" -ge 100 ] || { echo "--worker-cpu no válido: '$WORKER_CPU' (ejemplos: 2, 1.5, 500m; mínimo 100m)"; exit 1; }
+    [ -n "$CPU_M" ] && [ "$CPU_M" -ge 100 ] || { echo "Invalid --worker-cpu: '$WORKER_CPU' (examples: 2, 1.5, 500m; minimum 100m)"; exit 1; }
     CPU_LIMITE="${CPU_M}m"
   fi
   # Heap de Java: ~75 % del pod, dejando al menos 384 MiB fuera del heap (metaspace, hilos, red)
@@ -76,12 +76,12 @@ if [ -n "$WORKER_RAM$WORKER_CPU" ] && [ "$DEFECTO" = no ]; then
   RAM_RESERVA="${RAM_MI}Mi"; RAM_LIMITE="${RAM_MI}Mi"; CPU_RESERVA="${CPU_M}m"
   # ¿Cabe un worker así en algún nodo de inyección? (lo libre según ./nodos.sh)
   if ! ./nodos.sh --datos | awk -v c="$CPU_M" -v m="$RAM_MI" '$3 * 1000 >= c && $5 >= m { ok = 1 } END { exit !ok }'; then
-    echo "Un worker de ${RAM_MI} MiB y ${CPU_M}m de CPU no cabe en ningún nodo de inyección:"
+    echo "A worker with ${RAM_MI} MiB and ${CPU_M}m of CPU does not fit on any injection node:"
     ./nodos.sh
     if [ "$FORZAR" = si ]; then
-      echo "Se aplica igualmente (--forzar): los workers se quedarán en Pending hasta que haya sitio."
+      echo "Applying anyway (--forzar): the workers will stay Pending until there is room."
     else
-      echo "Pide menos (--worker-ram / --worker-cpu), amplía las VMs o añade un nodo; o repite con --forzar."
+      echo "Ask for less (--worker-ram / --worker-cpu), give the injection nodes more resources or add a node; or run again with --forzar."
       exit 1
     fi
   fi
@@ -98,10 +98,10 @@ if [ -z "$HEAP" ] || [ -z "$RAM_RESERVA" ]; then
   CPU_RESERVA=250m; RAM_RESERVA=768Mi; RAM_LIMITE=1536Mi; CPU_LIMITE=""
 fi
 
-echo "Clúster: $(kubectl config current-context)"
+echo "Cluster: $(kubectl config current-context)"
 kubectl get nodes -L rol --no-headers | awk '{print "   " $1 "  rol=" $NF}'
 
-echo "1/3 Creando el namespace y los ConfigMaps (escenarios, scripts y Grafana)..."
+echo "1/3 Creating the namespace and the ConfigMaps (scenarios, scripts and Grafana)..."
 kubectl apply -f 00-namespace.yaml
 configmap() {  # configmap <nombre> <--from-file ...>: crea o actualiza
   nombre=$1; shift
@@ -113,7 +113,7 @@ configmap grafana-datasources --from-file=grafana/datasources.yml
 configmap grafana-dashboards --from-file=grafana/dashboards.yml --from-file=grafana/lab-jmeter-k8s.json
 configmap parada-codigo --from-file=parada/parada.py
 
-echo "2/3 Desplegando discos, InfluxDB, Grafana, workers de JMeter y parada (imágenes storm: $ETIQUETA, parada: $ETIQUETA_PARADA)..."
+echo "2/3 Deploying storage, InfluxDB, Grafana, JMeter workers and the stop service (storm images: $ETIQUETA, stop service: $ETIQUETA_PARADA)..."
 kubectl apply -f almacenamiento.yaml -f influxdb.yaml -f grafana.yaml
 # Workers de JMeter: se crean a 0 y lanzar-prueba.sh --workers N los arranca.
 # El Job de cada prueba (master) usa la misma imagen que ellos.
@@ -127,16 +127,16 @@ sed "s|__IMAGEN_PARADA__|$REGISTRO/storm-parada:$ETIQUETA_PARADA|" parada.yaml |
 # Reinicia la parada para que cargue parada.py si ha cambiado (no se hace durante una prueba)
 kubectl -n "$NS" rollout restart deploy/parada >/dev/null
 
-echo "3/3 Esperando a que todo esté listo..."
+echo "3/3 Waiting for everything to be ready..."
 for d in resultados influxdb grafana parada; do
   kubectl -n "$NS" rollout status deploy/"$d" --timeout=300s
 done
 
 IP_CONTROLLER=$(kubectl get nodes -l rol=controller -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 echo
-echo "Clúster 1 listo:"
+echo "Cluster 1 ready:"
 echo "  Grafana: http://$IP_CONTROLLER:30000/d/lab-jmeter-k8s  (admin / admin)"
-echo "  Parada:  http://$IP_CONTROLLER:30082/estado  (POST /parar; botón rojo en Grafana)"
-echo "  Cada worker de JMeter: reserva ${CPU_RESERVA} de CPU y ${RAM_RESERVA}; límite ${RAM_LIMITE}${CPU_LIMITE:+ y $CPU_LIMITE de CPU}; Java $HEAP"
-echo "  (para cambiarlo: ./dimensionar.sh propone y ./desplegar.sh --worker-ram ... --worker-cpu ... lo aplica)"
-echo "Siguiente: ./cargar-plan.sh <plan.jmx> y ./lanzar-prueba.sh <escenario> externo --workers 1"
+echo "  Stop:    http://$IP_CONTROLLER:30082/estado  (POST /parar; red button in Grafana)"
+echo "  Each JMeter worker: requests ${CPU_RESERVA} CPU and ${RAM_RESERVA}; limit ${RAM_LIMITE}${CPU_LIMITE:+ and $CPU_LIMITE CPU}; Java $HEAP"
+echo "  (to change it: ./dimensionar.sh suggests values and ./desplegar.sh --worker-ram ... --worker-cpu ... applies them)"
+echo "Next: ./cargar-plan.sh <plan.jmx> and ./lanzar-prueba.sh <scenario> externo --workers 1"

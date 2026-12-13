@@ -16,7 +16,7 @@ DATOS=no
 case "$1" in
   --datos) DATOS=si ;;
   '')      ;;
-  *)       echo "Uso: ./nodos.sh [--datos]"; exit 1 ;;
+  *)       echo "Usage: ./nodos.sh [--datos]"; exit 1 ;;
 esac
 
 NODOS=$(kubectl get nodes -l rol=worker -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
