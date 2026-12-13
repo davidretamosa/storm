@@ -713,7 +713,7 @@
                   "variant": "primary"
                 },
                 "text": {
-                  "fixed": "GRACEFUL STOP",
+                  "fixed": "SAFE STOP",
                   "mode": "fixed"
                 }
               },
@@ -721,7 +721,7 @@
                 "horizontal": "left",
                 "vertical": "top"
               },
-              "name": "Graceful stop",
+              "name": "Safe stop",
               "placement": {
                 "height": 58,
                 "left": 16,
@@ -745,7 +745,7 @@
                 "align": "center",
                 "api": {
                   "contentType": "application/json",
-                  "data": "{\"motivo\":\"from Grafana (hard stop)\"}",
+                  "data": "{\"motivo\":\"from Grafana (emergency stop)\"}",
                   "endpoint": "http://192.168.10.2:30082/parar-fuerte",
                   "headerParams": [],
                   "method": "POST",
@@ -759,7 +759,7 @@
                   "variant": "destructive"
                 },
                 "text": {
-                  "fixed": "HARD STOP",
+                  "fixed": "EMERGENCY STOP",
                   "mode": "fixed"
                 }
               },
@@ -767,7 +767,7 @@
                 "horizontal": "left",
                 "vertical": "top"
               },
-              "name": "Hard stop",
+              "name": "Emergency stop",
               "placement": {
                 "height": 58,
                 "left": 280,
@@ -794,7 +794,7 @@
         },
         "zoomToContent": false
       },
-      "description": "Graceful stop: keeps the test's shutdown flow. Hard stop: deletes the Job and force-deletes the pod; the HTML report may be lost."
+      "description": "Safe stop: lets the test finish its shutdown flow and keeps the report. Emergency stop: deletes the Job and force-deletes the pod; the HTML report may be lost."
     },
     {
       "id": 15,
@@ -983,146 +983,6 @@
         }
       },
       "description": "Sortable by any column. p95 is the average of the percentiles JMeter publishes every 5 s; error % is the share of failed JMeter samples."
-    },
-    {
-      "id": 17,
-      "title": "JMeter injector CPU",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 0,
-        "y": 42,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"lab-jmeter\", pod=~\"jmeter-.*\", container=\"\"}[1m]))",
-          "legendFormat": "JMeter",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "cores",
-          "decimals": 2,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1
-              },
-              {
-                "color": "red",
-                "value": 2
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        },
-        "thresholdsStyle": {
-          "mode": "line"
-        }
-      },
-      "description": "CPU used by the JMeter container, in cores. The 1 and 2 core thresholds are visual warnings only; the container has no CPU limit set."
-    },
-    {
-      "id": 18,
-      "title": "JMeter injector memory",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 42,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "container_memory_working_set_bytes{namespace=\"lab-jmeter\", pod=~\"jmeter-.*\", container=\"\"}",
-          "legendFormat": "JMeter",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "max": 3221225472,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 2254857830
-              },
-              {
-                "color": "red",
-                "value": 2899102925
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        },
-        "thresholdsStyle": {
-          "mode": "line"
-        }
-      },
-      "description": "Working set memory of the JMeter container. Warning at 70 % and critical at 90 % of the pod's 3 GiB limit."
     }
   ],
   "templating": {
