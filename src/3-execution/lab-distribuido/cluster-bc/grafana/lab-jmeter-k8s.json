@@ -573,7 +573,7 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byRegex",
+              "id": "byRegexp",
               "options": "^(.*\\.)?p90(_.*)?$"
             },
             "properties": [
@@ -592,7 +592,7 @@
           },
           {
             "matcher": {
-              "id": "byRegex",
+              "id": "byRegexp",
               "options": "^(.*\\.)?p95(_.*)?$"
             },
             "properties": [
@@ -611,7 +611,7 @@
           },
           {
             "matcher": {
-              "id": "byRegex",
+              "id": "byRegexp",
               "options": "^(.*\\.)?p99(_.*)?$"
             },
             "properties": [
