@@ -341,46 +341,17 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"transaction\" = 'all' AND $timeFilter GROUP BY time(5s) fill(0)",
+          "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"transaction\" = 'all' AND $timeFilter GROUP BY time(5s)",
           "alias": "requests/s"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "fillOpacity": 12,
-            "gradientMode": "opacity",
-            "showPoints": "never",
-            "spanNulls": true,
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "blue"
-          }
+          "unit": "reqps"
         },
         "overrides": []
       },
-      "description": "JMeter sends a summary every 5 s; it is divided by 5 to get requests per second.",
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ],
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
+      "description": "JMeter sends a summary every 5 s; it is divided by 5 to get requests per second."
     },
     {
       "id": 8,
@@ -411,38 +382,9 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "stepAfter",
-            "lineWidth": 2,
-            "fillOpacity": 12,
-            "gradientMode": "opacity",
-            "showPoints": "never",
-            "spanNulls": true,
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "purple"
-          }
+          "unit": "short"
         },
         "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "last",
-            "max"
-          ],
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
       }
     },
     {
@@ -477,13 +419,14 @@
           "unit": "ms",
           "custom": {
             "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "gradientMode": "opacity",
-            "showPoints": "never",
+            "showPoints": "always",
             "spanNulls": true,
-            "axisSoftMin": 0
+            "axisSoftMin": 0,
+            "pointSize": 4
           },
           "color": {
             "mode": "palette-classic"
@@ -558,16 +501,17 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "gradientMode": "opacity",
-            "showPoints": "never",
+            "showPoints": "always",
             "spanNulls": true,
             "axisSoftMin": 0,
             "thresholdsStyle": {
               "mode": "dashed"
-            }
+            },
+            "pointSize": 4
           }
         },
         "overrides": [
@@ -675,38 +619,9 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "bars",
-            "lineInterpolation": "smooth",
-            "lineWidth": 1,
-            "fillOpacity": 70,
-            "gradientMode": "none",
-            "showPoints": "never",
-            "spanNulls": 60000,
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
-          }
+          "unit": "short"
         },
         "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "sum",
-            "max"
-          ],
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
       }
     },
     {
