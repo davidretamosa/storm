@@ -29,56 +29,56 @@ ETIQUETA="${ETIQUETA:-sha-d1f458f}"
 IMAGEN=""; PUERTO=8080; SALUD=/actuator/health/readiness; CPU=1; REPLICAS=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --imagen) IMAGEN="${2:?Falta la imagen}"; SALUD=""; shift 2 ;;
-    --puerto) PUERTO="${2:?Falta el puerto}"; shift 2 ;;
-    --salud)  SALUD="${2:?Falta la ruta}"; shift 2 ;;
-    --cpu)    CPU="${2:?Falta la CPU (1, 0.5, 500m...)}"; shift 2 ;;
-    --replicas) REPLICAS="${2:?Falta el número de réplicas}"; shift 2 ;;
-    *) echo "Opción desconocida: $1 (ver el principio de este script)"; exit 1 ;;
+    --imagen) IMAGEN="${2:?Missing image}"; SALUD=""; shift 2 ;;
+    --puerto) PUERTO="${2:?Missing port}"; shift 2 ;;
+    --salud)  SALUD="${2:?Missing path}"; shift 2 ;;
+    --cpu)    CPU="${2:?Missing CPU (1, 0.5, 500m...)}"; shift 2 ;;
+    --replicas) REPLICAS="${2:?Missing number of replicas}"; shift 2 ;;
+    *) echo "Unknown option: $1 (see the top of this script)"; exit 1 ;;
   esac
 done
 [ -n "$IMAGEN" ] || IMAGEN=ghcr.io/davidretamosa/storm-bankapp:$ETIQUETA
-case "$PUERTO" in ''|*[!0-9]*) echo "--puerto necesita un número"; exit 1 ;; esac
-case "$REPLICAS" in ''|*[!0-9]*|0) echo "--replicas necesita un número (1 o más)"; exit 1 ;; esac
-case "$CPU" in *[!0-9.m]*|''|.*) echo "--cpu necesita una cantidad de CPU: 1, 0.5, 500m..."; exit 1 ;; esac
+case "$PUERTO" in ''|*[!0-9]*) echo "--puerto needs a number"; exit 1 ;; esac
+case "$REPLICAS" in ''|*[!0-9]*|0) echo "--replicas needs a number (1 or more)"; exit 1 ;; esac
+case "$CPU" in *[!0-9.m]*|''|.*) echo "--cpu needs a CPU amount: 1, 0.5, 500m..."; exit 1 ;; esac
 case "$SALUD" in ''|/*) ;; *) SALUD="/$SALUD" ;; esac
 case "${IMAGEN##*/}" in *:*) ;; *) IMAGEN="$IMAGEN:latest" ;; esac
-case "$IMAGEN" in *:latest) echo "Aviso: $IMAGEN. Para la demo fija una versión (ETIQUETA=sha-xxxxxxx)." ;; esac
+case "$IMAGEN" in *:latest) echo "Warning: $IMAGEN. For the demo, pin a version (ETIQUETA=sha-xxxxxxx)." ;; esac
 
 # Debe ser el Kubernetes de Docker Desktop de PC A, no el clúster 1
 CONTEXTO=$(kubectl config current-context)
-[ "$CONTEXTO" = docker-desktop ] || echo "Aviso: el contexto de kubectl es '$CONTEXTO', no docker-desktop."
+[ "$CONTEXTO" = docker-desktop ] || echo "Warning: the kubectl context is '$CONTEXTO', not docker-desktop."
 
-echo "1/3 Namespace, disco y Prometheus (NodePort 30090)..."
+echo "1/3 Namespace, storage and Prometheus (NodePort 30090)..."
 kubectl apply -f 00-namespace.yaml -f almacenamiento.yaml -f prometheus.yaml >/dev/null
 
 # La comprobación de "lista": ruta HTTP si se ha dado, si no basta con que el puerto responda
 if [ -n "$SALUD" ]; then
-  SONDA="httpGet: { path: \"$SALUD\", port: $PUERTO }"; LISTA="responda $SALUD"
+  SONDA="httpGet: { path: \"$SALUD\", port: $PUERTO }"; LISTA="$SALUD responds"
 else
-  SONDA="tcpSocket: { port: $PUERTO }"; LISTA="acepte conexiones"
+  SONDA="tcpSocket: { port: $PUERTO }"; LISTA="it accepts connections"
 fi
-echo "2/3 App: $IMAGEN (puerto $PUERTO, NodePort 30081, lista cuando $LISTA)"
-echo "    $REPLICAS réplica(s) de $CPU CPU y hasta 2 GiB cada una..."
+echo "2/3 App: $IMAGEN (port $PUERTO, NodePort 30081, ready when $LISTA)"
+echo "    $REPLICAS replica(s) with $CPU CPU and up to 2 GiB each..."
 # ¿Caben las réplicas en la memoria de Docker Desktop? (cada una puede llegar a 2 GiB; Prometheus
 # y Kubernetes también ocupan): solo avisa, Kubernetes las arranca igual
 MEM_NODO=$(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.memory}' |
   awk '{ n = $1 + 0; if ($1 ~ /Ki$/) n /= 1048576; else if ($1 ~ /Mi$/) n /= 1024; else if ($1 ~ /Gi$/) n += 0; else n /= 1073741824; printf "%.1f", n }')
-awk -v r="$REPLICAS" -v m="$MEM_NODO" 'BEGIN { if (r * 2 + 1 > m) printf "    Aviso: %d réplicas pueden llegar a %d GiB y Docker Desktop tiene %.1f GiB: bajo carga alguna se quedaría sin memoria.\n", r, r * 2, m }'
+awk -v r="$REPLICAS" -v m="$MEM_NODO" 'BEGIN { if (r * 2 + 1 > m) printf "    Warning: %d replicas can reach %d GiB and Docker Desktop has %.1f GiB: under load some could run out of memory.\n", r, r * 2, m }'
 sed -e "s|__IMAGEN__|$IMAGEN|" -e "s|__POLITICA__|IfNotPresent|" -e "s|__PUERTO__|$PUERTO|g" \
     -e "s|__SONDA__|$SONDA|" -e "s|__REPLICAS__|$REPLICAS|" -e "s|__CPU__|$CPU|g" objetivo.yaml | kubectl apply -f - >/dev/null
 # Si ya existía con la misma imagen y etiqueta, se reinicia para empezar cada vez desde cero
 kubectl -n "$NS" rollout restart deploy/objetivo >/dev/null
 
-echo "3/3 Esperando a que la app y Prometheus estén listos..."
+echo "3/3 Waiting for the app and Prometheus to be ready..."
 kubectl -n "$NS" rollout status deploy/prometheus --timeout=180s >/dev/null
 if ! kubectl -n "$NS" rollout status deploy/objetivo --timeout=300s >/dev/null; then
-  echo "La app no ha llegado a estar lista. Revisa:"
-  echo "  kubectl -n $NS describe pod -l app=objetivo   (eventos: ¿está la imagen?)"
-  echo "  kubectl -n $NS logs deploy/objetivo           (¿arranca? ¿en qué puerto escucha?)"
+  echo "The app never became ready. Check:"
+  echo "  kubectl -n $NS describe pod -l app=objetivo   (events: is the image there?)"
+  echo "  kubectl -n $NS logs deploy/objetivo           (does it start? which port does it listen on?)"
   exit 1
 fi
 echo
-echo "PC A listo:"
+echo "PC A ready:"
 echo "  App:        http://192.168.10.1:30081  ($IMAGEN)"
 echo "  Prometheus: http://192.168.10.1:30090"

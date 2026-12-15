@@ -108,7 +108,7 @@ TOKEN = os.environ.get("TOKEN", "")
 CORS_ORIGENES = {
     origen.strip() for origen in os.environ.get("CORS_ORIGEN", "").split(",") if origen.strip()
 }
-MOTIVO_DEFECTO = "botón rojo"
+MOTIVO_DEFECTO = "red button"
 
 # --- autoparada
 INFLUX_URL = os.environ.get("INFLUX_URL", "http://influxdb:8086")
@@ -663,7 +663,7 @@ def incumple(valor, op, umbral):
 def disparar(nombre, valor, umbral):
     c = CATALOGO[nombre]
     # limpiar() quita < > % =, así que el motivo va con palabras
-    motivo = limpiar(f"auto {nombre} {valor:.1f} {'mayor' if c['op'] == '>' else 'menor'} que {umbral:g}")
+    motivo = limpiar(f"auto {nombre} {valor:.1f} {'above' if c['op'] == '>' else 'below'} {umbral:g}")
     codigo, _ = iniciar(motivo)
     with lock:
         auto_est["disparo"] = {"criterio": nombre, "valor": round(valor, 2), "umbral": umbral,

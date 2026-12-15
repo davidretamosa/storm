@@ -90,8 +90,16 @@ def main():
     if actual.get("criterios") != payload["criterios"]:
         raise RuntimeError("Autostop criteria mismatch")
 
+    # Readable summary (the stop service answers with Spanish keys)
     print("STORM AUTOSTOP CONFIGURED")
-    print(json.dumps(actual, indent=2))
+    print(f"  Enabled: {'yes' if actual.get('activa') else 'no'}")
+    labels = {"errores_servidor": "server errors (%)", "latencia_p95": "p95 latency (ms)"}
+    for name, threshold in (actual.get("criterios") or {}).items():
+        print(f"  Stop if {labels.get(name, name)} > {threshold:g}")
+    if "gracia" in actual:
+        print(f"  Grace period: {actual['gracia']} s")
+    if "sostenido" in actual:
+        print(f"  Must be sustained for: {actual['sostenido']} s")
 
 
 if __name__ == "__main__":
