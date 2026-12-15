@@ -932,7 +932,7 @@
         "x": 0,
         "y": 35,
         "w": 24,
-        "h": 10
+        "h": 13
       },
       "datasource": {
         "type": "influxdb",
@@ -947,14 +947,35 @@
           },
           "rawQuery": true,
           "resultFormat": "table",
-          "query": "SELECT sum(\"count\") AS \"requests\", sum(\"countError\") AS \"errors\", 100 * sum(\"countError\") / sum(\"count\") AS \"error_pct\", mean(/^pct95[.]0$/) AS \"p95_ms\" FROM \"jmeter\" WHERE \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY \"transaction\""
+          "query": "SELECT sum(\"count\") AS \"requests\", mean(/^pct95[.]0$/) AS \"p95_ms\" FROM \"jmeter\" WHERE \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY \"transaction\""
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-jmeter"
+          },
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT sum(\"count\") AS \"errors\" FROM \"jmeter\" WHERE \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'ko' AND $timeFilter GROUP BY \"transaction\""
         }
       ],
       "transformations": [
         {
-          "id": "labelsToFields",
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
           "options": {
-            "mode": "columns"
+            "mode": "binary",
+            "alias": "error_ratio",
+            "binary": {
+              "left": "errors",
+              "operator": "/",
+              "right": "requests"
+            },
+            "replaceFields": false
           }
         },
         {
@@ -964,12 +985,21 @@
               "Time": true,
               "time": true
             },
+            "indexByName": {
+              "transaction": 0,
+              "requests": 1,
+              "errors": 2,
+              "error_ratio": 3,
+              "p95_ms_pct95.0": 4,
+              "p95_ms": 4
+            },
             "renameByName": {
               "transaction": "Endpoint",
               "requests": "Requests",
               "errors": "Errors",
-              "error_pct": "Error %",
-              "p95_ms_pct95.0": "p95 (ms)"
+              "error_ratio": "Error %",
+              "p95_ms_pct95.0": "p95 (ms)",
+              "p95_ms": "p95 (ms)"
             }
           }
         }
@@ -1009,7 +1039,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "percent"
+                "value": "percentunit"
               },
               {
                 "id": "decimals",
@@ -1036,11 +1066,11 @@
                     },
                     {
                       "color": "orange",
-                      "value": 1
+                      "value": 0.01
                     },
                     {
                       "color": "red",
-                      "value": 5
+                      "value": 0.05
                     }
                   ]
                 }
@@ -1108,9 +1138,15 @@
         "cellHeight": "sm",
         "footer": {
           "show": false
-        }
+        },
+        "sortBy": [
+          {
+            "displayName": "Errors",
+            "desc": true
+          }
+        ]
       },
-      "description": "Sortable by any column. p95 is the average of the percentiles JMeter publishes every 5 s; error % is the share of failed JMeter samples."
+      "description": "Sorted by errors. Errors are the failed JMeter samples of each request (5xx, no response and 4xx rejections such as insufficient balance); p95 is the average of the percentiles JMeter publishes every 5 s."
     }
   ],
   "templating": {
