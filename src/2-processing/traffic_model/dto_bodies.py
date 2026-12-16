@@ -3,11 +3,11 @@
 When the logs only store empty bodies ({}), nothing can be learned from them. Then the
 body is built with the fields of the class the application expects (the DTO), with synthetic
 values that respect the standard Java validations. No real data at all: texts
-"storm-<field>" and emails at example.com (domain reserved by RFC 2606, it belongs to nobody).
+"storm-<field>" and e-mail addresses at example.com (domain reserved by RFC 2606, it belongs to nobody).
 
 Annotations that are understood (from any Java application, jakarta.* or javax.*):
   - @JsonProperty(access = READ_ONLY)            the field is not sent
-  - @Email                                       synthetic email
+  - @Email                                       synthetic e-mail address
   - @Size(min, max)                              text length
   - @DecimalMin / @DecimalMax / @Min / @Max      numeric range
   - @Positive / @PositiveOrZero                  numeric range

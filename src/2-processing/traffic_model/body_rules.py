@@ -162,7 +162,7 @@ def text_form(texts):
     ["ana1@x.test", "pere7@x.test"] -> {"prefix": "storm-", "suffix": "@x.test"}
     ["ref-001", "ref-002"]          -> {"prefix": "ref-00", "suffix": ""}
 
-    - for an email address, the suffix is only the domain (from the @);
+    - for an e-mail address, the suffix is only the domain (from the @);
     - if some text has an @ and the suffix does not, the suffix is left empty;
     - JMeter interprets ${...}: a prefix or a suffix that contains it is emptied;
     - without a common prefix, DEFAULT_PREFIX.
