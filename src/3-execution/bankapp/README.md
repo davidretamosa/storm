@@ -1,30 +1,30 @@
-# Bankapp: la app de ejemplo del proyecto
+# Bankapp: the project's example app
 
-STORM sirve para cualquier aplicación: en el laboratorio de Kubernetes (`../k8s`) la app que se
-pone a prueba es la **app objetivo**, que se despliega con `../k8s/desplegar-objetivo.sh` a
-partir de su imagen o de su `.jar`. La bankapp (`src/1-input/java-app-mock`) es la app de ejemplo
-que ha hecho el equipo para probarlo de punta a punta.
+STORM works with any application: in the Kubernetes lab (`../k8s`) the app under test is the
+**target app** (`objetivo`), which is deployed with `../k8s/desplegar-objetivo.sh` from its image or
+its `.jar`. The bankapp (`src/1-input/java-app-mock`) is the example app the team built to test it
+end to end.
 
-| Fichero | Qué es |
+| File | What it is |
 |---|---|
-| `construir-imagen.sh` | Compila la bankapp desde una rama de Git y crea la imagen `bankapp` en este equipo |
-| `Dockerfile` | Compilación con Maven dentro de Docker (no hace falta Java en el equipo) |
+| `construir-imagen.sh` | Builds the bankapp from a Git branch and creates the `bankapp` image on this machine |
+| `Dockerfile` | Maven build inside Docker (no Java needed on the machine) |
 
-## Uso
+## Usage
 
-Con la imagen que publica GitHub Actions (no hace falta compilar nada):
+With the image published by GitHub Actions (nothing to build):
 
 ```bash
 ../k8s/desplegar-objetivo.sh --imagen ghcr.io/davidretamosa/storm-bankapp --salud /actuator/health/readiness
 ```
 
-O compilándola en el equipo (por ejemplo, para probar el código de otra rama):
+Or building it on the machine (for example, to test the code of another branch):
 
 ```bash
-./construir-imagen.sh                           # código de origin/develop (por defecto)
-./construir-imagen.sh origin/feature/java-app   # o el de otra rama
+./construir-imagen.sh                           # code from origin/develop (default)
+./construir-imagen.sh origin/feature/java-app   # or from another branch
 ../k8s/desplegar-objetivo.sh --imagen bankapp:latest --salud /actuator/health/readiness
 ```
 
-`--salud` usa el endpoint de Spring Boot que dice cuándo está lista. Cada vez que se despliega,
-la bankapp arranca con los datos iniciales de su `data.sql` (usuarios y cuentas 1 a 3).
+`--salud` (health) uses the Spring Boot endpoint that says when the app is ready. Every time it is
+deployed, the bankapp starts with the initial data from its `data.sql` (users and accounts 1 to 3).
