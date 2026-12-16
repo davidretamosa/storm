@@ -1,4 +1,4 @@
-"""main.py de principio a fin con los datos de prueba (las 3 formas de usarlo)."""
+"""main.py from start to end with the test data (the 3 ways of using it)."""
 import sys
 import xml.etree.ElementTree as ET
 
@@ -29,7 +29,7 @@ def test_main_with_session_login(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["main.py", "--logs", LOG, "--jar", JAR, "--session", "--session-users", "1,2,3",
                                       "--output", str(output)])
     main.main()
-    assert "Iniciar sesión" in output.read_text(encoding="utf-8")
+    assert "Log in" in output.read_text(encoding="utf-8")
 
 def test_main_with_request_headers(tmp_path, monkeypatch):
     import json
@@ -52,7 +52,7 @@ def test_main_with_request_headers(tmp_path, monkeypatch):
         },
     ])
 
-    # Modelo esperado de cabeceras
+    # Expected headers model
     expected = {
         "GET /api/products": [
             [{"x-test-group": ["A"]}, 0.5],
@@ -97,7 +97,7 @@ def test_main_with_request_headers(tmp_path, monkeypatch):
 
     root = ET.parse(output).getroot()
 
-    # Comprobar el modelo incrustado en los scripts
+    # Check the model embedded in the scripts
     for element in root.iter("stringProp"):
         if element.get("name") != "script":
             continue
@@ -113,13 +113,13 @@ def test_main_with_request_headers(tmp_path, monkeypatch):
             assert embedded["header_models"] == expected
             break
     else:
-        raise AssertionError("No se encontró el modelo")
+        raise AssertionError("The model was not found")
 
-    # Comprobar el preprocesador de cabeceras
+    # Check the headers preprocessor
     processors = root.findall(".//JSR223PreProcessor")
 
     assert any(
-        p.get("testname") == "Preparar cabeceras HTTP"
+        p.get("testname") == "Prepare HTTP headers"
         for p in processors
     )
 
@@ -212,4 +212,4 @@ def test_main_passes_headers_to_jmx(tmp_path, monkeypatch):
 
             break
     else:
-        raise AssertionError("No se encontró el modelo")
+        raise AssertionError("The model was not found")

@@ -1,4 +1,4 @@
-"""Correlación: qué peticiones crean algo y qué ids pueden reutilizar lo creado."""
+"""Correlation: which requests create something and which ids can reuse what was created."""
 from traffic_model.correlation import (
     build_correlation,
     created_resource,
@@ -23,7 +23,7 @@ BODIES = {
 
 def test_helpers():
     assert created_resource("POST /api/accounts") == "/api/accounts"
-    assert created_resource("POST /api/accounts/{id}/deposit") is None   # actúa sobre algo, no crea
+    assert created_resource("POST /api/accounts/{id}/deposit") is None   # acts on something, does not create
     assert created_resource("GET /api/accounts") is None
     assert resource_of_param("/api/accounts/{id}/deposit", "id") == "/api/accounts"
     resources = {"/api/accounts", "/api/users"}
@@ -40,26 +40,26 @@ def test_build_correlation():
         "POST /api/transfers": "/api/transfers",
         "POST /api/users": "/api/users",
     }
-    # /api/transactions no se crea con ningún POST: su {id} sigue saliendo de los logs
+    # /api/transactions is not created by any POST: its {id} still comes from the logs
     assert corr["path_resources"] == {
         "GET /api/accounts/{id}": {"id": "/api/accounts"},
         "GET /api/users/{id}": {"id": "/api/users"},
         "POST /api/accounts/{id}/deposit": {"id": "/api/accounts"},
     }
-    # En la transferencia solo la cuenta de origen es "mía"; la de destino es de otro
+    # In the transfer only the source account is "mine"; the target one belongs to someone else
     assert corr["body_resources"] == {
         "POST /api/accounts": {"userId": "/api/users"},
         "POST /api/transfers": {"fromAccountId": "/api/accounts"},
     }
 
 def test_deleted_resource():
-    # Detecta correctamente el recurso y su identificador
+    # It correctly detects the resource and its identifier
     assert deleted_resource("DELETE /api/accounts/{id}") == {
         "resource": "/api/accounts",
         "param": "id",
     }
 
-    # El parámetro no tiene por qué llamarse id
+    # The parameter does not have to be called id
     assert deleted_resource("DELETE /api/articles/{slug}") == {
         "resource": "/api/articles",
         "param": "slug",
@@ -67,12 +67,12 @@ def test_deleted_resource():
 
 
 def test_deleted_resource_invalid():
-    # No confunde otras operaciones con eliminaciones
+    # It does not confuse other operations with deletions
     assert deleted_resource("GET /api/accounts/{id}") is None
     assert deleted_resource("POST /api/accounts") is None
     assert deleted_resource("PUT /api/accounts/{id}") is None
 
-    # No identifica eliminaciones sin un parámetro final
+    # It does not identify deletions without a final parameter
     assert deleted_resource("DELETE /api/accounts") is None
 
 
@@ -206,17 +206,17 @@ def test_resource_of_param_does_not_guess_ambiguous_resources():
     ) is None
 
 def test_created_resource_with_parent_id():
-    # Crea un recurso aunque la ruta también reciba un ID.
+    # It creates a resource even if the path also receives an ID.
     assert created_resource(
         "POST /api/attendees/addattendee/{eventId}"
     ) == "/api/attendees/addattendee"
 
-    # No debe confundir operaciones con creaciones.
+    # It must not confuse operations with creations.
     assert created_resource(
         "POST /api/accounts/{id}/deposit"
     ) is None
 
-    # Tampoco debe confundir rutas cuyo nombre no coincide.
+    # It must not confuse paths whose name does not match either.
     assert created_resource(
         "POST /api/events/addattendee/{eventId}"
     ) is None
@@ -264,7 +264,7 @@ def test_build_correlation_with_attendee_creation():
     }
 
 
-# --- No enviar el propio id al crear, y avisar de la cobertura ---
+# --- Do not send the own id when creating, and warn about coverage ---
 from traffic_model.correlation import strip_own_ids, unlinked_params
 
 
@@ -278,7 +278,7 @@ def test_strip_own_ids_from_create_bodies():
     }
     corr = build_correlation({"states": states}, bodies)
     cleaned = strip_own_ids(bodies, corr)
-    assert set(cleaned["POST /api/visits"]) == {"petId", "description"}      # petId es de OTRO recurso: se queda
+    assert set(cleaned["POST /api/visits"]) == {"petId", "description"}      # petId belongs to ANOTHER resource: it stays
     assert set(cleaned["POST /api/events/addevent"]) == {"eventTitle"}
     assert set(cleaned["POST /api/transfers"]) == {"fromAccountId"}
 
@@ -287,12 +287,12 @@ def test_unlinked_params_reports_uncovered_requests():
     states = ["POST /api/owners", "GET /api/owners/{ownerId}", "GET /api/stats/{year}"]
     corr = build_correlation({"states": states}, {})
     assert unlinked_params({"states": states}, corr, {}) == ["GET /api/stats/{year}"]
-    # Si los logs traen valores para el parámetro, sí se puede probar
+    # If the logs carry values for the parameter, it can be tested
     assert unlinked_params({"states": states}, corr, {"GET /api/stats/{year}": {"year": [["2025", 1.0]]}}) == []
 
 
 def test_named_params_are_not_guessed_from_the_rest_of_the_route():
-    """PetClinic: en /owners/{ownerId}/pets/{petId}/visits, ownerId y petId se enlazaban al id de las visitas."""
+    """PetClinic: in /owners/{ownerId}/pets/{petId}/visits, ownerId and petId were linked to the visits id."""
     states = [
         "POST /api/owners", "POST /api/visits", "GET /api/owners/{ownerId}",
         "POST /api/owners/{ownerId}/pets/{petId}/visits", "GET /api/pettypes/{petTypeId}", "POST /api/pettypes",

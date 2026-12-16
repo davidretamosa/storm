@@ -1,5 +1,5 @@
-"""T-L: detección del formato, lectores nuevos (access log, CSV, mapa de campos), el error de 0 peticiones
-y el diagnóstico de main.py."""
+"""T-L: format detection, new readers (access log, CSV, field map), the 0 requests error
+and main.py's diagnostics."""
 import json
 import os
 import subprocess
@@ -41,7 +41,7 @@ def run_main(*args, cwd=ROOT):
                           capture_output=True, text=True)
 
 
-# --- Detección ---
+# --- Detection ---
 
 def test_detect_team_json():
     assert detect_format(SAMPLE)["formato"] == "json_equipo"
@@ -50,8 +50,8 @@ def test_detect_team_json():
 def test_detect_access_logs():
     combined, common = detect_format(COMBINED), detect_format(COMMON)
     assert combined["formato"] == common["formato"] == "access_log"
-    assert "combined, con duración" in combined["detalle"]
-    assert "common, sin duración" in common["detalle"]
+    assert "combined, with duration" in combined["detalle"]
+    assert "common, without duration" in common["detalle"]
 
 
 def test_detect_csv_and_unknown(tmp_path):
@@ -143,7 +143,7 @@ def test_csv_with_odd_names_needs_the_map(tmp_path):
     path = tmp_path / "raro.csv"
     path.write_text(ODD_CSV)
     df, info = parse_csv(path)
-    # fecha y url se reconocen por el nombre; verbo no
+    # fecha and url are recognised by their name; verbo is not
     assert df.empty and info["faltan"] == ["metodo"]
 
 
@@ -182,7 +182,7 @@ def test_bad_maps(tmp_path):
     bad.write_text("timestamp: t\nmetodo: m\n")
     with pytest.raises(MapaError, match="ruta"):
         check_required(load_mapa(bad))
-    with pytest.raises(MapaError, match="no se puede leer"):
+    with pytest.raises(MapaError, match="cannot read"):
         load_mapa(tmp_path / "no_existe.yaml")
     bad.write_text("timestamp: t\nmetodo: m\nruta: r\ncolor: azul\n")
     with pytest.raises(MapaError, match="color"):
@@ -190,7 +190,7 @@ def test_bad_maps(tmp_path):
 
 
 def test_without_the_flag_reading_is_parse_logs():
-    # Control negativo: sin --lector-universal, el access log no se lee (como hoy) aunque se detecte
+    # Negative control: without --lector-universal, the access log is not read (as today) even if it is detected
     df, lectura = read_logs_report(COMBINED)
     assert lectura["formato"] == "access_log" and lectura["lector"] == "parse_logs"
     assert df.empty and lectura["descartadas"] == 40
@@ -203,14 +203,14 @@ def test_reading_report_fields():
     assert lectura["campos"]["sesion"] == len(df) and lectura["campos"]["ip"] == 0
 
 
-# --- main.py: nunca un plan vacío en silencio, y el diagnóstico ---
+# --- main.py: never an empty plan in silence, and the diagnostics ---
 
 def test_main_zero_requests_is_an_error_without_plan(tmp_path):
     plan = tmp_path / "plan.jmx"
     result = run_main("--logs", COMBINED, "--output", plan)
     assert result.returncode == 2
-    assert "no se ha leído ninguna petición" in result.stderr
-    assert "access log de texto" in result.stderr and "--lector-universal" in result.stderr
+    assert "no request has been read" in result.stderr
+    assert "text access log" in result.stderr and "--lector-universal" in result.stderr
     assert not plan.exists() and not Path(f"{plan}.ai.json").exists()
 
 
@@ -222,27 +222,27 @@ def test_main_zero_requests_also_with_jar(tmp_path):
 
 def test_main_with_the_flag_reads_the_access_log(tmp_path):
     plan = tmp_path / "plan.jmx"
-    # Sin la IA-07: el access log no trae sesiones (integración ia3: con la IA-07 se infieren, test de abajo)
+    # Without IA-07: the access log carries no sessions (ia3 integration: with IA-07 they are inferred, test below)
     result = run_main("--logs", COMBINED, "--lector-universal", "--no-inferir-sesiones", "--output", plan)
     assert result.returncode == 0, result.stderr
-    assert "Logs: 40 peticiones" in result.stdout
-    assert "AVISO: solo 40 peticiones" in result.stdout
-    assert "Diagnóstico: formato access log" in result.stdout
-    assert "grupos: sí, sin efecto (el log no tiene sesiones)" in result.stdout
+    assert "Logs: 40 requests" in result.stdout
+    assert "WARNING: only 40 requests" in result.stdout
+    assert "Diagnostics: format text access log" in result.stdout
+    assert "groups: yes, no effect (the log has no sessions)" in result.stdout
     content = json.loads(Path(f"{plan}.ai.json").read_text(encoding="utf-8"))
     diagnostico = content["diagnostico"]
     assert diagnostico["lectura"]["lector"] == "access_log"
     assert diagnostico["lectura"]["campos"]["ip"] == 40
     assert diagnostico["mejoras"]["grupos"] == {"aplicada": True, "cambia_el_plan": False,
-                                                "motivo": "el log no tiene sesiones"}
+                                                "motivo": "the log has no sessions"}
 
 
 def test_main_sin_ia_diagnostic_on_stdout_only(tmp_path):
     plan = tmp_path / "plan.jmx"
     result = run_main("--logs", "samples/access_sample.log", "--sin-ia", "--output", plan)
     assert result.returncode == 0, result.stderr
-    assert "Diagnóstico de mejoras: grupos: no (apagada con --sin-ia)" in result.stdout
-    assert "AVISO" not in result.stdout
+    assert "Improvements diagnostics: groups: no (turned off with --sin-ia)" in result.stdout
+    assert "WARNING" not in result.stdout
     assert sorted(p.name for p in tmp_path.iterdir()) == ["plan.jmx"]
 
 
@@ -250,7 +250,7 @@ def test_main_jar_only_unchanged(tmp_path):
     plan = tmp_path / "plan.jmx"
     result = run_main("--jar", "samples/demo-bankapp.jar", "--output", plan)
     assert result.returncode == 0, result.stderr
-    assert "Diagnóstico:" not in result.stdout and plan.exists()
+    assert "Diagnostics:" not in result.stdout and plan.exists()
 
 
 def test_main_bad_map_is_an_error(tmp_path):
@@ -260,19 +260,19 @@ def test_main_bad_map_is_an_error(tmp_path):
     assert result.returncode == 2 and "--mapa-campos" in result.stderr and "color" in result.stderr
     bad.write_text("timestamp: t\n")
     result = run_main("--logs", COMBINED, "--mapa-campos", bad, "--output", tmp_path / "p.jmx")
-    assert result.returncode == 0 and "mapa de campos no usado" in result.stdout
+    assert result.returncode == 0 and "field map not used" in result.stdout
 
 
-# --- Segunda pasada (lo que refutó el verificador) ---
+# --- Second pass (what the verifier refuted) ---
 
 LINE = '10.0.0.1 - u1 [28/Oct/2026:19:00:00 +0000] "GET /api/users/5 HTTP/1.1" 200 546 "-" "Mozilla/5.0 (X11)"'
 
 
 @pytest.mark.parametrize("line, agent", [
-    (LINE + ' "-"', "Mozilla/5.0 (X11)"),                                          # main de Nginx
+    (LINE + ' "-"', "Mozilla/5.0 (X11)"),                                          # Nginx main
     ("example.com:80 " + LINE, "Mozilla/5.0 (X11)"),                               # vhost_combined
     (LINE.replace("Mozilla/5.0 (X11)", 'Mozilla \\"q\\" x'), 'Mozilla "q" x'),       # comillas escapadas
-    (LINE.replace(":00 +0000]", ":00.123 +0000]"), "Mozilla/5.0 (X11)"),           # milisegundos en la hora
+    (LINE.replace(":00 +0000]", ":00.123 +0000]"), "Mozilla/5.0 (X11)"),           # milliseconds in the time
 ])
 def test_access_log_variants(tmp_path, line, agent):
     path = tmp_path / "a.txt"
@@ -286,9 +286,9 @@ def test_access_log_variants(tmp_path, line, agent):
 
 def test_duration_unit_forced_by_a_map_with_only_the_unit(tmp_path):
     path = tmp_path / "a.txt"
-    path.write_text("\n".join(f"{LINE} {s}" for s in (0, 1, 2)) + "\n")   # %T de Apache, segundos enteros
+    path.write_text("\n".join(f"{LINE} {s}" for s in (0, 1, 2)) + "\n")   # Apache %T, whole seconds
     df, lectura = read_logs_report(path, universal=True)
-    assert lectura["unidad_duracion"] == "ms" and lectura["unidad_adivinada"]   # adivinada (y mal): se avisa
+    assert lectura["unidad_duracion"] == "ms" and lectura["unidad_adivinada"]   # guessed (and wrong): it warns
     mapa = tmp_path / "m.yaml"
     mapa.write_text("unidad_duracion: s\n")
     df, lectura = read_logs_report(path, universal=True, mapa_path=mapa)
@@ -333,7 +333,7 @@ def _sha(path):
 
 
 def test_changes_the_plan_matches_the_plan_hash(tmp_path):
-    """«cambia el plan» de cada mejora == el .jmx cambia al apagar solo esa mejora."""
+    """«changes the plan» of each improvement == the .jmx changes when only that improvement is turned off."""
     base = tmp_path / "base.jmx"
     assert run_main("--logs", SAMPLE, "--output", base).returncode == 0
     diagnostico = json.loads(Path(f"{base}.ai.json").read_text(encoding="utf-8"))["diagnostico"]["mejoras"]
@@ -345,16 +345,16 @@ def test_changes_the_plan_matches_the_plan_hash(tmp_path):
         changed = _sha(other) != _sha(base)
         assert diagnostico[name]["cambia_el_plan"] == changed, name
         seen.add(changed)
-    # el log de ejemplo tiene sesiones y bodies: alguna mejora cambia el plan
+    # the sample log has sessions and bodies: some improvement changes the plan
     assert True in seen
 
 
 def test_access_log_with_ip_gets_inferred_sessions(tmp_path):
-    """Integración ia3: el lector universal da client_ip y user_agent, y la IA-07 (apagada por defecto desde el
-    banco v2, D-8 Addenda 6) infiere las sesiones con esa clave cuando se pide."""
+    """ia3 integration: the universal reader gives client_ip and user_agent, and IA-07 (off by default since the
+    v2 bench, D-8 Addenda 6) infers the sessions with that key when asked to."""
     plan = tmp_path / "plan.jmx"
     result = run_main("--logs", COMBINED, "--lector-universal", "--inferir-sesiones", "--output", plan)
     assert result.returncode == 0, result.stderr
-    assert "Sesiones inferidas: 40 peticiones en 12 sesiones (clave client_ip+user_agent)" in result.stdout
-    assert "Logs: 40 peticiones, 12 sesiones." in result.stdout
-    assert "sesiones sí" in result.stdout
+    assert "Inferred sessions: 40 requests in 12 sessions (key client_ip+user_agent)" in result.stdout
+    assert "Logs: 40 requests, 12 sessions." in result.stdout
+    assert "sessions yes" in result.stdout

@@ -1,10 +1,10 @@
-"""El escenario «habitual» del laboratorio (3-execution/k8s/escenarios/habitual.properties, D-8 Addenda 5)
-enciende la curva horaria del plan.
+"""The lab's «habitual» scenario (3-execution/k8s/escenarios/habitual.properties, D-8 Addenda 5)
+turns on the plan's hourly curve.
 
-Con JMeter real contra la bankapp (la de origin/develop, compilada como hace el banco, bench/run.py): el plan de main.py sin flags (la capa de IA por defecto) con el log de
-referencia (valle-pico-valle) y `-q habitual.properties` reparte las muestras como el log: el tercio del medio
-tiene claramente más que el primero y el último. Control negativo: el mismo plan con `-q humo.properties`
-(la curva apagada) no hace esa forma.
+With real JMeter against the bankapp (the one in origin/develop, built as the bench does, bench/run.py): the main.py plan without flags (the default AI layer) with the
+reference log (valley-peak-valley) and `-q habitual.properties` spreads the samples like the log: the middle third
+clearly has more than the first and the last. Negative control: the same plan with `-q humo.properties`
+(the curve off) does not make that shape.
 """
 import re
 import subprocess
@@ -35,7 +35,7 @@ def _java_works():
 
 
 needs_jmeter = pytest.mark.skipif(not bench_jmeter.jmeter_binary().exists() or not _java_works(),
-                                  reason="no está JMeter o Java")
+                                  reason="JMeter or Java is not there")
 
 
 def properties(path):
@@ -51,20 +51,20 @@ def test_scenario_file():
     pairs = properties(HABITUAL)
     assert pairs == {"vusers": "20", "rampup": "0", "duration": "900", "loops": "-1", "curva_horaria": "1"}
     text = HABITUAL.read_text(encoding="utf-8")
-    assert text.startswith("# HABITUAL: el tráfico de un día típico con la forma del log (valle-pico-valle).")
-    assert "rampup=0" in text.split("vusers=")[0]   # el comentario de por qué no hay rampa va antes de los valores
+    assert text.startswith("# HABITUAL (usual): a typical day's traffic with the shape of the log (valley-peak-valley).")
+    assert "rampup=0" in text.split("vusers=")[0]   # the comment on why there is no ramp goes before the values
 
 
 def jmeter_start_ms(jmeter_log):
-    """El momento en que JMeter empieza la prueba («Running the test!» del jmeter.log), en ms."""
+    """The moment JMeter starts the test («Running the test!» in jmeter.log), in ms."""
     found = re.search(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) INFO o\.a\.j\.e\.StandardJMeterEngine: Running the test!",
                       jmeter_log, re.MULTILINE)
-    assert found, "el jmeter.log no dice cuándo empieza la prueba"
+    assert found, "jmeter.log does not say when the test starts"
     return datetime.strptime(found.group(1), "%Y-%m-%d %H:%M:%S,%f").timestamp() * 1000
 
 
 def run_jmeter(plan, scenario, port, folder):
-    """jmeter -n -t plan -q <escenario> -Jduration=60 -Jvusers=7 contra la bankapp; muestras por tercio."""
+    """jmeter -n -t plan -q <scenario> -Jduration=60 -Jvusers=7 against the bankapp; samples per third."""
     jtl, jlog = folder / f"{scenario.stem}.jtl", folder / f"jmeter_{scenario.stem}.log"
     command = [str(bench_jmeter.jmeter_binary()), "-n", "-t", str(plan), "-l", str(jtl), "-j", str(jlog),
                "-q", str(scenario), f"-Jduration={DURATION_S}", f"-Jvusers={VUSERS}",
@@ -73,13 +73,13 @@ def run_jmeter(plan, scenario, port, folder):
     started = time.time()
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert time.time() - started >= DURATION_S * 0.9, "la prueba ha acabado antes de la duración"
+    assert time.time() - started >= DURATION_S * 0.9, "the test has ended before the duration"
     text = jlog.read_text(encoding="utf-8", errors="replace")
     assert [line for line in text.splitlines() if " ERROR " in line or "ScriptException" in line] == []
     df = bench_jmeter.read_jtl(jtl)
     assert len(df) > 0
-    # Los tercios se cuentan desde el inicio de la prueba, como la curva (no desde la primera muestra, que
-    # llega ~0,7 s después: las sesiones que empiezan al principio del pico caerían en el primer tercio)
+    # The thirds are counted from the start of the test, like the curve (not from the first sample, which
+    # arrives ~0.7 s later: the sessions that start at the beginning of the peak would fall in the first third)
     start = jmeter_start_ms(text)
     assert 0 <= df["timeStamp"].min() - start < 5000
     third = DURATION_S * 1000 / 3
@@ -93,10 +93,10 @@ def run_jmeter(plan, scenario, port, folder):
 def plan_and_app(tmp_path_factory):
     folder = tmp_path_factory.mktemp("escenario_habitual")
     plan = generate(["--logs", REFERENCE, "--session"], folder / "plan.jmx")
-    # samples/demo-bankapp.jar solo sirve para leer los endpoints (no arranca): la bankapp de develop
+    # samples/demo-bankapp.jar only serves to read the endpoints (it does not start): the develop bankapp
     directory, _ = extract(folder)
     jar = build(directory)
-    # El puerto lo da el sistema (efímero, muy por encima del 8095): nunca el 8080, el 8091 ni el 8095
+    # The port is given by the system (ephemeral, well above 8095): never 8080, 8091 or 8095
     port = free_port()
     assert port >= 8093
     with Bankapp(jar, folder / "bankapp.log", port=port) as app:
@@ -107,13 +107,13 @@ def plan_and_app(tmp_path_factory):
 def test_habitual_follows_the_valley_peak_valley(plan_and_app):
     plan, port, folder = plan_and_app
     (first, middle, last), _ = run_jmeter(plan, HABITUAL, port, folder)
-    # La curva del log de referencia: ~0,33 - ~0,97 - ~0,33 de los hilos (el tercio del medio, ~2,9 veces)
+    # The curve of the reference log: ~0.33 - ~0.97 - ~0.33 of the threads (the middle third, ~2.9 times)
     assert middle >= 1.8 * max(first, last), (first, middle, last)
 
 
 @needs_jmeter
 def test_humo_does_not_follow_the_curve(plan_and_app):
-    # Control negativo: el mismo plan con humo (sin curva_horaria) hace una carga plana
+    # Negative control: the same plan with humo (without curva_horaria) makes a flat load
     plan, port, folder = plan_and_app
     (first, middle, last), _ = run_jmeter(plan, HUMO, port, folder)
     assert middle < 1.5 * max(first, last), (first, middle, last)

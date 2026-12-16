@@ -1,6 +1,6 @@
-"""Valores que cumplen las reglas de validación del DTO (@Pattern, @Size, @Min, @Email, @JsonFormat...).
+"""Values that meet the DTO validation rules (@Pattern, @Size, @Min, @Email, @JsonFormat...).
 
-El .jar de prueba está compilado desde tests/fixtures/validation-app/src (anotaciones y Spring simulados).
+The test .jar is compiled from tests/fixtures/validation-app/src (simulated annotations and Spring).
 """
 import re
 from pathlib import Path
@@ -17,7 +17,7 @@ def models():
 
 
 def only(model):
-    """El único valor posible de un campo 'choice'."""
+    """The only possible value of a 'choice' field."""
     assert len(model["values"]) == 1
     return model["values"][0][0]
 
@@ -45,10 +45,10 @@ def test_java_date_patterns():
 def test_parser_reads_validation_rules_from_fields_and_getters():
     endpoints = {e["endpoint"]: e for e in parse_jar(JAR)}
     owner = endpoints["/api/owners"]["body"]["schema"]
-    assert owner["firstName"]["rules"] == {"min_len": 1, "max_len": 30}              # anotación en el campo
-    assert owner["telephone"]["rules"]["pattern"] == "^[0-9]*$"                       # anotación en el getter
+    assert owner["firstName"]["rules"] == {"min_len": 1, "max_len": 30}              # annotation on the field
+    assert owner["telephone"]["rules"]["pattern"] == "^[0-9]*$"                       # annotation on the getter
     assert owner["telephone"]["rules"]["max_len"] == 20
-    assert "id" in owner                                                              # campo heredado
+    assert "id" in owner                                                              # inherited field
     booking = endpoints["/api/bookings"]["body"]["schema"]
     assert booking["roomNumber"]["rules"] == {"min": 1, "max": 9}
     assert booking["checkIn"]["rules"] == {"future": True, "format": "dd/MM/yyyy"}
@@ -58,12 +58,12 @@ def test_parser_reads_validation_rules_from_fields_and_getters():
 def test_owner_phone_matches_its_pattern():
     owner = models()["POST /api/owners"]
     assert re.fullmatch(r"^[0-9]*$", only(owner["telephone"]))
-    assert re.fullmatch(r"\d{10}", only(owner["telephone"]))      # la regla de la entidad Owner también
+    assert re.fullmatch(r"\d{10}", only(owner["telephone"]))      # the rule of the Owner entity too
     assert 1 <= len(only(owner["firstName"])) <= 30
 
 
 def test_rules_of_the_entity_with_the_same_name_are_added():
-    """El DTO (OwnerDto) solo pide dígitos; la entidad (Owner) pide exactamente 10 y @Digits(integer=5)."""
+    """The DTO (OwnerDto) only asks for digits; the entity (Owner) asks for exactly 10 and @Digits(integer=5)."""
     owner = {e["endpoint"]: e for e in parse_jar(JAR)}["/api/owners"]["body"]["schema"]
     assert owner["telephone"]["rules"]["pattern"] == "^[0-9]*$"
     assert owner["telephone"]["rules"]["patterns"] == ["\\d{10}"]
@@ -74,8 +74,8 @@ def test_numbers_and_dates_follow_the_rules():
     booking = models()["POST /api/bookings"]
     assert (booking["roomNumber"]["min"], booking["roomNumber"]["max"]) == (1, 9)
     dates = [value for value, _ in booking["checkIn"]["values"]]
-    assert dates[0] == "15/06/2030"                           # dd/MM/yyyy y en el futuro
-    assert len(set(dates)) == 365                             # una fecha distinta por día: sin 409 por reservas repetidas
+    assert dates[0] == "15/06/2030"                           # dd/MM/yyyy and in the future
+    assert len(set(dates)) == 365                             # a different date per day: no 409 for repeated bookings
     assert dates[1] == "16/06/2030" and dates[-1] == "14/06/2031"
     assert all(re.fullmatch(r"\d\d/\d\d/(2030|2031)", value) for value in dates)
     assert re.fullmatch(r"[^@]+@[^@]+\.[a-z]+", only(booking["guestEmail"]))
@@ -84,11 +84,11 @@ def test_numbers_and_dates_follow_the_rules():
 
 def test_lists_are_empty_unless_the_dto_asks_for_elements():
     vet = models()["POST /api/vets"]
-    assert only(vet["specialties"]) == []                    # @NotNull: vale una lista vacía
+    assert only(vet["specialties"]) == []                    # @NotNull: an empty list is fine
     booking = models()["POST /api/bookings"]
     assert only(booking["extras"]) == [{"id": 1, "name": "test"}]   # @NotEmpty: un elemento
     assert only(booking["main"]) == {"id": 1, "name": "test"}       # objeto anidado obligatorio (@NotNull)
-    assert "optionalRef" not in booking                              # objeto anidado opcional: se omite (suele ser una referencia a otra entidad)
+    assert "optionalRef" not in booking                              # optional nested object: it is left out (it is usually a reference to another entity)
 
 
 def test_unknown_types_are_still_skipped():
@@ -101,8 +101,8 @@ def test_entity_of_dto_names():
     assert entity_of(classes, "a.OwnerDto") == "a.Owner"
     assert entity_of(classes, "a.OwnerFieldsDto") == "a.Owner"      # OwnerFields -> Owner
     assert entity_of(classes, "a.PetTypeDto") == "a.PetType"
-    assert entity_of(classes, "a.Thing") is None                    # no es un DTO
-    assert entity_of({"a.OwnerDto": {}}, "a.OwnerDto") is None      # sin entidad
+    assert entity_of(classes, "a.Thing") is None                    # it is not a DTO
+    assert entity_of({"a.OwnerDto": {}}, "a.OwnerDto") is None      # without an entity
 
 
 def test_past_dates_go_backwards():

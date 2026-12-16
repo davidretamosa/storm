@@ -3,7 +3,7 @@ package com.example;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 
-// La entidad genérica de prueba: "contact", "slogan" y "nick" no se pueden repetir; "handle" sí
+// The generic test entity: "contact", "slogan" and "nick" cannot be repeated; "handle" can
 @Entity
 public class Member {
     private Long id;

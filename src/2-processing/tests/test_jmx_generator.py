@@ -33,7 +33,7 @@ def prop(element, name):
 def test_valid_xml_with_loop_controller(tmp_path):
     root = render(tmp_path)
     group = root.find(".//ThreadGroup")
-    # Se pueden cambiar al lanzar JMeter: -Jvusers=... -Jrampup=... -Jduration=...
+    # They can be changed when launching JMeter: -Jvusers=... -Jrampup=... -Jduration=...
     assert prop(group, "ThreadGroup.num_threads") == "${__P(vusers,10)}"
     assert prop(group, "ThreadGroup.ramp_time") == "${__P(rampup,30)}"
     assert prop(group, "ThreadGroup.duration") == "${__P(duration,120)}"
@@ -43,7 +43,7 @@ def test_valid_xml_with_loop_controller(tmp_path):
 def test_one_sampler_per_state_in_switch_order(tmp_path):
     root = render(tmp_path)
     samplers = list(root.iter("HTTPSamplerProxy"))
-    # El índice del Switch es la posición en model["states"]
+    # The Switch index is the position in model["states"]
     assert [(s.get("testname"), prop(s, "HTTPSampler.method"), prop(s, "HTTPSampler.path")) for s in samplers] == [
         ("GET /api/accounts/{id}", "GET", "/api/accounts/${id}${stormQuery}"),
         ("GET /api/users/{id}", "GET", "/api/users/${id}${stormQuery}"),
@@ -85,7 +85,7 @@ def test_markov_scripts_embed_model(tmp_path):
         "session": None,
     }
 
-    # JMeter sustituye ${...} en los scripts
+    # JMeter replaces ${...} in the scripts
     assert all("${" not in script for script in scripts.values())
 
 
@@ -133,11 +133,11 @@ def test_deleted_ids_management(tmp_path):
 
     script = prop(root.find(".//JSR223PostProcessor"), "script")
 
-    # Registro compartido de identificadores eliminados
+    # Shared registry of deleted identifiers
     assert "stormDeletedIds" in script
     assert "ConcurrentHashMap" in script
 
-    # Registro de eliminaciones después de cada petición
+    # Registering deletions after each request
     assert "rememberDeletedId(current, prev)" in script
 
 
@@ -151,7 +151,7 @@ def test_skip_request_without_available_ids(tmp_path):
 
     script = prop(root.find(".//JSR223PostProcessor"), "script")
 
-    # Control de peticiones sin identificadores disponibles
+    # Handling of requests without available identifiers
     assert "stormSkipRequest" in condition
     assert 'vars.put("stormSkipRequest", "true")' in script
 
@@ -189,8 +189,8 @@ def test_query_params_in_samplers(tmp_path):
 
 
 def test_large_model_is_split_in_groovy_literals(tmp_path):
-    """Groovy no admite literales de más de 65535 caracteres: un modelo grande va en trozos."""
-    # Modelo de ~150 KB con comillas, barras y no ASCII, para que algún corte caiga en medio
+    """Groovy does not accept literals longer than 65535 characters: a big model goes in chunks."""
+    # Model of ~150 KB with quotes, backslashes and non-ASCII, so that some cut falls in the middle
     awkward = "it's \\ \"q\" ''' ñ€ " * 20
     big_bodies = {
         f"POST /api/x{i}": {"f": {"type": "enum", "values": [[awkward + str(i), 1.0]], "presence": 1.0}}
@@ -202,13 +202,13 @@ def test_large_model_is_split_in_groovy_literals(tmp_path):
     script = prop(root.find(".//JSR223PostProcessor"), "script")
 
     m = re.search(r"parseText\(\[(.*?)\]\.join\(''\)\)", script, re.S)
-    assert m, "un modelo grande debe ir como lista de trozos unidos"
+    assert m, "a big model must go as a list of joined chunks"
     pieces = re.findall(r"'''(.*?)'''", m.group(1), re.S)
     assert len(pieces) > 1
-    # Ningún literal se acerca al límite de Groovy (65535 bytes en UTF-8)
+    # No literal gets close to Groovy's limit (65535 bytes in UTF-8)
     assert all(len(p.encode("utf-8")) < 65535 for p in pieces)
 
-    # Deshacer los escapes como lo haría Groovy y comprobar que sale el mismo modelo
+    # Undo the escapes as Groovy would and check that the same model comes out
     def unescape(p):
         return re.sub(r"\\(.)", r"\1", p, flags=re.S)
 

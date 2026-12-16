@@ -1,4 +1,4 @@
-"""Inicio de sesión (apps que piden X-Session-Id, como la del banco)."""
+"""Session start (apps that ask for X-Session-Id, like the bank's)."""
 import xml.etree.ElementTree as ET
 
 import pandas as pd
@@ -30,12 +30,12 @@ def test_plan_logs_in_only_when_asked(tmp_path):
 
     without = tmp_path / "sin.jmx"
     generate_jmx(model, {}, profile, str(without))
-    assert "Iniciar sesión" not in without.read_text(encoding="utf-8")
+    assert "Log in" not in without.read_text(encoding="utf-8")
 
     with_session = tmp_path / "con.jmx"
     generate_jmx(model, {}, profile, str(with_session), session=build_session_config("/api/sessions", users=[1]))
     root = ET.parse(with_session).getroot()
-    login = root.find(".//HTTPSamplerProxy[@testname='Iniciar sesión']")
+    login = root.find(".//HTTPSamplerProxy[@testname='Log in']")
     assert login.find("stringProp[@name='HTTPSampler.path']").text == "/api/sessions"
     headers = [h.find("stringProp[@name='Header.name']").text for h in root.iter("elementProp") if h.get("elementType") == "Header"]
     assert "X-Session-Id" in headers

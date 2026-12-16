@@ -22,7 +22,7 @@ def test_typed_columns(log_file):
 def test_body_only_when_json_object(log_file):
     bodies = parse_logs(log_file)["body"].tolist()
     assert bodies[3] == {"fromAccountId": 1, "amount": 10.5, "concept": "Cena con amigos"}
-    # null en los GET y texto en vez de objeto -> sin cuerpo
+    # null in the GETs and text instead of an object -> no body
     assert all(pd.isna(bodies[i]) for i in (0, 1, 2, 4))
 
 
@@ -36,7 +36,7 @@ def test_sample_log_is_valid():
     df = parse_logs("samples/access_sample.log")
     assert len(df) > 50
     assert df["session_id"].notna().all()
-    # Las 11 peticiones de la API (GET y POST de /api/users y /api/accounts cuentan aparte)
+    # The 11 API requests (GET and POST of /api/users and /api/accounts count separately)
     assert len(df.groupby(["method", "endpoint"])) == 11
 
 
@@ -66,12 +66,12 @@ def test_otel_lines(tmp_path):
     df = parse_logs(str(path))
     assert len(df) == 2
     by_session = df.set_index("session_id")
-    # El de OTel se lee con sus atributos
+    # The OTel one is read with its attributes
     assert by_session.loc["sess-1", "endpoint"] == "/api/accounts/{id}/deposit"
     assert by_session.loc["sess-1", "path"] == "/api/accounts/3/deposit"
     assert by_session.loc["sess-1", "status"] == 201
     assert by_session.loc["sess-1", "body"] == {"amount": 50.5}
-    # El del formato del proyecto se sigue leyendo igual
+    # The project format one is still read the same way
     assert by_session.loc["sess-2", "endpoint"] == "/api/users/{id}"
 
 def test_otel_list_attributes(tmp_path):

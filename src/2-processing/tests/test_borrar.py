@@ -1,14 +1,14 @@
-"""#5 (T-B5): un DELETE solo borra lo que ha creado la sesión, y los hijos antes que los padres.
+"""#5 (T-B5): a DELETE only deletes what the session has created, and children before parents.
 
-Event daba 500 al borrar un evento que aún tenía asistentes (una foreign key), y en PetClinic las sesiones
-borraban dueños de otros hilos. Ahora:
-- la sesión guarda una lista de los ids que crea, por recurso y en orden (stormCreatedIds);
-- un DELETE solo elige ids de esa lista; si no hay ninguno, se salta la petición (como en el T-B6);
-- el mapa padre→hijo (correlation.children) sale de lo que lleva el POST que crea al hijo, y un padre no se
-  borra mientras la sesión tenga hijos suyos sin borrar.
+Event gave 500 when deleting an event that still had attendees (a foreign key), and in PetClinic the sessions
+deleted owners of other threads. Now:
+- the session keeps a list of the ids it creates, per resource and in order (stormCreatedIds);
+- a DELETE only picks ids from that list; if there is none, the request is skipped (as in T-B6);
+- the parent→child map (correlation.children) comes from what the POST that creates the child carries, and a parent is not
+  deleted while the session has undeleted children of it.
 
-Las fixtures Event y PetClinic son inventadas (la lista de endpoints escrita a mano, como en test_origen.py).
-Los tests de Groovy corren los scripts del plan con el Groovy de JMeter, sin lanzar JMeter.
+The Event and PetClinic fixtures are made up (the list of endpoints written by hand, as in test_origen.py).
+The Groovy tests run the plan scripts with JMeter's Groovy, without launching JMeter.
 """
 import json
 import shutil
@@ -47,10 +47,10 @@ def choice(value):
 PETCLINIC_BODIES = {FLAT_VISITS: {"pet": choice({"id": 1}), "description": choice("revisión")}}
 
 
-# --- El mapa padre→hijo (Python) ---
+# --- The parent→child map (Python) ---
 
 def test_event_attendee_is_a_child_of_its_event():
-    """El POST del asistente lleva {eventId} en la ruta: el asistente es hijo del evento."""
+    """The attendee POST carries {eventId} in the path: the attendee is a child of the event."""
     children = build_correlation({"states": EVENT}, {})["children"]
     assert children == {"/api/events/addevent": {ADD_ATTENDEE: {"param": "eventId"}}}
 
@@ -59,15 +59,15 @@ def test_petclinic_pet_is_a_child_of_its_owner_and_the_visit_of_its_pet():
     children = build_correlation({"states": PETCLINIC}, PETCLINIC_BODIES)["children"]
     pets = "/api/owners/{ownerId}/pets"
     assert children == {
-        # El POST de mascotas y el de visitas llevan {ownerId}
+        # The pets POST and the visits POST carry {ownerId}
         "/api/owners": {PETS: {"param": "ownerId"}, VISITS: {"param": "ownerId"}},
-        # La visita lleva {petId} en la ruta, o "pet": {"id": …} en el body
+        # The visit carries {petId} in the path, or "pet": {"id": …} in the body
         pets: {VISITS: {"param": "petId"}, FLAT_VISITS: {"field": "pet", "key": "id"}},
     }
 
 
 def test_a_body_id_field_makes_a_child():
-    """bankapp: la cuenta lleva userId (hija del usuario) y la transferencia fromAccountId (hija de la cuenta)."""
+    """bankapp: the account carries userId (child of the user) and the transfer fromAccountId (child of the account)."""
     states = ["POST /api/users", "POST /api/accounts", "POST /api/transfers", "DELETE /api/accounts/{id}"]
     bodies = {"POST /api/accounts": {"userId": choice(1)}, "POST /api/transfers": {"fromAccountId": choice(1)}}
     assert build_correlation({"states": states}, bodies)["children"] == {
@@ -77,8 +77,8 @@ def test_a_body_id_field_makes_a_child():
 
 
 def test_a_parent_carried_twice_keeps_the_route_first():
-    """Si el POST lleva el id del mismo padre por la ruta y por el body, vale la ruta; y el campo antes que
-    la referencia niada."""
+    """If the POST carries the id of the same parent in the path and in the body, the path counts; and the field before
+    the nested reference."""
     assert parent_child_map({"POST /api/a/{ownerId}/pets": "/api/pets"},
                             {"POST /api/a/{ownerId}/pets": {"ownerId": "/api/owners"}},
                             {"POST /api/a/{ownerId}/pets": {"ownerId": "/api/owners"}},
@@ -104,7 +104,7 @@ def test_the_map_goes_in_the_model_of_the_plan(tmp_path):
 
 
 def test_negative_no_parents_without_links():
-    """Sin nada que lleve el id de otro recurso no hay padres; un recurso no es padre de sí mismo."""
+    """With nothing that carries the id of another resource there are no parents; a resource is not its own parent."""
     assert build_correlation({"states": [OWNERS, "POST /api/vets", DEL_OWNER]}, {})["children"] == {}
     assert parent_child_map({"POST /api/a": "/api/a"}, {"POST /api/a": {"id": "/api/a"}}, {}, {}) == {}
     assert build_correlation({"states": [OWNER, DEL_OWNER]}, {})["children"] == {}
@@ -114,15 +114,15 @@ def test_negative_no_parents_without_links():
 
 JMETER = jmeter_binary()
 needs_groovy = pytest.mark.skipif(not JMETER.exists() or shutil.which("java") is None,
-                                  reason=f"no hay JMeter en {JMETER} (su Groovy) o no hay java")
-FIRST = "Elegir primera petición"
-NEXT = "Elegir siguiente petición (Markov)"
+                                  reason=f"no JMeter at {JMETER} (its Groovy) or no java")
+FIRST = "Pick first request"
+NEXT = "Pick next request (Markov)"
 
-# Hace de JMeter con «Elegir primera petición» y «Elegir siguiente petición»: N visitas en un hilo, con los
-# mismos props (los registros compartidos de eliminados y disponibles) para todas: para una visita, las
-# anteriores son «otros hilos». Cada POST responde el id fijo de args[2] para su estado o, si no lo hay, uno
-# nuevo (1001, 1002…). Un DELETE responde 204 y el resto 200. De cada paso se guarda el estado, el valor de
-# cada {parámetro} de la ruta y el body; de cada visita, al acabar, stormIds y stormCreatedIds.
+# Plays JMeter with «Pick first request» and «Pick next request»: N visits in one thread, with the
+# same props (the shared registries of deleted and available ones) for all of them: for a visit, the
+# previous ones are "other threads". Each POST answers the fixed id of args[2] for its state or, if there is none, a
+# new one (1001, 1002…). A DELETE answers 204 and the rest 200. For each step the state, the value of
+# each path {parameter} and the body are saved; for each visit, at the end, stormIds and stormCreatedIds.
 WALK = r"""
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -200,8 +200,8 @@ def walk(tmp_path, model, sessions=30, fixed=None, bodies=None):
     return walks
 
 
-# Una visita de PetClinic sin orden: crea dueños, los consulta y los borra, en cualquier orden.
-# Los logs traen el dueño 100 (path_params): la consulta lo puede usar; el DELETE nunca.
+# A PetClinic visit without order: it creates owners, reads them and deletes them, in any order.
+# The logs carry owner 100 (path_params): the read can use it; the DELETE never.
 OWNERS_MODEL = {
     "states": [OWNERS, OWNER, DEL_OWNER],
     "start": {OWNERS: 0.4, OWNER: 0.3, DEL_OWNER: 0.3},
@@ -223,7 +223,7 @@ def _check_deletes_only_use_ids_of_the_session(walks):
                 deletes += 1
                 owner = step["params"]["ownerId"]
                 assert owner in created_so_far, (owner, created_so_far)
-                assert owner not in deleted          # nunca dos veces el mismo
+                assert owner not in deleted          # never the same one twice
                 deleted.append(owner)
     return deletes
 
@@ -233,26 +233,26 @@ def test_a_delete_never_uses_an_id_of_the_logs(tmp_path):
     model = {**OWNERS_MODEL, "path_params": {OWNER: {"ownerId": [[100, 1.0]]}, DEL_OWNER: {"ownerId": [[100, 1.0]]}}}
     walks = walk(tmp_path, model, sessions=40)
     assert _check_deletes_only_use_ids_of_the_session(walks) > 0
-    # La consulta sí sigue usando el id de los logs, como antes (solo cambia el DELETE)
+    # The read does keep using the id from the logs, as before (only the DELETE changes)
     assert any(step["state"] == OWNER and step["params"]["ownerId"] == "100"
                for visit in walks for step in visit["steps"])
 
 
 @needs_groovy
 def test_a_delete_never_uses_an_id_of_another_thread(tmp_path):
-    """Sin logs, las consultas cogen ids que han creado otras visitas (stormAvailableIds); el DELETE nunca."""
+    """Without logs, the reads take ids other visits have created (stormAvailableIds); the DELETE never."""
     walks = walk(tmp_path, OWNERS_MODEL, sessions=40)
     assert _check_deletes_only_use_ids_of_the_session(walks) > 0
     foreign = 0
     for visit in walks:
         mine = [str(step["id"]) for step in visit["steps"] if step["state"] == OWNERS]
         foreign += sum(1 for step in visit["steps"] if step["state"] == OWNER and step["params"]["ownerId"] not in mine)
-    assert foreign > 0     # el arnés sí ofrece ids de otros hilos
+    assert foreign > 0     # the harness does offer ids from other threads
 
 
 @needs_groovy
 def test_a_delete_without_ids_of_the_session_is_skipped_and_the_visit_goes_on(tmp_path):
-    """La visita empieza por el DELETE (sin nada creado): se salta y sigue con otra petición (T-B6)."""
+    """The visit starts with the DELETE (with nothing created): it is skipped and goes on with another request (T-B6)."""
     model = {"states": [OWNERS, DEL_OWNER, OWNER],
              "start": {DEL_OWNER: 0.5, OWNERS: 0.5},
              "transitions": {OWNERS: {DEL_OWNER: 1.0}, DEL_OWNER: {END: 1.0}},
@@ -265,18 +265,18 @@ def test_a_delete_without_ids_of_the_session_is_skipped_and_the_visit_goes_on(tm
 
 @needs_groovy
 def test_the_session_keeps_every_created_id_in_order(tmp_path):
-    """La lista guarda todos los ids de la sesión, en orden; stormIds sigue siendo el último."""
+    """The list keeps all the ids of the session, in order; stormIds is still the last one."""
     model = {"states": [OWNERS], "start": {OWNERS: 1.0}, "transitions": {OWNERS: {OWNERS: 1.0}}, "max_steps": 3}
     walks = walk(tmp_path, model, sessions=2)
     assert walks[0]["created"] == {"/api/owners": [{"id": "1001", "parents": {}}, {"id": "1002", "parents": {}},
                                                    {"id": "1003", "parents": {}}]}
     assert walks[0]["ids"] == {"/api/owners": 1003}
-    # Se vacía al empezar la sesión siguiente
+    # It is emptied when the next session starts
     assert [entry["id"] for entry in walks[1]["created"]["/api/owners"]] == ["1004", "1005", "1006"]
 
 
-# Event: el evento 3 y el asistente 5 (con eventId=3). Después del asistente, el modelo elige al azar
-# borrar el evento o el asistente; el evento solo se puede borrar cuando el asistente ya está borrado.
+# Event: event 3 and attendee 5 (with eventId=3). After the attendee, the model picks at random
+# deleting the event or the attendee; the event can only be deleted when the attendee is already deleted.
 EVENT_MODEL = {
     "states": EVENT,
     "start": {ADD_EVENT: 1.0},
@@ -295,7 +295,7 @@ def test_the_event_is_not_deleted_until_its_attendee_is(tmp_path):
         assert steps == [
             (ADD_EVENT, {}),
             (ADD_ATTENDEE, {"eventId": "3"}),
-            (DEL_ATTENDEE, {"id": "5"}),      # el DELETE del evento se ha saltado hasta aquí
+            (DEL_ATTENDEE, {"id": "5"}),      # the event DELETE has been skipped until here
             (DEL_EVENT, {"event_id": "3"}),
         ]
         assert visit["created"]["/api/attendees/addattendee"] == [{"id": "5", "parents": {"/api/events/addevent": "3"}}]
@@ -312,9 +312,9 @@ def test_negative_an_event_without_attendees_is_deleted_at_once(tmp_path):
 
 @needs_groovy
 def test_negative_the_attendee_of_another_event_does_not_block(tmp_path):
-    """La visita crea uno o varios eventos y después un asistente del último. El DELETE borra el evento
-    anterior, que no tiene asistentes; si solo hay uno, el DELETE se salta y la visita se acaba (MAX_SKIPPED)."""
-    # max_steps alto: con 10, una visita que creaba 9 eventos se acababa antes del DELETE (2 de 25, verificador)
+    """The visit creates one or several events and then an attendee of the last one. The DELETE deletes the previous
+    event, which has no attendees; if there is only one, the DELETE is skipped and the visit ends (MAX_SKIPPED)."""
+    # high max_steps: with 10, a visit that created 9 events ended before the DELETE (2 out of 25, verifier)
     model = {**EVENT_MODEL, "max_steps": 200,
              "transitions": {ADD_EVENT: {ADD_EVENT: 0.5, ADD_ATTENDEE: 0.5},
                              ADD_ATTENDEE: {DEL_EVENT: 1.0},
@@ -324,7 +324,7 @@ def test_negative_the_attendee_of_another_event_does_not_block(tmp_path):
     for visit in walks:
         events = [str(step["id"]) for step in visit["steps"] if step["state"] == ADD_EVENT]
         states = [step["state"] for step in visit["steps"]]
-        assert visit["steps"][len(events)]["params"] == {"eventId": events[-1]}   # el asistente es del último
+        assert visit["steps"][len(events)]["params"] == {"eventId": events[-1]}   # the attendee belongs to the last one
         if len(events) == 1:
             assert states == [ADD_EVENT, ADD_ATTENDEE]
         else:
@@ -336,8 +336,8 @@ def test_negative_the_attendee_of_another_event_does_not_block(tmp_path):
 
 @needs_groovy
 def test_a_nested_body_reference_makes_the_pet_wait_for_its_visit(tmp_path):
-    """PetClinic: la visita lleva "pet": {"id": 12} en el body; el pet no se borra hasta que se borra la visita
-    (aquí no hay DELETE de visitas: el pet de la sesión no se borra nunca), y el dueño espera al pet."""
+    """PetClinic: the visit carries "pet": {"id": 12} in the body; the pet is not deleted until the visit is deleted
+    (here there is no DELETE of visits: the session's pet is never deleted), and the owner waits for the pet."""
     model = {"states": [OWNERS, PETS, FLAT_VISITS, DEL_PET, DEL_OWNER],
              "start": {OWNERS: 1.0},
              "transitions": {OWNERS: {PETS: 1.0}, PETS: {FLAT_VISITS: 1.0},
@@ -354,8 +354,8 @@ def test_a_nested_body_reference_makes_the_pet_wait_for_its_visit(tmp_path):
 
 @needs_groovy
 def test_a_nested_reference_only_hangs_from_the_resource_the_session_used(tmp_path):
-    """Dos POST crean mascotas (/api/pets y /api/owners/{ownerId}/pets). La sesión solo ha creado la del dueño:
-    la visita es hija de esa, no de /api/pets (aunque el body diga "pet": {"id": 12} para las dos)."""
+    """Two POSTs create pets (/api/pets and /api/owners/{ownerId}/pets). The session has only created the owner's one:
+    the visit is a child of that one, not of /api/pets (even if the body says "pet": {"id": 12} for both)."""
     model = {"states": [OWNERS, PETS, "POST /api/pets", FLAT_VISITS],
              "start": {OWNERS: 1.0},
              "transitions": {OWNERS: {PETS: 1.0}, PETS: {FLAT_VISITS: 1.0}, FLAT_VISITS: {END: 1.0}}}
@@ -367,10 +367,10 @@ def test_a_nested_reference_only_hangs_from_the_resource_the_session_used(tmp_pa
 
 @needs_groovy
 def test_a_delete_with_two_params_takes_the_parent_of_the_child(tmp_path):
-    """E1b del verificador (addenda 1): la sesión crea el owner 7, el pet 12 con ownerId=7 y el owner 8.
-    DELETE /api/owners/{ownerId}/pets/{petId} con el pet 12 lleva ownerId=7 (su padre), no el 8 (el último).
-    Si llevara el 8, la app respondería 404, el pet 12 quedaría por borrado (T-B4) y el owner 7 se borraría
-    con su hijo vivo."""
+    """E1b of the verifier (addenda 1): the session creates owner 7, pet 12 with ownerId=7 and owner 8.
+    DELETE /api/owners/{ownerId}/pets/{petId} with pet 12 carries ownerId=7 (its parent), not 8 (the last one).
+    If it carried 8, the app would answer 404, pet 12 would be taken as deleted (T-B4) and owner 7 would be deleted
+    with its child alive."""
     del_child = "DELETE /api/owners/{ownerId}/pets/{petId}"
     model = {"states": [OWNERS, PETS, del_child, DEL_OWNER], "max_steps": 30,
              "start": {OWNERS: 1.0},
@@ -393,14 +393,14 @@ def test_a_delete_with_two_params_takes_the_parent_of_the_child(tmp_path):
                 pet = step["params"]["petId"]
                 assert step["params"]["ownerId"] == owner_of[pet], step
                 not_last += step["params"]["ownerId"] != last_owner
-    assert deletes > 0 and not_last > 0     # hay casos en los que el padre no es el último owner
+    assert deletes > 0 and not_last > 0     # there are cases where the parent is not the last owner
 
 
 @needs_groovy
 def test_a_get_with_parent_and_child_takes_the_parent_of_the_child(tmp_path):
-    """T-B8 (antes «la addenda 1 solo vale para los DELETE»): en GET /owners/{ownerId}/pets/{petId} se elige
-    primero el pet y el owner es el suyo (stormParentOf), también si el pet es de otra visita (otro hilo).
-    Antes el owner era el último de la sesión: la app daba 404."""
+    """T-B8 (formerly "addenda 1 only applies to DELETEs"): in GET /owners/{ownerId}/pets/{petId} the pet is picked
+    first and the owner is its own (stormParentOf), also if the pet belongs to another visit (another thread).
+    Before, the owner was the last one of the session: the app gave 404."""
     get_child = "GET /api/owners/{ownerId}/pets/{petId}"
     model = {"states": [OWNERS, PETS, get_child], "max_steps": 30,
              "start": {OWNERS: 1.0},
@@ -420,13 +420,13 @@ def test_a_get_with_parent_and_child_takes_the_parent_of_the_child(tmp_path):
                 gets += 1
                 assert step["params"]["ownerId"] == owner_of[step["params"]["petId"]], step
                 not_last += step["params"]["ownerId"] != last_owner
-    assert gets > 0 and not_last > 0     # hay casos en los que el owner no es el último de la sesión
+    assert gets > 0 and not_last > 0     # there are cases where the owner is not the last one of the session
 
 
 @needs_groovy
 def test_a_delete_with_three_params_takes_each_parent_of_the_child(tmp_path):
-    """DELETE /owners/{ownerId}/pets/{petId}/visits/{visitId}: el owner y el pet son los que tiene apuntados
-    la visita, cada uno por su recurso."""
+    """DELETE /owners/{ownerId}/pets/{petId}/visits/{visitId}: the owner and the pet are the ones the visit has
+    recorded, each one by its resource."""
     visits = VISITS
     del_visit = "DELETE /api/owners/{ownerId}/pets/{petId}/visits/{visitId}"
     model = {"states": [OWNERS, PETS, visits, del_visit], "max_steps": 30,
@@ -451,7 +451,7 @@ def test_a_delete_with_three_params_takes_each_parent_of_the_child(tmp_path):
 
 @needs_groovy
 def test_a_delete_whose_resource_is_unknown_is_skipped(tmp_path):
-    """DELETE /api/carts/{cartId}/items no dice qué borra (no está en correlation.deletes): nunca se envía."""
+    """DELETE /api/carts/{cartId}/items does not say what it deletes (it is not in correlation.deletes): it is never sent."""
     carts = "POST /api/carts"
     clear = "DELETE /api/carts/{cartId}/items"
     model = {"states": [carts, clear, "GET /api/carts/{cartId}"],

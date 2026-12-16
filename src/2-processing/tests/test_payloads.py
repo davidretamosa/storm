@@ -26,7 +26,7 @@ def test_path_params_several_and_frequency():
 
 
 def test_path_params_ignore_query_string():
-    # En los logs de la app del banco: /api/accounts/1/transactions?page=0&size=10
+    # In the bank app logs: /api/accounts/1/transactions?page=0&size=10
     df = requests(("GET", "/api/accounts/{id}/transactions", "/api/accounts/1/transactions?page=0&size=10", None))
     assert build_path_params(df) == {"GET /api/accounts/{id}/transactions": {"id": [["1", 1.0]]}}
 
@@ -40,7 +40,7 @@ def test_body_models_numbers_ids_and_choices():
     )
     model = build_body_models(df)["POST /api/transfers"]
     assert model["amount"] == {"type": "number", "min": 10.5, "max": 99, "decimals": 2, "presence": 1.0}
-    # Los ids se eligen entre los vistos, no de un rango
+    # The ids are picked among the ones seen, not from a range
     assert model["fromAccountId"]["type"] == "choice"
     assert model["fromAccountId"]["values"] == [[1, pytest.approx(2 / 3)], [2, pytest.approx(1 / 3)]]
     assert model["concept"] == {"type": "choice", "values": [["a", 1.0]], "presence": pytest.approx(2 / 3)}
@@ -53,7 +53,7 @@ def test_body_models_skip_unsafe_and_nested_values():
     )
     model = build_body_models(df)["POST /api/x"]
     assert model["meta"]["values"] == [[{"k": [1, 2]}, 1.0]]
-    # JMeter sustituiría ${...}: ese valor no se incrusta
+    # JMeter would replace ${...}: that value is not embedded
     assert model["name"]["values"] == [["ok", 1.0]]
 
 

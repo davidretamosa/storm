@@ -1,10 +1,10 @@
-"""#4 (T-B4): un 404 en una petición con {param} también da el id de la ruta por eliminado.
+"""#4 (T-B4): a 404 on a request with a {param} also takes the path id as deleted.
 
-A PetClinic se borra un dueño (DELETE /api/owners/{ownerId}) y después se le siguen añadiendo mascotas: 404.
-Con este cambio, el 404 hace lo mismo que un DELETE con 200/204: cada id de la ruta enlazado con un recurso
-(path_resources) pasa a stormDeletedIds y sale de stormAvailableIds, y si era el id de la sesión
-(stormIds) también sale de ahí. Los tests corren los scripts del plan con el Groovy de JMeter, sin lanzar
-JMeter (como test_origen.py y test_niats.py).
+In PetClinic an owner is deleted (DELETE /api/owners/{ownerId}) and then pets keep being added to it: 404.
+With this change, the 404 does the same as a DELETE with 200/204: each path id linked to a resource
+(path_resources) goes to stormDeletedIds and leaves stormAvailableIds, and if it was the session's id
+(stormIds) it also leaves there. The tests run the plan scripts with JMeter's Groovy, without launching
+JMeter (like test_origen.py and test_niats.py).
 """
 import json
 import shutil
@@ -25,15 +25,15 @@ LIST = "GET /api/owners"
 
 JMETER = jmeter_binary()
 needs_groovy = pytest.mark.skipif(not JMETER.exists() or shutil.which("java") is None,
-                                  reason=f"no hay JMeter en {JMETER} (su Groovy) o no hay java")
-FIRST = "Elegir primera petición"
-NEXT = "Elegir siguiente petición (Markov)"
+                                  reason=f"no JMeter at {JMETER} (its Groovy) or no java")
+FIRST = "Pick first request"
+NEXT = "Pick next request (Markov)"
 
-# Hace de JMeter con «Elegir primera petición» y «Elegir siguiente petición»: N visitas en un hilo, con los
-# mismos props (el registro compartido de eliminados) para todas. Cada petición «se envía» y responde el
-# código de args[3] (por «estado», «estado ownerId» o «estado ownerId/petId»; 200 si no está) con el id de args[2] para su
-# estado. De cada paso se guarda el estado, el ownerId y el código; de cada visita, al acabar, stormIds y
-# los registros compartidos.
+# Plays JMeter with «Pick first request» and «Pick next request»: N visits in one thread, with the
+# same props (the shared registry of deleted ones) for all of them. Each request "is sent" and answers the
+# code of args[3] (by «state», «state ownerId» or «state ownerId/petId»; 200 if it is not there) with the id of args[2] for its
+# state. For each step the state, the ownerId and the code are saved; for each visit, at the end, stormIds and
+# the shared registries.
 WALK = r"""
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -108,14 +108,14 @@ def walk(tmp_path, model, sessions=30, responses=None, codes=None):
 
 
 def test_the_fixture_links_owner_id_to_the_owners_resource():
-    """La correlación de la fixture: {ownerId} de las dos rutas va con /api/owners (lo que mira el 404)."""
+    """The fixture's correlation: {ownerId} of both paths goes with /api/owners (what the 404 looks at)."""
     corr = build_correlation({"states": [OWNERS, PETS, OWNER, LIST]}, {})
     assert corr["path_resources"][PETS] == {"ownerId": "/api/owners"}
     assert corr["path_resources"][OWNER] == {"ownerId": "/api/owners"}
     assert LIST not in corr["path_resources"]
 
 
-# Dueños aprendidos de los logs: el 7 y el 8. Añadir una mascota al 7 da 404; al 8, 200.
+# Owners learned from the logs: 7 and 8. Adding a pet to 7 gives 404; to 8, 200.
 LEARNED = {"ownerId": [["7", 0.5], ["8", 0.5]]}
 PETS_ONLY = {"states": [PETS], "start": {PETS: 1.0}, "transitions": {PETS: {PETS: 0.5, END: 0.5}},
              "path_params": {PETS: LEARNED}}
@@ -123,27 +123,27 @@ PETS_ONLY = {"states": [PETS], "start": {PETS: 1.0}, "transitions": {PETS: {PETS
 
 @needs_groovy
 def test_after_a_404_the_owner_is_never_picked_again(tmp_path):
-    """Encargo: tras un 404 en /api/owners/7/pets, el dueño 7 no se vuelve a elegir, ni en esta sesión ni en
-    otra. El 8, que responde 200, se sigue eligiendo."""
+    """Brief: after a 404 on /api/owners/7/pets, owner 7 is not picked again, neither in this session nor in
+    another one. 8, which answers 200, keeps being picked."""
     walks = walk(tmp_path, PETS_ONLY, sessions=40, codes={PETS + " 7": "404"})
     steps = [step for w in walks for step in w["steps"]]
     owners = [step["ownerId"] for step in steps]
-    assert owners.count("7") == 1                        # el 404 es la única vez
+    assert owners.count("7") == 1                        # the 404 is the only time
     first = owners.index("7")
-    assert set(owners[first + 1:]) == {"8"}              # después, en esta sesión y en las demás, solo el 8
+    assert set(owners[first + 1:]) == {"8"}              # afterwards, in this session and the others, only 8
     assert walks[-1]["deleted"] == {"/api/owners": ["7"]}
 
 
 @needs_groovy
 def test_negative_without_404_both_owners_keep_being_picked(tmp_path):
-    """Prueba en negativo: si nadie responde 404, no se elimina nada y salen el 7 y el 8."""
+    """Negative test: if nobody answers 404, nothing is deleted and 7 and 8 come out."""
     walks = walk(tmp_path, PETS_ONLY, sessions=40)
     owners = {step["ownerId"] for w in walks for step in w["steps"]}
     assert owners == {"7", "8"}
     assert walks[-1]["deleted"] == {}
 
 
-# La sesión crea el dueño 7, le añade una mascota (404: otro hilo ya lo ha borrado) y después lo consulta.
+# The session creates owner 7, adds a pet to it (404: another thread has already deleted it) and then reads it.
 CHAIN = {"states": [OWNERS, PETS, OWNER], "start": {OWNERS: 1.0},
          "transitions": {OWNERS: {PETS: 1.0}, PETS: {OWNER: 1.0}, OWNER: {END: 1.0}},
          "path_params": {OWNER: {"ownerId": [["8", 1.0]]}}}
@@ -151,20 +151,20 @@ CHAIN = {"states": [OWNERS, PETS, OWNER], "start": {OWNERS: 1.0},
 
 @needs_groovy
 def test_a_404_on_the_session_id_takes_it_out_of_the_session(tmp_path):
-    """Encargo, punto 2: el 7 era el id de la sesión (stormIds). Tras el 404 sale de stormIds y de los
-    disponibles, y la consulta siguiente ya no usa el 7 sino el dueño aprendido (8)."""
+    """Brief, point 2: 7 was the session's id (stormIds). After the 404 it leaves stormIds and the
+    available ones, and the next read no longer uses 7 but the learned owner (8)."""
     walks = walk(tmp_path, CHAIN, sessions=1, codes={PETS: "404"})
     w = walks[0]
     assert [(s["state"], s["ownerId"], s["code"]) for s in w["steps"]] == [
         (OWNERS, None, "200"), (PETS, "7", "404"), (OWNER, "8", "200")]
-    assert w["ids"] == {}                                # ni el dueño 7 ni la mascota (el 404 no crea nada)
+    assert w["ids"] == {}                                # neither owner 7 nor the pet (the 404 creates nothing)
     assert w["deleted"] == {"/api/owners": ["7"]}
     assert w["available"] == {"/api/owners": []}
 
 
 @needs_groovy
 def test_negative_with_200_the_session_keeps_its_owner(tmp_path):
-    """Prueba en negativo de la anterior: sin 404, la consulta usa el dueño de la sesión (7)."""
+    """Negative test of the previous one: without a 404, the read uses the session's owner (7)."""
     w = walk(tmp_path, CHAIN, sessions=1)[0]
     assert [(s["state"], s["ownerId"]) for s in w["steps"]] == [(OWNERS, None), (PETS, "7"), (OWNER, "7")]
     assert w["ids"]["/api/owners"] == 7
@@ -174,8 +174,8 @@ def test_negative_with_200_the_session_keeps_its_owner(tmp_path):
 
 @needs_groovy
 def test_a_404_without_param_changes_nothing(tmp_path):
-    """Encargo: un 404 en una petición sin {param} (GET /api/owners) no cambia nada: ni stormIds, ni los
-    eliminados, ni los disponibles."""
+    """Brief: a 404 on a request without a {param} (GET /api/owners) changes nothing: not stormIds, not the
+    deleted ones, not the available ones."""
     model = {"states": [OWNERS, LIST, OWNER], "start": {OWNERS: 1.0},
              "transitions": {OWNERS: {LIST: 1.0}, LIST: {OWNER: 1.0}, OWNER: {END: 1.0}}}
     w = walk(tmp_path, model, sessions=1, codes={LIST: "404"})[0]
@@ -188,15 +188,15 @@ def test_a_404_without_param_changes_nothing(tmp_path):
 
 @needs_groovy
 def test_other_error_codes_do_not_delete(tmp_path):
-    """Solo el 404: un 500, un 400, un 403 o un 410 en la misma ruta no dan el dueño por eliminado."""
+    """Only the 404: a 500, a 400, a 403 or a 410 on the same path do not take the owner as deleted."""
     for code in ["500", "400", "403", "410"]:
         w = walk(tmp_path, CHAIN, sessions=1, codes={PETS: code})[0]
         assert [s["ownerId"] for s in w["steps"]] == [None, "7", "7"], code
         assert w["deleted"] == {}, code
 
 
-# Rutas con dos ids (decisión de la central, opción A): el 404 es del ÚLTIMO {param}, el recurso al que va la
-# petición. Dueños 7 y 8 y mascotas 1 y 2, aprendidos de los logs.
+# Paths with two ids (decision of the hub, option A): the 404 belongs to the LAST {param}, the resource the
+# request goes to. Owners 7 and 8 and pets 1 and 2, learned from the logs.
 PET = "GET /api/owners/{ownerId}/pets/{petId}"
 TWO = {"ownerId": [["7", 0.5], ["8", 0.5]], "petId": [["1", 0.5], ["2", 0.5]]}
 
@@ -208,8 +208,8 @@ def test_the_fixture_links_each_param_of_the_pet_route():
 
 @needs_groovy
 def test_a_404_of_the_child_does_not_touch_the_owner(tmp_path):
-    """La mascota 2 no existe (404 con cualquier dueño); los dueños 7 y 8, sí. Solo se elimina la mascota 2:
-    los dos dueños se siguen eligiendo y las visitas no se agotan (verificador: antes se borraba el dueño)."""
+    """Pet 2 does not exist (404 with any owner); owners 7 and 8 do. Only pet 2 is deleted:
+    both owners keep being picked and the visits do not run out (verifier: before, the owner was deleted)."""
     model = {"states": [PET, OWNER], "start": {PET: 1.0},
              "transitions": {PET: {OWNER: 1.0}, OWNER: {END: 1.0}},
              "path_params": {PET: TWO, OWNER: {"ownerId": TWO["ownerId"]}}}
@@ -219,13 +219,13 @@ def test_a_404_of_the_child_does_not_touch_the_owner(tmp_path):
     assert pets.count("2") == 1 and set(pets[pets.index("2") + 1:]) == {"1"}
     owners = {s["ownerId"] for w in walks for s in w["steps"]}
     assert owners == {"7", "8"}
-    assert all(len(w["steps"]) == 2 for w in walks[-10:])      # el tráfico no se agota
+    assert all(len(w["steps"]) == 2 for w in walks[-10:])      # the traffic does not run out
 
 
 @needs_groovy
 def test_negative_a_404_of_the_parent_route_still_deletes_the_owner(tmp_path):
-    """En la ruta de la mascota, un 404 nunca elimina al dueño, aunque sea el único con 404: solo la mascota.
-    (El caso de PetClinic, POST /api/owners/{ownerId}/pets, donde el último {param} es el dueño, lo prueba
+    """On the pet's path, a 404 never deletes the owner, even if it is the only one with a 404: only the pet.
+    (The PetClinic case, POST /api/owners/{ownerId}/pets, where the last {param} is the owner, is tested by
     test_after_a_404_the_owner_is_never_picked_again.)"""
     model = {"states": [PET], "start": {PET: 1.0}, "transitions": {PET: {PET: 0.5, END: 0.5}},
              "path_params": {PET: TWO}}
@@ -236,8 +236,8 @@ def test_negative_a_404_of_the_parent_route_still_deletes_the_owner(tmp_path):
 
 @needs_groovy
 def test_a_404_whose_last_param_has_no_resource_changes_nothing(tmp_path):
-    """Verificador (2a pasada): si nadie crea mascotas, {petId} no tiene recurso y solo {ownerId} está enlazado.
-    Un 404 en la ruta de la mascota no elimina nada: no se busca otro {param} enlazado (sería el dueño)."""
+    """Verifier (2nd pass): if nobody creates pets, {petId} has no resource and only {ownerId} is linked.
+    A 404 on the pet's path deletes nothing: no other linked {param} is searched for (it would be the owner)."""
     model = {"states": [OWNERS, PET, OWNER], "start": {OWNERS: 0.5, PET: 0.5},
              "transitions": {OWNERS: {PET: 1.0}, PET: {OWNER: 1.0}, OWNER: {END: 1.0}},
              "path_params": {PET: TWO, OWNER: {"ownerId": TWO["ownerId"]}}}

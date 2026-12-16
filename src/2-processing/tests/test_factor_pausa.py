@@ -1,7 +1,7 @@
-"""Las propiedades factor_pausa y factor_rapido del laboratorio escalan la pausa del plan (next_request.groovy).
+"""The lab's factor_pausa and factor_rapido properties scale the plan's pause (next_request.groovy).
 
-Con JMeter real contra el servidor eco: un log de sesiones con pausas de 1 s entre peticiones, y se miden
-en el .jtl los huecos entre una petición y la siguiente del mismo hilo.
+With real JMeter against the echo server: a log of sessions with 1 s pauses between requests, and the gaps
+between a request and the next one of the same thread are measured in the .jtl.
 """
 import html
 import json
@@ -18,10 +18,10 @@ from bench.tests.support import generate
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# El texto que busca el sed del laboratorio (3-execution): el plan no puede llevarlo, o la pausa se escalaría dos veces
+# The text the lab's sed (3-execution) looks for: the plan cannot carry it, or the pause would be scaled twice
 LAB_TEXT = 'Long.parseLong(vars.get("stormThinkMs") ?: "0")'
 
-PAUSE_MS = 1000   # la pausa del log entre petición y petición de una sesión
+PAUSE_MS = 1000   # the log's pause between one request and the next of a session
 
 
 def _java_works():
@@ -32,11 +32,11 @@ def _java_works():
 
 
 needs_jmeter = pytest.mark.skipif(not bench_jmeter.jmeter_binary().exists() or not _java_works(),
-                                  reason="no está JMeter o Java")
+                                  reason="JMeter or Java is not there")
 
 
 def sessions_log(path, sessions=6, requests=8):
-    """Log sintético: cada sesión hace GET /api/x cada PAUSE_MS (la duración, 5 ms)."""
+    """Synthetic log: each session makes GET /api/x every PAUSE_MS (the duration, 5 ms)."""
     lines = []
     for s in range(sessions):
         for i in range(requests):
@@ -50,7 +50,7 @@ def sessions_log(path, sessions=6, requests=8):
 
 
 def gaps_by_thread(jtl):
-    """{threadName: [ms entre el final de una petición y el inicio de la siguiente del mismo hilo]}."""
+    """{threadName: [ms between the end of a request and the start of the next one of the same thread]}."""
     df = bench_jmeter.read_jtl(jtl).sort_values("timeStamp")
     gaps = {}
     for thread, rows in df.groupby("threadName"):
@@ -74,7 +74,7 @@ def plan(tmp_path_factory):
 
 
 def run_plan(plan, name, properties):
-    """JMeter con estas propiedades (2 usuarios, 6 s) contra el servidor eco; devuelve los huecos por hilo."""
+    """JMeter with these properties (2 users, 6 s) against the echo server; returns the gaps per thread."""
     jmx, log, port, tmp = plan
     server = subprocess.Popen([sys.executable, "-m", "bench.echo_server", "--out", str(tmp / f"rebut_{name}.jsonl"),
                                "--port", str(port), "--logs", str(log)],
@@ -95,7 +95,7 @@ def run_plan(plan, name, properties):
 
 
 def test_plan_has_no_lab_text(plan):
-    # Tal cual (lo que ve el sed) y desescapado (lo que ve Groovy: Jinja escribe las " como &#34;)
+    # As is (what sed sees) and unescaped (what Groovy sees: Jinja writes the " as &#34;)
     text = plan[0].read_text(encoding="utf-8")
     assert text.count(LAB_TEXT) == 0
     assert html.unescape(text).count(LAB_TEXT) == 0
@@ -112,14 +112,14 @@ def test_without_properties_pauses_are_the_model_ones(plan):
 @needs_jmeter
 def test_factor_pausa_zero_removes_pauses(plan):
     for thread, gaps in run_plan(plan, "cero", {"factor_pausa": 0}).items():
-        assert len(gaps) >= 20, thread          # sin pausas, decenas de peticiones en 6 s
+        assert len(gaps) >= 20, thread          # without pauses, dozens of requests in 6 s
         assert median(gaps) < 100, (thread, gaps[:20])
 
 
 @needs_jmeter
 def test_factor_rapido_only_for_the_first_threads(plan):
     gaps = run_plan(plan, "rapido", {"usuarios_rapidos": 1, "factor_rapido": 0})
-    # ctx.getThreadNum() empieza en 0: el hilo «1-1» es el 0, el único por debajo de usuarios_rapidos=1
+    # ctx.getThreadNum() starts at 0: thread «1-1» is 0, the only one below usuarios_rapidos=1
     fast = next(thread for thread in gaps if thread.endswith(" 1-1"))
     slow = next(thread for thread in gaps if thread.endswith(" 1-2"))
     assert len(gaps[fast]) >= 20 and median(gaps[fast]) < 100, gaps[fast][:20]

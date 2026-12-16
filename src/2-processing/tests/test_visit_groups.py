@@ -1,7 +1,7 @@
-"""Grupos de visita (--visit-groups): la tabla de cada sesión, el KMeans y el plan (T-2.1), las tres reglas
-que juntan y validan los grupos (T-2.2), el modelo de cada grupo (T-2.3) y el selector de grupo del .jmx (T-2.4).
+"""Visit groups (--visit-groups): the table of each session, the KMeans and the plan (T-2.1), the three rules
+that merge and validate the groups (T-2.2), the model of each group (T-2.3) and the group picker in the .jmx (T-2.4).
 
-Los logs sintéticos usan endpoints inventados (/a, /b...): la mejora no sabe nada de ninguna app.
+The synthetic logs use made-up endpoints (/a, /b...): the improvement knows nothing about any app.
 """
 import copy
 import json
@@ -39,9 +39,9 @@ T0 = datetime(2026, 10, 1, 9, 0, tzinfo=timezone.utc)
 
 
 def write_log(path, sessions, without_id=()):
-    """sessions: [[(método, endpoint, código, segundos desde el inicio de la sesión), ...], ...], una cada minuto.
+    """sessions: [[(method, endpoint, code, seconds since the start of the session), ...], ...], one every minute.
 
-    Las sesiones de `without_id` (por posición) se escriben sin sessionId, y un código None, sin status.
+    The sessions in `without_id` (by position) are written without a sessionId, and a None code, without status.
     """
     lines = []
     for n, requests in enumerate(sessions):
@@ -65,20 +65,20 @@ def visit(keys, pause, status=200):
 
 
 def readers(count):
-    """Visitas que solo leen: GET /a -> GET /b, con pausas de 2 a 4 s."""
+    """Visits that only read: GET /a -> GET /b, with pauses of 2 to 4 s."""
     return [visit(["GET /a", "GET /b"], 2 + n % 3) for n in range(count)]
 
 
 def writers(count):
-    """Visitas que crean: GET /a -> POST /c -> GET /b -> POST /d, con 201 y pausas de 3 a 6 s."""
+    """Visits that create: GET /a -> POST /c -> GET /b -> POST /d, with 201 and pauses of 3 to 6 s."""
     return [visit(["GET /a", "POST /c", "GET /b", "POST /d"], 3 + n % 4, status=201) for n in range(count)]
 
 
 def two_kinds(shared=True):
-    """30 lectores y 30 que crean, alternados (s0 lector, s1 creador, ...).
+    """30 readers and 30 creators, alternating (s0 reader, s1 creator, ...).
 
-    Con `shared`, los dos pasan por los mismos estados (/a y /b) y una sola cadena los mezcla (genera
-    GET /a -> GET /b -> POST /d, que no hace nadie); sin, no comparten ninguna petición."""
+    With `shared`, both go through the same states (/a and /b) and a single chain mixes them (it generates
+    GET /a -> GET /b -> POST /d, which nobody does); without it, they share no request."""
     if shared:
         others = writers(30)
     else:
@@ -87,13 +87,13 @@ def two_kinds(shared=True):
 
 
 def one_kind_two_paces():
-    """60 visitas que navegan igual (GET /a -> GET /b -> GET /c), unas rápidas (1 s) y otras lentas (60 s)."""
+    """60 visits that navigate the same way (GET /a -> GET /b -> GET /c), some fast (1 s) and others slow (60 s)."""
     return [visit(["GET /a", "GET /b", "GET /c"], 1 if n % 2 else 60) for n in range(60)]
 
 
 def one_random_chain(n=400, seed=1):
-    """Visitas de una sola cadena al azar: un solo tipo, pero con secuencias muy distintas (el control de la
-    consultora: el KMeans encuentra grupos que no existen)."""
+    """Visits from a single random chain: one type only, but with very different sequences (the
+    consultancy's control: the KMeans finds groups that do not exist)."""
     rng = np.random.default_rng(seed)
     keys = ["GET /a", "GET /b", "POST /c"]
     sessions = []
@@ -109,10 +109,10 @@ def groups_of(tmp_path, sessions, name="log.jsonl"):
     return find_visit_groups(parse_logs(write_log(tmp_path / name, sessions)))
 
 
-# --- La tabla de cada sesión ------------------------------------------------------------------------
+# --- The table of each session ------------------------------------------------------------------------
 
 def test_features_one_row_per_session(tmp_path):
-    """Una fila por sesión, con lo que hace, cuánto, la pausa, los 4xx y si crea algo."""
+    """One row per session, with what it does, how much, the pause, the 4xx and whether it creates something."""
     log = write_log(tmp_path / "log.jsonl", [
         [("GET", "/a", 200, 0), ("GET", "/a", 200, 2), ("POST", "/b", 201, 6)],
         [("GET", "/a", 404, 0)],
@@ -130,10 +130,10 @@ def test_features_one_row_per_session(tmp_path):
     assert first[RATE_4XX] == 0
     second = dict(zip(names, matrix[1]))
     assert second[RATE_4XX] == 1
-    assert second[PAUSE] == 0      # una sola petición: sin pausa
+    assert second[PAUSE] == 0      # a single request: no pause
     assert second[CREATES] == 0
 
-    # Orden de aparición (no alfabético: s10 va después de s9) y solo 400-499 es 4xx, solo 201 crea
+    # Order of appearance (not alphabetical: s10 goes after s9) and only 400-499 is 4xx, only 201 creates
     codes = [200, 202, 500, 499, 400]
     sessions = [visit(["GET /a"], 1)] * 11 + [[("GET", "/a", code, i) for i, code in enumerate(codes)]]
     ids, _, matrix, names = session_table(parse_logs(write_log(tmp_path / "codes.jsonl", sessions)))
@@ -144,7 +144,7 @@ def test_features_one_row_per_session(tmp_path):
 
 
 def test_features_without_status_have_no_nan(tmp_path):
-    """Sin campo status (o sin la columna), los 4xx y las altas son 0 y no hay ningún NaN."""
+    """Without a status field (or without the column), the 4xx and the creations are 0 and there is no NaN."""
     df = parse_logs(write_log(tmp_path / "log.jsonl", [visit(["GET /a", "GET /b"], 2, status=None)] * 3))
     for table in (df, df.drop(columns=["status"])):
         _, _, matrix, names = session_table(table)
@@ -153,10 +153,10 @@ def test_features_without_status_have_no_nan(tmp_path):
         assert (matrix[:, names.index(CREATES)] == 0).all()
 
 
-# --- Logs sin sesiones o mixtos ---------------------------------------------------------------------
+# --- Logs without sessions or mixed ---------------------------------------------------------------------
 
 def test_no_sessions_makes_no_groups(tmp_path):
-    """Un log sin sessionId (o sin log) no hace grupos, y no falla."""
+    """A log without sessionId (or no log) makes no groups, and does not fail."""
     sessions = two_kinds()
     df = parse_logs(write_log(tmp_path / "log.jsonl", sessions, without_id=range(len(sessions))))
     assert df["session_id"].isna().all()
@@ -165,12 +165,12 @@ def test_no_sessions_makes_no_groups(tmp_path):
         groups, report = find_visit_groups(logs)
         assert groups == {}
         assert report["sessions"] == 0
-        assert report["one_group"] == "el log no tiene sesiones"
-        assert describe(report) == "ninguno (el log no tiene sesiones); el plan es el de la cadena"
+        assert report["one_group"] == "the log has no sessions"
+        assert describe(report) == "none (the log has no sessions); the plan is the chain's"
 
 
 def test_mixed_log_groups_only_sessions(tmp_path):
-    """Las peticiones sin sessionId no entran en el agrupamiento."""
+    """Requests without a sessionId do not go into the clustering."""
     sessions = two_kinds()
     df = parse_logs(write_log(tmp_path / "log.jsonl", sessions, without_id=range(0, len(sessions), 5)))
     groups, report = find_visit_groups(df)
@@ -180,10 +180,10 @@ def test_mixed_log_groups_only_sessions(tmp_path):
     assert report["sessions"] == len(expected) == len(sessions) - len(range(0, len(sessions), 5))
 
 
-# --- El KMeans --------------------------------------------------------------------------------------
+# --- The KMeans --------------------------------------------------------------------------------------
 
 def test_cluster_sessions_separates_two_blobs():
-    """Dos nubes de puntos bien separadas: k = 2 y cada nube en su grupo, igual en cada llamada."""
+    """Two well-separated point clouds: k = 2 and each cloud in its group, the same on every call."""
     rng = np.random.default_rng(1)
     matrix = np.vstack([rng.normal(0, 0.5, (20, 2)), rng.normal(10, 0.5, (20, 2))])
 
@@ -198,7 +198,7 @@ def test_cluster_sessions_separates_two_blobs():
     noise = rng.normal(0, 1, (200, 5))
     assert list(cluster_sessions(noise)[0]) == list(cluster_sessions(noise)[0])
 
-    # Sin StandardScaler, el KMeans partiría por la columna de ruido (escala 100) y no por la que separa (0 / 0,1)
+    # Without StandardScaler, the KMeans would split by the noise column (scale 100) and not by the one that separates (0 / 0.1)
     small = np.repeat([0.0, 0.1], 20) + rng.normal(0, 0.001, 40)
     scaled_matters = np.column_stack([small, rng.normal(0, 100, 40)])
     labels, k, _ = cluster_sessions(scaled_matters, max_groups=2)
@@ -207,7 +207,7 @@ def test_cluster_sessions_separates_two_blobs():
 
 
 def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
-    """Se prueban todas las k de 2 a top y se elige la de más silueta (la más pequeña si empatan)."""
+    """All k from 2 to top are tried and the one with the highest silhouette is picked (the smallest on a tie)."""
     assert (SEED, MAX_GROUPS, visit_groups.KMEANS_RUNS, visit_groups.SILHOUETTE_SAMPLE) == (0, 8, 10, 3000)
     _, _, matrix, _ = session_table(parse_logs(write_log(tmp_path / "log.jsonl", two_kinds())))
     top = min(MAX_GROUPS, len(np.unique(matrix, axis=0)), len(matrix) - 1)
@@ -218,14 +218,14 @@ def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
     best = max(silhouettes.values())
     assert k == min(key for key, value in silhouettes.items() if value == best)
 
-    # Empate forzado (misma silueta para todas las k): la k más pequeña. Y la muestra de la silueta:
-    # con más filas que SILHOUETTE_SAMPLE, una muestra fija; con menos, todas.
+    # Forced tie (same silhouette for every k): the smallest k. And the silhouette sample:
+    # with more rows than SILHOUETTE_SAMPLE, a fixed sample; with fewer, all of them.
     calls = []
     kmeans = []
     real_kmeans = sklearn.cluster.KMeans
 
-    # El espía no es una subclase (T-R, riesgo 5.6 del T-2.1): acepta cualquier llamada, posicional o no,
-    # la apunta y crea el KMeans de verdad. Una subclase con solo **kwargs petaba con un argumento posicional.
+    # The spy is not a subclass (T-R, risk 5.6 of T-2.1): it accepts any call, positional or not,
+    # records it and creates the real KMeans. A subclass with only **kwargs broke with a positional argument.
     def spy(*args, **kwargs):
         kmeans.append((args, kwargs))
         return real_kmeans(*args, **kwargs)
@@ -241,7 +241,7 @@ def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
     assert all(call == (len(matrix), None, SEED) for call in calls)
     assert kmeans == [((), {"n_clusters": k, "n_init": 10, "random_state": SEED}) for k in range(2, top + 1)]
     calls.clear()
-    monkeypatch.setattr(visit_groups, "SILHOUETTE_SAMPLE", len(matrix))   # n == muestra: todas las filas
+    monkeypatch.setattr(visit_groups, "SILHOUETTE_SAMPLE", len(matrix))   # n == sample: all rows
     cluster_sessions(matrix)
     assert calls and all(call == (len(matrix), None, SEED) for call in calls)
     calls.clear()
@@ -251,9 +251,9 @@ def test_cluster_sessions_picks_the_best_silhouette(tmp_path, monkeypatch):
 
 
 def test_two_clear_kinds_are_never_mixed(tmp_path):
-    """Lectores y creadores nunca caen en el mismo grupo. No se fija k = 2: con pausas discretas la silueta
-    puede preferir una k mayor (la regla 1 del T-2.2 junta los grupos que navegan igual, y el texto da los
-    grupos que quedan, no la k)."""
+    """Readers and creators never fall in the same group. k = 2 is not fixed: with discrete pauses the silhouette
+    may prefer a bigger k (rule 1 of T-2.2 merges the groups that navigate the same way, and the text gives the
+    groups that remain, not k)."""
     groups, report = groups_of(tmp_path, two_kinds())
 
     assert report["k"] >= 2
@@ -266,32 +266,32 @@ def test_two_clear_kinds_are_never_mixed(tmp_path):
 
 
 def test_identical_sessions_are_one_group(tmp_path):
-    """15 sesiones idénticas: un solo grupo, sin KMeans."""
+    """15 identical sessions: a single group, without KMeans."""
     groups, report = groups_of(tmp_path, [visit(["GET /a", "GET /b"], 2)] * 15)
 
     assert report["k"] == 1
     assert set(groups.values()) == {0}
     assert len(groups) == 15
-    assert report["one_group"] == "todas las sesiones son iguales"
-    assert describe(report) == f"1 ({report['one_group']}); el plan es el de la cadena"
+    assert report["one_group"] == "all sessions are identical"
+    assert describe(report) == f"1 ({report['one_group']}); the plan is the chain's"
 
-    # Con 1 o 2 sesiones (diferentes) no se agrupa: son menos de 2 * FOLDS (T-2.2)
+    # With 1 or 2 (different) sessions there is no clustering: they are fewer than 2 * FOLDS (T-2.2)
     for few in ([visit(["GET /a"], 1)], [visit(["GET /a"], 1), visit(["GET /b", "POST /c"], 9, status=404)]):
         groups, report = groups_of(tmp_path, few, f"few{len(few)}.jsonl")
         assert "k" not in report
-        assert report["one_group"] == f"demasiado pocas sesiones ({len(few)}) para validar grupos"
+        assert report["one_group"] == f"too few sessions ({len(few)}) to validate groups"
         assert set(groups.values()) == {0}
         assert len(groups) == len(few)
 
 
 def test_same_log_same_groups(tmp_path):
-    """El mismo log da siempre los mismos grupos."""
+    """The same log always gives the same groups."""
     assert groups_of(tmp_path, two_kinds(), "a.jsonl") == groups_of(tmp_path, two_kinds(), "b.jsonl")
 
 
 def test_groups_numbered_by_size(tmp_path):
-    """El grupo 0 es el más grande: con 40 lectores y 20 creadores, solo tiene lectores. Los creadores van
-    primero en el log, para que el grupo que aparece antes no sea el más grande."""
+    """Group 0 is the biggest: with 40 readers and 20 creators, it only has readers. The creators go
+    first in the log, so that the group that appears first is not the biggest."""
     groups, report = groups_of(tmp_path, writers(20) + readers(40))
 
     members = [int(session[1:]) for session, group in groups.items() if group == 0]
@@ -302,14 +302,14 @@ def test_groups_numbered_by_size(tmp_path):
 
 
 def test_groups_numbered_by_size_ties(tmp_path, monkeypatch):
-    """Si dos grupos tienen el mismo tamaño, va antes el que aparece antes en el log. El empate se fuerza
-    sin depender del KMeans (T-R, riesgo 5.6 del T-2.1: el test pedía que esta versión de scikit-learn
-    diera grupos del mismo tamaño): el agrupamiento da 30 creadores (primero en el log, con el número
-    más alto) y 30 lectores, y la puerta los deja pasar."""
+    """If two groups have the same size, the one that appears first in the log goes first. The tie is forced
+    without depending on the KMeans (T-R, risk 5.6 of T-2.1: the test required this version of scikit-learn
+    to give groups of the same size): the clustering gives 30 creators (first in the log, with the highest
+    number) and 30 readers, and the gate lets them through."""
     cut = {"value": 30}
 
     def fixed(df, ids, seed=SEED):
-        # Los primeros `cut` del log (los creadores) con la etiqueta 1, los demás con la 0
+        # The first `cut` of the log (the creators) with label 1, the rest with 0
         labels = {session: (1 if int(session[1:]) < cut["value"] else 0) for session in ids}
         return labels, {"k": 2, "silhouettes": {2: 1.0}, "merges": [], "distinct": 2}
 
@@ -319,17 +319,17 @@ def test_groups_numbered_by_size_ties(tmp_path, monkeypatch):
     assert report["sizes"] == [30, 30]
     assert {session for session, group in groups.items() if group == 0} == {f"s{n}" for n in range(30)}
 
-    # Control: sin empate (29 creadores primero, 31 lectores), el 0 es el más grande aunque salga después
+    # Control: without a tie (29 creators first, 31 readers), 0 is the biggest even if it comes later
     cut["value"] = 29
     groups, report = groups_of(tmp_path, writers(29) + readers(31), "no_tie.jsonl")
     assert report["sizes"] == [31, 29]
     assert {session for session, group in groups.items() if group == 0} == {f"s{n}" for n in range(29, 60)}
 
 
-# --- El plan ----------------------------------------------------------------------------------------
+# --- The plan ----------------------------------------------------------------------------------------
 
 def test_plan_without_sessions_is_the_chain_plan(tmp_path):
-    """Sin sesiones (log sin sessionId, o solo --jar), --visit-groups deja el plan como el de la cadena."""
+    """Without sessions (log without sessionId, or only --jar), --visit-groups leaves the plan as the chain's."""
     sessions = two_kinds()
     log = str(write_log(tmp_path / "log.jsonl", sessions, without_id=range(len(sessions))))
 
@@ -338,10 +338,10 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         grouped = generate([*inputs, "--sin-ia", "--visit-groups"], tmp_path / "grouped.jmx")
         assert sha256(plain) == sha256(grouped)
 
-    # Sin el flag, main.py no carga scikit-learn ni crea otros ficheros; con el flag, la salida es la misma
-    # más una sola línea "Grupos de visita: ...", y stderr es el mismo que sin el flag (T-R, riesgo 5.6 del
-    # T-2.1: antes se pedía stderr == "", que caería con un aviso nuevo de pandas, numpy o scikit-learn desde
-    # el código del equipo, que corre con el flag y sin él)
+    # Without the flag, main.py does not load scikit-learn or create other files; with the flag, the output is the same
+    # plus a single "Visit groups: ..." line, and stderr is the same as without the flag (T-R, risk 5.6 of
+    # T-2.1: it used to require stderr == "", which would fail with a new pandas, numpy or scikit-learn warning from
+    # the team's code, which runs with and without the flag)
     script = ("import runpy, sys; sys.argv = ['main.py', *sys.argv[1:]]; runpy.run_path('main.py', run_name='__main__'); "
               "print('SKLEARN', any(name.split('.')[0] == 'sklearn' for name in sys.modules))")
 
@@ -352,10 +352,10 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         assert result.returncode == 0, result.stderr
         assert "Traceback" not in result.stderr, result.stderr
         assert [path.name for path in folder.iterdir()] == ["plan.jmx"]
-        # La línea «Capa de IA: …» del resumen (D-8, Addenda 5) dice «grupos no» o «grupos sí»: no cuenta;
-        # tampoco la del diagnóstico de mejoras (T-L), que también dice si los grupos están encendidos
+        # The "AI layer: …" summary line (D-8, Addenda 5) says "groups no" or "groups yes": it does not count;
+        # nor does the improvements diagnostics line (T-L), which also says whether the groups are on
         return ([line for line in result.stdout.replace(str(folder), "<out>").splitlines()
-                 if not line.startswith(("Capa de IA: ", "Diagnóstico de mejoras: "))],
+                 if not line.startswith(("AI layer: ", "Improvements diagnostics: "))],
                 result.stderr.replace(str(folder), "<out>"))
 
     for n, inputs in enumerate((["--logs", BANKAPP, "--session"], ["--jar", JAR], ["--logs", log])):
@@ -363,22 +363,22 @@ def test_plan_without_sessions_is_the_chain_plan(tmp_path):
         on, on_stderr = run([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"on{n}")
         assert on_stderr == off_stderr
         assert "SKLEARN False" in off
-        assert not any("Grupos de visita" in line for line in off)
-        extra = [line for line in on if line.startswith("Grupos de visita: ")]
+        assert not any("Visit groups" in line for line in off)
+        extra = [line for line in on if line.startswith("Visit groups: ")]
         assert len(extra) == 1
         assert [line for line in on if line != extra[0] and not line.startswith("SKLEARN")] == \
                [line for line in off if not line.startswith("SKLEARN")]
 
 
-# --- Las tres reglas (T-2.2) ------------------------------------------------------------------------
+# --- The three rules (T-2.2) ------------------------------------------------------------------------
 
 def gate_text():
-    return "los grupos no predicen mejor las visitas nuevas que un solo modelo"
+    return "the groups do not predict new visits better than a single model"
 
 
 def hand_gain(df, fold=0):
-    """La ganancia de un trozo, a mano con la fórmula del encargo: la media, en las sesiones de prueba, de la
-    mezcla (logaddexp de log(peso) + log P según cada grupo) menos log P según una sola cadena."""
+    """The gain of a fold, by hand with the brief's formula: the mean, over the test sessions, of the
+    mixture (logaddexp of log(weight) + log P according to each group) minus log P according to a single chain."""
     ids, sequences, _, _ = session_table(df)
     train, test = split(ids)[fold]
     labels, _ = group_labels(df, train)
@@ -394,8 +394,8 @@ def hand_gain(df, fold=0):
 
 
 def test_js_distance_known_values():
-    """Jensen-Shannon en base 2 con la raíz (como scipy): 0 si se reparten igual, 1 sin nada en común, y
-    {x: 1} contra {x: 1, y: 1} da √0,311278 (calculado a mano). Y los pares que cuenta navigation()."""
+    """Base-2 Jensen-Shannon with the root (like scipy): 0 if spread the same way, 1 with nothing in common, and
+    {x: 1} against {x: 1, y: 1} gives √0.311278 (computed by hand). And the pairs navigation() counts."""
     assert js_distance(Counter(x=1, y=3), Counter(x=2, y=6)) == pytest.approx(0, abs=1e-12)
     assert js_distance(Counter(x=1), Counter(y=5)) == pytest.approx(1, abs=1e-12)
     assert js_distance(Counter(x=1), Counter(x=1, y=1)) == pytest.approx(0.55792, abs=1e-5)
@@ -407,60 +407,60 @@ def test_js_distance_known_values():
 
 
 def test_one_kind_with_two_paces_merges_into_one_group(tmp_path):
-    """Regla 1: partir por la pausa no cambia la navegación; los grupos se juntan en uno."""
+    """Rule 1: splitting by pause does not change the navigation; the groups are merged into one."""
     groups, report = groups_of(tmp_path, one_kind_two_paces())
 
     assert set(groups.values()) == {0}
     assert any(merge["why"] == "navegan igual" for merge in report["merges"])
     assert all(merge["js"] < visit_groups.SAME_NAVIGATION for merge in report["merges"])
-    assert report["one_group"] == "los grupos navegan igual"
+    assert report["one_group"] == "the groups navigate the same way"
     assert "heldout_gain" not in report
 
 
 def test_groups_too_small_to_validate_are_merged(tmp_path):
-    """Regla 2: una visita rara (2 sesiones) no puede ser un grupo: no quedan sesiones para probarla."""
+    """Rule 2: a rare visit (2 sessions) cannot be a group: there are no sessions left to test it."""
     odd = [visit(["DELETE /z", "GET /a", "DELETE /z", "GET /b"], 1)] * 2
     groups, report = groups_of(tmp_path, two_kinds() + odd)
 
     sizes = Counter(groups.values())
     assert len(sizes) == 2
     assert min(sizes.values()) >= MIN_GROUP
-    assert any(merge["why"].startswith("demasiado pequeño") for merge in report["merges"])
-    assert any(merge["why"] == "demasiado pequeño (2 sesiones)" for merge in report["merges"])
-    # Las dos raras van con algún grupo, sin romper los lectores ni los creadores
+    assert any(merge["why"].startswith("too small") for merge in report["merges"])
+    assert any(merge["why"] == "too small (2 sessions)" for merge in report["merges"])
+    # The two rare ones go with some group, without breaking the readers or the creators
     assert groups["s60"] == groups["s61"]
     assert len({groups[f"s{n}"] for n in range(0, 60, 2)}) == 1
     assert len({groups[f"s{n}"] for n in range(1, 60, 2)}) == 1
 
-    # Si queda un solo grupo y hay fusiones de las dos reglas, el motivo lo dice
+    # If a single group is left and there are merges from both rules, the reason says so
     groups, report = groups_of(tmp_path, one_kind_two_paces() + odd, "both.jsonl")
     whys = {merge["why"] for merge in report["merges"]}
-    assert "navegan igual" in whys and "demasiado pequeño (2 sesiones)" in whys
+    assert "same navigation" in whys and "too small (2 sessions)" in whys
     assert set(groups.values()) == {0}
-    assert report["one_group"] == "los grupos navegan igual o son demasiado pequeños"
+    assert report["one_group"] == "the groups navigate the same way or are too small"
 
 
 def test_only_the_small_group_rule_gives_its_own_reason(tmp_path):
-    """T-R (riesgos 5.3 y 5.4 del T-2.2): si solo se ha aplicado la regla 2, el motivo no dice «navegan igual»;
-    y un grupo de 1 sesión es «1 sesión», en singular."""
+    """T-R (risks 5.3 and 5.4 of T-2.2): if only rule 2 was applied, the reason does not say "same navigation";
+    and a group of 1 session is "1 session", singular."""
     odd = [visit(["DELETE /z", "GET /a", "DELETE /z", "GET /b"], 1)]
     groups, report = groups_of(tmp_path, [visit(["GET /a", "GET /b"], 2)] * 20 + odd)
 
     assert report["k"] == 2
-    assert [merge["why"] for merge in report["merges"]] == ["demasiado pequeño (1 sesión)"]
+    assert [merge["why"] for merge in report["merges"]] == ["too small (1 session)"]
     assert set(groups.values()) == {0}
-    assert report["one_group"] == "los grupos son demasiado pequeños"
-    assert describe(report) == "1 (los grupos son demasiado pequeños); el plan es el de la cadena"
+    assert report["one_group"] == "the groups are too small"
+    assert describe(report) == "1 (the groups are too small); the plan is the chain's"
 
-    # Control: con 2 sesiones raras, el plural se queda
+    # Control: with 2 rare sessions, the plural stays
     groups, report = groups_of(tmp_path, [visit(["GET /a", "GET /b"], 2)] * 20 + odd * 2, "two.jsonl")
-    assert [merge["why"] for merge in report["merges"]] == ["demasiado pequeño (2 sesiones)"]
-    assert report["one_group"] == "los grupos son demasiado pequeños"
+    assert [merge["why"] for merge in report["merges"]] == ["too small (2 sessions)"]
+    assert report["one_group"] == "the groups are too small"
 
 
 def empty_pseudosession_log(path, sessions, empty):
-    """El log de write_log con las sesiones de `empty` (por posición) con sessionId "" (la pseudosesión de
-    los login y logout de la bankapp sin --session)."""
+    """The write_log log with the sessions in `empty` (by position) with sessionId "" (the pseudo-session of
+    the bankapp logins and logouts without --session)."""
     write_log(path, sessions)
     text = path.read_text(encoding="utf-8")
     for n in empty:
@@ -470,7 +470,7 @@ def empty_pseudosession_log(path, sessions, empty):
 
 
 def test_the_empty_pseudosession_is_not_a_visit(tmp_path):
-    """T-R (riesgo 5.5 del T-2.1): la pseudosesión "" queda fuera de los grupos, como en habitual.py."""
+    """T-R (risk 5.5 of T-2.1): the pseudo-session "" is left out of the groups, as in habitual.py."""
     logins = [visit(["POST /api/sessions", "DELETE /api/sessions/{id}"], 1)] * 5
     df = parse_logs(empty_pseudosession_log(tmp_path / "log.jsonl", two_kinds() + logins, range(60, 65)))
     assert (df["session_id"].astype("object") == "").sum() == 10
@@ -478,41 +478,41 @@ def test_the_empty_pseudosession_is_not_a_visit(tmp_path):
     groups, report = find_visit_groups(df)
     assert "" not in groups
     assert report["sessions"] == 60
-    # Los mismos grupos que sin esas peticiones
+    # The same groups as without those requests
     assert groups == groups_of(tmp_path, two_kinds(), "plain.jsonl")[0]
 
-    # session_table tampoco la ve, aunque se le pase el log entero (verificador del T-R: sin este assert,
-    # quitar su filtro no lo veía ningún test)
+    # session_table does not see it either, even if it is given the whole log (T-R verifier: without this assert,
+    # removing its filter was not caught by any test)
     ids, sequences, _, names = session_table(df)
     assert "" not in ids and "" not in sequences
     assert len(ids) == 60
     assert not any(name.startswith(("POST /api/sessions", "DELETE /api/sessions")) for name in names)
 
-    # Un log en el que solo está la pseudosesión no tiene sesiones
+    # A log with only the pseudo-session has no sessions
     only = parse_logs(empty_pseudosession_log(tmp_path / "only.jsonl", readers(15), range(15)))
     assert not visit_groups.has_sessions(only)
-    assert find_visit_groups(only) == ({}, {"sessions": 0, "one_group": "el log no tiene sesiones"})
+    assert find_visit_groups(only) == ({}, {"sessions": 0, "one_group": "the log has no sessions"})
 
 
 def test_one_group_because_too_few_sessions_is_not_all_equal(tmp_path, monkeypatch):
-    """T-R (riesgo 5.1 del T-2.1): k = 1 también sale con 2 sesiones diferentes (la silueta pide k <= n - 1).
-    Entonces el motivo no puede ser «todas las sesiones son iguales». En main.py no se llega (con menos de
-    2 * FOLDS sesiones no se agrupa): se baja FOLDS para llegar."""
+    """T-R (risk 5.1 of T-2.1): k = 1 also comes out with 2 different sessions (the silhouette needs k <= n - 1).
+    Then the reason cannot be "all sessions are identical". main.py never gets there (with fewer than
+    2 * FOLDS sessions there is no clustering): FOLDS is lowered to get there."""
     monkeypatch.setattr(visit_groups, "FOLDS", 1)
     different = [visit(["GET /a"], 1), visit(["GET /b", "POST /c"], 9, status=404)]
     _, report = groups_of(tmp_path, different)
     assert (report["k"], report["distinct"]) == (1, 2)
-    assert report["one_group"] == "hay muy pocas sesiones para agruparlas"
+    assert report["one_group"] == "there are very few sessions to group them"
 
-    # Control: 2 sesiones iguales sí son «todas iguales»
+    # Control: 2 identical sessions are "all identical"
     _, report = groups_of(tmp_path, [visit(["GET /a"], 1)] * 2, "same.jsonl")
     assert (report["k"], report["distinct"]) == (1, 1)
-    assert report["one_group"] == "todas las sesiones son iguales"
+    assert report["one_group"] == "all sessions are identical"
 
 
 def test_folds_partition_the_sessions():
-    """5 trozos: en cada uno, ninguna sesión está en el entrenamiento y en la prueba a la vez, y cada sesión
-    está en la prueba de un solo trozo."""
+    """5 folds: in each one, no session is in the training and the test at the same time, and each session
+    is in the test of a single fold."""
     ids = [f"s{n}" for n in range(23)]
     folds = split(ids, seed=SEED)
 
@@ -525,7 +525,7 @@ def test_folds_partition_the_sessions():
     assert len(tested) == len(set(tested))
     assert split(ids, seed=SEED) == folds
 
-    # La fórmula del encargo: order = permutación con la semilla % folds; la prueba del trozo f, order == f
+    # The brief's formula: order = permutation with the seed % folds; the test of fold f, order == f
     order = np.random.default_rng(SEED).permutation(len(ids)) % FOLDS
     for f, (train, test) in enumerate(folds):
         assert test == [session for session, o in zip(ids, order) if o == f]
@@ -535,8 +535,8 @@ def test_folds_partition_the_sessions():
 
 
 def test_gate_never_trains_on_the_visits_it_tests(tmp_path, monkeypatch):
-    """La puerta agrupa cada trozo solo con sus sesiones de entrenamiento (si entraran las de prueba, los
-    grupos se validarían a sí mismos)."""
+    """The gate clusters each fold only with its training sessions (if the test ones went in, the
+    groups would validate themselves)."""
     df = parse_logs(write_log(tmp_path / "log.jsonl", two_kinds()))
     ids = session_table(df)[0]
     trained = []
@@ -558,7 +558,7 @@ def test_gate_never_trains_on_the_visits_it_tests(tmp_path, monkeypatch):
         assert seen == set(train)
         assert not seen & set(test)
 
-    # La semilla: heldout_gain la pasa a split y a group_labels, y group_labels al KMeans
+    # The seed: heldout_gain passes it to split and to group_labels, and group_labels to the KMeans
     trained.clear()
     seeds.clear()
     heldout_gain(df, ids, {}, seed=3)
@@ -573,45 +573,45 @@ def test_gate_never_trains_on_the_visits_it_tests(tmp_path, monkeypatch):
 
 
 def test_two_shared_kinds_pass_the_gate(tmp_path):
-    """Positivo de la puerta: dos tipos que comparten estados. Una sola cadena los mezcla y los grupos predicen
-    mejor: quedan 2 grupos, los lectores juntos y los creadores juntos."""
+    """Positive case of the gate: two types that share states. A single chain mixes them and the groups predict
+    better: 2 groups remain, the readers together and the creators together."""
     groups, report = groups_of(tmp_path, two_kinds(shared=True))
 
     assert len(set(groups.values())) == 2
-    assert len({groups[f"s{n}"] for n in range(0, 60, 2)}) == 1      # los lectores, juntos
-    assert len({groups[f"s{n}"] for n in range(1, 60, 2)}) == 1      # los que crean, juntos
+    assert len({groups[f"s{n}"] for n in range(0, 60, 2)}) == 1      # the readers, together
+    assert len({groups[f"s{n}"] for n in range(1, 60, 2)}) == 1      # the creators, together
     assert len(report["heldout_gain"]) == FOLDS
     assert np.mean(report["heldout_gain"]) > 0
     assert "one_group" not in report
     assert report["sizes"] == [30, 30]
 
-    # La ganancia del trozo 0, a mano (aquí la mezcla casi es el máximo: el test 7 lo distingue)
+    # The gain of fold 0, by hand (here the mixture is almost the maximum: test 7 tells them apart)
     df = parse_logs(write_log(tmp_path / "again.jsonl", two_kinds(shared=True)))
     assert report["heldout_gain"][0] == pytest.approx(hand_gain(df), abs=1e-12)
 
 
 def test_one_random_chain_fails_the_gate(tmp_path):
-    """Negativo de la puerta (el control de la consultora): una sola cadena al azar. El KMeans y las reglas 1 y 2
-    dejan más de un grupo, pero no predicen mejor las visitas nuevas: queda uno."""
+    """Negative case of the gate (the consultancy's control): a single random chain. The KMeans and rules 1 and 2
+    leave more than one group, but they do not predict new visits better: one remains."""
     groups, report = groups_of(tmp_path, one_random_chain())
 
     assert report["k"] > 1
-    assert len(report["heldout_gain"]) == FOLDS        # la puerta ha actuado
+    assert len(report["heldout_gain"]) == FOLDS        # the gate has acted
     assert np.mean(report["heldout_gain"]) <= 0
     assert set(groups.values()) == {0}
     assert report["one_group"] == gate_text()
-    assert describe(report) == f"1 ({gate_text()}); el plan es el de la cadena"
+    assert describe(report) == f"1 ({gate_text()}); the plan is the chain's"
 
-    # Las ganancias, a mano, de dos trozos: aquí los grupos se solapan y la mezcla (logaddexp) se separa del
-    # máximo en ~0,4 por trozo, así que también se comprueba que es una mezcla
+    # The gains, by hand, of two folds: here the groups overlap and the mixture (logaddexp) moves away from the
+    # maximum by ~0.4 per fold, so it is also checked that it is a mixture
     df = parse_logs(write_log(tmp_path / "again.jsonl", one_random_chain()))
     for fold in (0, 4):
         assert report["heldout_gain"][fold] == pytest.approx(hand_gain(df, fold), abs=1e-9)
 
 
 def test_kinds_with_nothing_in_common_need_no_groups(tmp_path):
-    """Si dos tipos no comparten ninguna petición, una sola cadena ya los separa: los grupos no añaden nada
-    (ganancia ~0 en la puerta) y no se ponen."""
+    """If two types share no request, a single chain already separates them: the groups add nothing
+    (gain ~0 at the gate) and are not used."""
     groups, report = groups_of(tmp_path, two_kinds(shared=False))
 
     assert len(report["heldout_gain"]) == FOLDS
@@ -621,17 +621,17 @@ def test_kinds_with_nothing_in_common_need_no_groups(tmp_path):
 
 
 def test_too_few_sessions_is_one_group(tmp_path):
-    """Con menos de 2 * FOLDS sesiones no se puede validar nada: un grupo, sin agrupar."""
+    """With fewer than 2 * FOLDS sessions nothing can be validated: one group, without clustering."""
     groups, report = groups_of(tmp_path, two_kinds()[:6])
 
     assert set(groups.values()) == {0}
     assert len(groups) == 6
     assert "demasiado pocas" in report["one_group"]
-    assert report["one_group"] == "demasiado pocas sesiones (6) para validar grupos"
+    assert report["one_group"] == "too few sessions (6) to validate groups"
     assert report["sizes"] == [6]
     assert "heldout_gain" not in report
 
-    # Con 2 * FOLDS = 10 sesiones ya se agrupa (5 lectores y 5 creadores: la regla 2 los junta)
+    # With 2 * FOLDS = 10 sessions it already clusters (5 readers and 5 creators: rule 2 merges them)
     groups, report = groups_of(tmp_path, two_kinds()[:2 * FOLDS], "ten.jsonl")
     assert "k" in report
     assert not report["one_group"].startswith("demasiado pocas")
@@ -639,7 +639,7 @@ def test_too_few_sessions_is_one_group(tmp_path):
 
 
 def test_gate_uses_the_plan_chain_arguments(tmp_path, monkeypatch):
-    """Las cadenas de la puerta se hacen con los argumentos del plan (min_probability, endpoints, jar_weight)."""
+    """The gate chains are built with the plan's arguments (min_probability, endpoints, jar_weight)."""
     chain = {"min_probability": 0.05, "endpoints": [{"method": "GET", "endpoint": "/z"}], "jar_weight": 3}
     calls = []
     original = visit_groups.build_markov_model
@@ -652,27 +652,27 @@ def test_gate_uses_the_plan_chain_arguments(tmp_path, monkeypatch):
     _, report = find_visit_groups(parse_logs(write_log(tmp_path / "log.jsonl", two_kinds())), chain)
 
     assert "heldout_gain" in report
-    assert len(calls) >= 2 * FOLDS                       # una cadena sola y al menos una por grupo, por trozo
+    assert len(calls) >= 2 * FOLDS                       # a single chain and at least one per group, per fold
     assert all(call == chain for call in calls)
 
 
 def test_no_sessions_still_makes_no_groups(tmp_path, monkeypatch):
-    """Con las reglas, un log sin sesiones sigue sin grupos (y sin agrupar ni pasar por la puerta), y en un log
-    mixto las peticiones sin sessionId no entran ni en el agrupamiento ni en la puerta."""
+    """With the rules, a log without sessions still has no groups (and neither clusters nor goes through the gate), and in a
+    mixed log the requests without sessionId go into neither the clustering nor the gate."""
     test_no_sessions_makes_no_groups(tmp_path)
 
     sessions = two_kinds()
     df = parse_logs(write_log(tmp_path / "none.jsonl", sessions, without_id=range(len(sessions))))
 
     def forbidden(*args, **kwargs):
-        raise AssertionError("sin sesiones no se agrupa")
+        raise AssertionError("without sessions there is no clustering")
 
     with monkeypatch.context() as patch:
         for name in ("group_labels", "heldout_gain", "get_steps", "build_markov_model"):
             patch.setattr(visit_groups, name, forbidden)
-        assert find_visit_groups(df) == ({}, {"sessions": 0, "one_group": "el log no tiene sesiones"})
+        assert find_visit_groups(df) == ({}, {"sessions": 0, "one_group": "the log has no sessions"})
 
-    # Log mixto: cada sesión par de cada 5 sin sessionId; ni el KMeans ni las cadenas de la puerta las ven
+    # Mixed log: every even session out of each 5 without sessionId; neither the KMeans nor the gate chains see them
     mixed = parse_logs(write_log(tmp_path / "mixed.jsonl", sessions, without_id=range(0, len(sessions), 5)))
     seen = []
     original = visit_groups.build_markov_model
@@ -688,12 +688,12 @@ def test_no_sessions_still_makes_no_groups(tmp_path, monkeypatch):
 
 
 def test_merge_alike_follows_the_rules():
-    """merge_alike directo: los valores aprobados, el umbral estricto, los empates, qué grupo se queda el
-    número y el formato de cada fusión."""
+    """merge_alike directly: the approved values, the strict threshold, the ties, which group keeps the
+    number and the format of each merge."""
     assert (SAME_NAVIGATION, MIN_GROUP, FOLDS, FLOOR, START) == (0.2, 10, 5, 1e-6, "<inicio>")
 
     def groups(*members):
-        """members: una lista de secuencias por grupo (grupo = posición). Devuelve (labels, sequences)."""
+        """members: a list of sequences per group (group = position). Returns (labels, sequences)."""
         labels, sequences = {}, {}
         for group, seqs in enumerate(members):
             for n, sequence in enumerate(seqs):
@@ -704,46 +704,46 @@ def test_merge_alike_follows_the_rules():
     ab, ac = ["GET /a", "GET /b"], ["GET /a", "GET /c"]
     pq, pr = ["GET /p", "GET /q"], ["GET /p", "GET /r"]
 
-    # Regla 1 con el umbral por defecto: una visita distinta de 10 (JS 0,186) se junta; dos (JS 0,268) no.
-    # Mismo tamaño: se queda el número más bajo. La js va redondeada a 4 decimales.
+    # Rule 1 with the default threshold: one visit different out of 10 (JS 0.186) is merged; two (JS 0.268) are not.
+    # Same size: the lowest number stays. js is rounded to 4 decimals.
     labels, sequences = groups([ab] * 10, [ab] * 9 + [ac])
     near = js_distance(navigation([ab] * 10), navigation([ab] * 9 + [ac]))
     assert 0.18 < near < SAME_NAVIGATION
     merged, merges = merge_alike(labels, sequences)
     assert merges == [{"groups": [0, 1], "js": round(near, 4), "why": "navegan igual"}]
     assert set(merged.values()) == {0}
-    assert labels == groups([ab] * 10, [ab] * 9 + [ac])[0]          # no cambia el diccionario de entrada
+    assert labels == groups([ab] * 10, [ab] * 9 + [ac])[0]          # the input dictionary does not change
     labels, sequences = groups([ab] * 10, [ab] * 8 + [ac] * 2)
     assert 0.26 < js_distance(navigation([ab] * 10), navigation([ab] * 8 + [ac] * 2)) < 0.4
     assert merge_alike(labels, sequences) == (labels, [])
 
-    # El umbral es estricto (menor que): a distancia 1 justo (sin nada en común) con umbral 1, no se juntan
+    # The threshold is strict (lower than): at exactly distance 1 (nothing in common) with threshold 1, they are not merged
     labels, sequences = groups([ab] * 3, [pq] * 3)
     assert merge_alike(labels, sequences, threshold=1.0, min_size=0) == (labels, [])
     assert merge_alike(labels, sequences, threshold=1.0 + 1e-9, min_size=0)[1][0]["why"] == "navegan igual"
 
-    # Empate de distancia en la regla 1: primero el par (i, j) más pequeño
+    # Distance tie in rule 1: the smallest (i, j) pair first
     labels, sequences = groups([ab] * 10, [ab] * 9 + [ac], [pq] * 10, [pq] * 9 + [pr])
     _, merges = merge_alike(labels, sequences)
     assert [merge["groups"] for merge in merges] == [[0, 1], [2, 3]]
 
-    # Regla 2: el más pequeño (empate de tamaño: el número más bajo, el 0 y no el 1) va con el más cercano
-    # (el 3, a 0,46, y no el 2, a 0,82, ni el 1, a 1), y el grande se queda el número aunque sea más alto
+    # Rule 2: the smallest (size tie: the lowest number, 0 and not 1) goes with the closest
+    # (3, at 0.46, and not 2, at 0.82, nor 1, at 1), and the big one keeps its number even if it is higher
     labels, sequences = groups([ab] * 2, [pq] * 2, [ac] * 12, [ab] * 6 + [ac] * 6)
     _, merges = merge_alike(labels, sequences)
     assert merges[0]["groups"] == [3, 0]
-    assert merges[0]["why"] == "demasiado pequeño (2 sesiones)"
+    assert merges[0]["why"] == "too small (2 sessions)"
     assert merges[0]["js"] == round(js_distance(navigation([ab] * 2), navigation([ab] * 6 + [ac] * 6)), 4)
-    # Un grupo con min_size sesiones justas ya no es demasiado pequeño
+    # A group with exactly min_size sessions is no longer too small
     assert merge_alike(labels, sequences, min_size=2) == (labels, [])
-    # Con el mínimo por defecto (MIN_GROUP = 10): 9 sesiones son demasiado pocas, 10 ya no
+    # With the default minimum (MIN_GROUP = 10): 9 sessions are too few, 10 are not
     labels, sequences = groups([ab] * 9, [pq] * 20)
-    assert merge_alike(labels, sequences)[1] == [{"groups": [1, 0], "js": 1.0, "why": "demasiado pequeño (9 sesiones)"}]
+    assert merge_alike(labels, sequences)[1] == [{"groups": [1, 0], "js": 1.0, "why": "too small (9 sessions)"}]
     labels, sequences = groups([ab] * 10, [pq] * 20)
     assert merge_alike(labels, sequences) == (labels, [])
 
-    # Empate de distancia en la regla 2 (el contraexemplo del verificador: 1.0 y 0.9999999999999999 sin
-    # redondear): el grupo pequeño, sin nada en común con el 1 ni con el 2, va con el 1
+    # Distance tie in rule 2 (the verifier's counterexample: 1.0 and 0.9999999999999999 without
+    # rounding): the small group, with nothing in common with 1 or 2, goes with 1
     tie = groups(
         [["GET /z2", "GET /z2", "GET /z1"], ["GET /z1"]],
         [["GET /a0", "GET /a2", "GET /a2", "GET /a0"], ["GET /a2", "GET /a2"], ["GET /a0"],
@@ -758,30 +758,30 @@ def test_merge_alike_follows_the_rules():
          ["GET /b2", "GET /b2", "GET /b0"], ["GET /b2", "GET /b1", "GET /b1", "GET /b2", "GET /b1"], ["GET /b1", "GET /b2"]],
     )
     _, merges = merge_alike(*tie)
-    assert merges[0] == {"groups": [1, 0], "js": 1.0, "why": "demasiado pequeño (2 sesiones)"}
+    assert merges[0] == {"groups": [1, 0], "js": 1.0, "why": "too small (2 sessions)"}
 
 
 def test_log_likelihood_counts_start_steps_and_end():
-    """log P(sesión): el inicio, cada paso y el paso a END, siempre con + FLOOR (también lo que sí se ha visto)."""
+    """log P(session): the start, each step and the step to END, always with + FLOOR (also what has been seen)."""
     model = {"start": {"GET /a": 1.0},
              "transitions": {"GET /a": {"GET /b": 0.5, END: 0.5}, "GET /b": {END: 1.0}}}
 
     assert log_likelihood(["GET /a", "GET /b"], model) == pytest.approx(
         np.log(1 + FLOOR) + np.log(0.5 + FLOOR) + np.log(1 + FLOOR), abs=1e-12)
     assert log_likelihood(["GET /a"], model) == pytest.approx(np.log(1 + FLOOR) + np.log(0.5 + FLOOR), abs=1e-12)
-    # Un estado que el modelo no tiene: ni inicio ni transiciones, sin fallar
+    # A state the model does not have: neither start nor transitions, without failing
     assert log_likelihood(["GET /z"], model) == pytest.approx(2 * np.log(FLOOR), abs=1e-9)
     assert log_likelihood(["GET /a", "GET /z"], model) == pytest.approx(
         np.log(1 + FLOOR) + np.log(FLOOR) + np.log(FLOOR), abs=1e-9)
 
 
 def test_gate_decides_by_the_mean(tmp_path, monkeypatch):
-    """La puerta juzga la media de los 5 trozos: > 0 deja los grupos; <= 0 (0 justo incluido), un solo grupo."""
+    """The gate judges the mean of the 5 folds: > 0 keeps the groups; <= 0 (exactly 0 included), a single group."""
     df = parse_logs(write_log(tmp_path / "log.jsonl", two_kinds()))
-    for gains, kept in (([1.0, -0.1, -0.1, -0.1, -0.1], True),   # media > 0 aunque el mínimo y la mediana no
-                        ([0.005] * 5, True),                      # poco, pero > 0
+    for gains, kept in (([1.0, -0.1, -0.1, -0.1, -0.1], True),   # mean > 0 even if the minimum and the median are not
+                        ([0.005] * 5, True),                      # little, but > 0
                         ([0.0] * 5, False),                       # 0 justo: no predice mejor
-                        ([-1.0, 0.1, 0.1, 0.1, 0.1], False)):     # media < 0 aunque la mediana no
+                        ([-1.0, 0.1, 0.1, 0.1, 0.1], False)):     # mean < 0 even if the median is not
         monkeypatch.setattr(visit_groups, "heldout_gain", lambda *args, **kwargs: list(gains))
         groups, report = find_visit_groups(df)
         assert report["heldout_gain"] == gains
@@ -791,16 +791,16 @@ def test_gate_decides_by_the_mean(tmp_path, monkeypatch):
             assert set(groups.values()) == {0} and report["one_group"] == gate_text()
 
 
-# --- Un modelo por grupo (T-2.3) --------------------------------------------------------------------
+# --- One model per group (T-2.3) --------------------------------------------------------------------
 
-PLAIN_CHAIN = {"min_probability": 0.0, "endpoints": None, "jar_weight": 1}   # los argumentos por defecto de main.py
+PLAIN_CHAIN = {"min_probability": 0.0, "endpoints": None, "jar_weight": 1}   # main.py's default arguments
 FIVE_KEYS = {"weight", "start", "transitions", "status_transitions", "think_time_ms"}
 
 
 def two_kinds_same_status(reading=30, writing=30, status=200):
-    """`reading` lectores (GET /a -> GET /b) y `writing` que hacen GET /a -> POST /c -> GET /b -> POST /d, todos con
-    el mismo código y alternados como two_kinds() (los que sobran, al final). Con 30 y 30, después de GET /a con 200
-    la cadena general da GET /b 0,5 y POST /c 0,5: el código no separa los dos tipos."""
+    """`reading` readers (GET /a -> GET /b) and `writing` that do GET /a -> POST /c -> GET /b -> POST /d, all with
+    the same code and alternating like two_kinds() (the leftovers, at the end). With 30 and 30, after GET /a with 200
+    the general chain gives GET /b 0.5 and POST /c 0.5: the code does not separate the two types."""
     readers_ = [visit(["GET /a", "GET /b"], 2 + n % 3, status=status) for n in range(reading)]
     writers_ = [visit(["GET /a", "POST /c", "GET /b", "POST /d"], 3 + n % 4, status=status) for n in range(writing)]
     both = min(reading, writing)
@@ -813,13 +813,13 @@ def same_status_df(tmp_path, name="same.jsonl", without_id=(), **kinds):
 
 
 def by_hand(df, reading=15):
-    """Los grupos hechos a mano: los `reading` lectores (s0, s2, ...) en el grupo 1 y los demás en el 0."""
+    """The groups made by hand: the `reading` readers (s0, s2, ...) in group 1 and the rest in 0."""
     readers_ = {f"s{n}" for n in range(0, 2 * reading, 2)}
     return {session: int(session in readers_) for session in df["session_id"].dropna().unique()}
 
 
 def test_status_cases_count_like_the_chain(tmp_path):
-    """Los casos de cada pareja (estado, código) se cuentan como en build_status_transitions: mismas claves."""
+    """The cases of each (state, code) pair are counted as in build_status_transitions: same keys."""
     df = same_status_df(tmp_path)
     cases = status_cases(df)
     assert cases["GET /a"]["200"] == 60
@@ -828,14 +828,14 @@ def test_status_cases_count_like_the_chain(tmp_path):
     assert set(cases) == set(chain)
     assert all(set(cases[state]) == set(chain[state]) for state in chain)
 
-    # Varios códigos, filas sin status (no cuentan) y una sesión sin sessionId (no cuenta)
+    # Several codes, rows without status (they do not count) and a session without sessionId (it does not count)
     sessions = [[("GET", "/a", 200, 0), ("GET", "/a", 404, 1), ("POST", "/b", None, 2)]] * 4
     df = parse_logs(write_log(tmp_path / "mixed.jsonl", sessions, without_id=[3]))
     assert status_cases(df) == {"GET /a": {"200": 3, "404": 3}}
     chain = build_status_transitions(df)
     assert set(chain) == {"GET /a"} and set(chain["GET /a"]) == {"200", "404"}
 
-    # Sin sesiones, sin status o sin log: nada
+    # Without sessions, without status or without a log: nothing
     assert status_cases(None) == {}
     no_ids = two_kinds_same_status(4, 4)
     assert status_cases(parse_logs(write_log(tmp_path / "no_ids.jsonl", no_ids, without_id=range(8)))) == {}
@@ -844,23 +844,23 @@ def test_status_cases_count_like_the_chain(tmp_path):
 
 
 def test_keep_frequent_statuses_boundary():
-    """19 casos no bastan y 20 sí; un estado sin ningún código no sale; el diccionario recibido no cambia."""
+    """19 cases are not enough and 20 are; a state without any code is dropped; the received dictionary does not change."""
     assert MIN_STATUS_CASES == 20
     transitions = {"GET /a": {"200": {"GET /b": 0.7, END: 0.3}, "404": {END: 1.0}},
                    "GET /b": {"500": {END: 1.0}},
                    "GET /c": {"200": {END: 1.0}}}
-    cases = {"GET /a": {"200": 20, "404": 19}, "GET /b": {"500": 3}}     # GET /c no tiene casos: 0
+    cases = {"GET /a": {"200": 20, "404": 19}, "GET /b": {"500": 3}}     # GET /c has no cases: 0
     before = copy.deepcopy(transitions)
 
     kept = keep_frequent_statuses(transitions, cases)
     assert kept == {"GET /a": {"200": {"GET /b": 0.7, END: 0.3}}}
     assert transitions == before
-    kept["GET /a"]["200"]["GET /b"] = 0          # el nuevo no comparte nada con el que recibe
+    kept["GET /a"]["200"]["GET /b"] = 0          # the new one shares nothing with the one it receives
     assert transitions == before
 
     every = keep_frequent_statuses(transitions, cases, min_cases=19)
     assert every == {"GET /a": {"200": {"GET /b": 0.7, END: 0.3}, "404": {END: 1.0}}}
-    every["GET /a"]["999"] = {}                  # tampoco comparte el diccionario del estado (aquí se quedan todos)
+    every["GET /a"]["999"] = {}                  # nor does it share the state's dictionary (here all of them stay)
     every["GET /a"]["404"][END] = 0
     every["otro"] = {}
     assert transitions == before
@@ -869,7 +869,7 @@ def test_keep_frequent_statuses_boundary():
 
 
 def test_group_status_transitions_are_the_groups_own(tmp_path):
-    """El problema del 16-17: cada grupo lleva sus transiciones por código, no las generales."""
+    """The 16-17 problem: each group carries its own transitions per code, not the general ones."""
     df = same_status_df(tmp_path)
     groups, report = find_visit_groups(df, PLAIN_CHAIN)
     assert report["sizes"] == [30, 30], report
@@ -884,22 +884,22 @@ def test_group_status_transitions_are_the_groups_own(tmp_path):
 
 
 def test_small_group_falls_back_to_its_general(tmp_path):
-    """Un grupo de 15 lectores no llega a 20 casos: sin transiciones por código, usa sus transiciones generales,
-    que son las suyas (después de GET /a, solo GET /b). Con 20 lectores, ya llevan las suyas."""
+    """A group of 15 readers does not reach 20 cases: without transitions per code, it uses its general transitions,
+    which are its own (after GET /a, only GET /b). With 20 readers, they already carry their own."""
     df = same_status_df(tmp_path, reading=15)
     model = build_markov_model(df)
     parts = build_group_models(df, by_hand(df), model, PLAIN_CHAIN, DEFAULT_PAUSE_MS)
     assert parts[1]["status_transitions"] == {}
     assert parts[1]["start"] == {"GET /a": 1.0}
     assert parts[1]["transitions"] == {"GET /a": {"GET /b": 1.0}, "GET /b": {END: 1.0}}
-    assert set(model["transitions"]["GET /a"]) == {"GET /b", "POST /c"}       # la general de todos, no la suya
-    assert parts[0]["status_transitions"]["GET /a"]["200"] == {"POST /c": 1.0}  # 30 casos: se queda
+    assert set(model["transitions"]["GET /a"]) == {"GET /b", "POST /c"}       # the general one of everybody, not its own
+    assert parts[0]["status_transitions"]["GET /a"]["200"] == {"POST /c": 1.0}  # 30 cases: it stays
 
     df = same_status_df(tmp_path, "twenty.jsonl", reading=20)
     parts = build_group_models(df, by_hand(df, 20), build_markov_model(df), PLAIN_CHAIN, DEFAULT_PAUSE_MS)
     assert parts[1]["status_transitions"]["GET /a"] == {"200": {"GET /b": 1.0}}
 
-    # El inicio también es el del grupo: si los lectores empiezan por GET /e, el suyo es solo GET /e
+    # The start is also the group's: if the readers start with GET /e, theirs is only GET /e
     sessions = [[("GET", "/e", 200, 0), ("GET", "/b", 200, 2)] if n % 2 == 0 and n < 30 else s
                 for n, s in enumerate(two_kinds_same_status(reading=15))]
     df = parse_logs(write_log(tmp_path / "starts.jsonl", sessions))
@@ -909,8 +909,8 @@ def test_small_group_falls_back_to_its_general(tmp_path):
     assert parts[0]["start"] == {"GET /a": 1.0}
     assert model["start"] == pytest.approx({"GET /a": 30 / 45, "GET /e": 15 / 45})
 
-    # Los casos se cuentan sobre las peticiones, antes de la poda: 20 lectores en los que uno se va después de
-    # GET /a (END 0,05, que --min-probability 0.1 quita) siguen teniendo 20 casos de GET /a con 200
+    # The cases are counted over the requests, before pruning: 20 readers where one leaves after
+    # GET /a (END 0.05, which --min-probability 0.1 removes) still have 20 cases of GET /a with 200
     sessions = two_kinds_same_status(reading=20)
     sessions[0] = visit(["GET /a"], 2)
     df = parse_logs(write_log(tmp_path / "pruned.jsonl", sessions))
@@ -928,8 +928,8 @@ def test_small_group_falls_back_to_its_general(tmp_path):
 ], ids=["defecto", "jar", "jar-sin-poda"])
 def test_group_models_are_the_chain_on_group_sessions(tmp_path, min_probability, endpoints, jar_weight, max_steps,
                                                        pause):
-    """Cada grupo es la cadena de main.py (build_markov_model + build_think_times + add_default_pauses) con los
-    argumentos del plan, sobre las sesiones del grupo."""
+    """Each group is main.py's chain (build_markov_model + build_think_times + add_default_pauses) with the
+    plan's arguments, over the group's sessions."""
     df = same_status_df(tmp_path)
     chain = {"min_probability": min_probability, "endpoints": endpoints, "jar_weight": jar_weight}
     groups, _ = find_visit_groups(df, chain)
@@ -946,19 +946,19 @@ def test_group_models_are_the_chain_on_group_sessions(tmp_path, min_probability,
         assert part["status_transitions"] == keep_frequent_statuses(expected["status_transitions"],
                                                                     status_cases(df_group))
         if endpoints:
-            # El .jar llega a cada grupo, y GET /z (que nadie usa) lleva la pausa por defecto
+            # The .jar reaches each group, and GET /z (which nobody uses) carries the default pause
             assert part["transitions"]["GET /z"] == pytest.approx({"GET /a": 1 / 3, "GET /z": 1 / 3, END: 1 / 3})
             assert part["think_time_ms"]["GET /z"] == {"GET /a": [0], "GET /z": [0]}
             assert part["transitions"]["GET /a"] != parts[1 - number]["transitions"]["GET /a"]
             if min_probability == 0:
-                # Sin poda se ve el peso del .jar: 3 casos inventados a partes iguales entre GET /a, GET /z y END,
-                # más los 30 del grupo después de GET /a
+                # Without pruning the weight of the .jar shows: 3 made-up cases split evenly between GET /a, GET /z and END,
+                # plus the group's 30 after GET /a
                 assert part["transitions"]["GET /a"]["GET /z"] == pytest.approx(1 / 33)
 
 
 def test_every_group_has_the_five_keys(tmp_path):
-    """Las cinco claves siempre, también con status_transitions vacío (si faltara, el grupo heredaría las
-    generales en el T-2.4)."""
+    """The five keys always, also with an empty status_transitions (if it were missing, the group would inherit the
+    general ones in T-2.4)."""
     for name, status in (("with.jsonl", 200), ("without.jsonl", None)):
         df = same_status_df(tmp_path, name, reading=15, status=status)
         parts = build_group_models(df, by_hand(df), build_markov_model(df), PLAIN_CHAIN, DEFAULT_PAUSE_MS)
@@ -971,13 +971,13 @@ def test_every_group_has_the_five_keys(tmp_path):
 
 
 def test_weights_sum_to_one_and_match_sizes(tmp_path):
-    """Cada peso es la parte de las sesiones agrupadas que tiene su grupo; las filas sin sesión no cuentan."""
+    """Each weight is the share of the grouped sessions that its group has; rows without a session do not count."""
     df = same_status_df(tmp_path, reading=15)
     parts = build_group_models(df, by_hand(df), build_markov_model(df), PLAIN_CHAIN, DEFAULT_PAUSE_MS)
     assert [part["weight"] for part in parts] == pytest.approx([30 / 45, 15 / 45])
     assert sum(part["weight"] for part in parts) == pytest.approx(1)
 
-    # Log mixto: la última sesión (un creador) va sin sessionId y no entra en ningún grupo ni en los pesos
+    # Mixed log: the last session (a creator) has no sessionId and goes into no group or weight
     df = same_status_df(tmp_path, "mixed.jsonl", reading=15, without_id=[44])
     groups = by_hand(df)
     assert len(groups) == 44
@@ -996,11 +996,11 @@ def test_weights_sum_to_one_and_match_sizes(tmp_path):
 
 
 def test_group_states_must_fit_the_global_model(tmp_path, monkeypatch):
-    """Un grupo con un estado que el modelo general no tiene es un error (el Switch del plan es uno solo)."""
+    """A group with a state the general model does not have is an error (the plan's Switch is a single one)."""
     df = same_status_df(tmp_path, reading=15)
     groups = by_hand(df)
     model = build_markov_model(df)
-    build_group_models(df, groups, model, PLAIN_CHAIN, DEFAULT_PAUSE_MS)      # sin error
+    build_group_models(df, groups, model, PLAIN_CHAIN, DEFAULT_PAUSE_MS)      # no error
     for number in (0, 1):
         df_group = df[df["session_id"].isin({s for s, g in groups.items() if g == number})]
         assert set(build_markov_model(df_group)["states"]) <= set(model["states"])
@@ -1015,13 +1015,13 @@ def test_group_states_must_fit_the_global_model(tmp_path, monkeypatch):
     monkeypatch.setattr(visit_groups, "build_markov_model", with_a_new_state)
     with pytest.raises(ValueError) as error:
         build_group_models(df, groups, model, PLAIN_CHAIN, DEFAULT_PAUSE_MS)
-    assert str(error.value) == ("un grupo tiene estados que no están en el modelo general: "
-                                "el Switch del plan no los encontraría")
+    assert str(error.value) == ("a group has states that are not in the general model: "
+                                "the plan's Switch would not find them")
 
 
 def test_main_prints_the_group_models(tmp_path, monkeypatch):
-    """main.py con --visit-groups escribe la línea de los modelos debajo de la de los grupos, y les pasa los
-    argumentos del plan; con dos grupos, el .jmx lleva el selector de grupo (T-2.4)."""
+    """main.py with --visit-groups writes the models line below the groups line, and passes them the
+    plan's arguments; with two groups, the .jmx carries the group picker (T-2.4)."""
     log = str(write_log(tmp_path / "log.jsonl", two_kinds_same_status()))
     env = {**os.environ, "PYTHONHASHSEED": "0"}
     result = subprocess.run([sys.executable, "main.py", "--logs", log, "--sin-ia", "--visit-groups",
@@ -1029,16 +1029,16 @@ def test_main_prints_the_group_models(tmp_path, monkeypatch):
                             cwd=ROOT, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
-    first = lines.index("Grupos de visita: 2 (30, 30 sesiones)")
-    assert lines[first + 1] == "  2 modelos de grupo; estados con distribución propia por código (al menos 20 casos): 2, 4"
-    assert sum("modelos de grupo" in line for line in lines) == 1
+    first = lines.index("Visit groups: 2 (30, 30 sessions)")
+    assert lines[first + 1] == "  2 group models; states with their own distribution per code (at least 20 cases): 2, 4"
+    assert sum("group models" in line for line in lines) == 1
     two_codes = {"GET /a": {"200": {END: 1.0}, "404": {END: 1.0}}, "GET /b": {"200": {END: 1.0}}}
     assert describe_models([{"status_transitions": two_codes}, {"status_transitions": {}}]) == \
-        "2 modelos de grupo; estados con distribución propia por código (al menos 20 casos): 2, 0"
+        "2 group models; states with their own distribution per code (at least 20 cases): 2, 0"
     assert sha256(generate(["--logs", log, "--sin-ia"], tmp_path / "plain.jmx")) != sha256(tmp_path / "grouped.jmx")
-    assert (tmp_path / "grouped.jmx").read_text(encoding="utf-8").count('testname="Elegir grupo de visita"') == 1
+    assert (tmp_path / "grouped.jmx").read_text(encoding="utf-8").count('testname="Pick visit group"') == 1
 
-    # Los argumentos que main.py da a build_group_models (en el mismo proceso, con un espía)
+    # The arguments main.py gives build_group_models (in the same process, with a spy)
     import runpy
     seen = []
     real = visit_groups.build_group_models
@@ -1059,39 +1059,39 @@ def test_main_prints_the_group_models(tmp_path, monkeypatch):
     assert set(groups) == {f"s{n}" for n in range(60)}
     assert max_steps == 7
     assert chain["min_probability"] == 0.05 and chain["jar_weight"] == 3
-    assert {(e["method"], e["endpoint"]) for e in chain["endpoints"]}      # los del .jar
+    assert {(e["method"], e["endpoint"]) for e in chain["endpoints"]}      # the .jar's
     assert pause == [0, 500, 1000, 1500, 2000]
 
 
-# --- El selector de grupo del .jmx (T-2.4) ----------------------------------------------------------
+# --- The .jmx group picker (T-2.4) ----------------------------------------------------------
 
-PICKER = "Elegir grupo de visita"
-FIRST = "Elegir primera petición"
-NEXT = "Elegir siguiente petición (Markov)"
+PICKER = "Pick visit group"
+FIRST = "Pick first request"
+NEXT = "Pick next request (Markov)"
 REFERENCE = "bench/data/bankapp_vall_pic_3h.jsonl"
 HARNESS = ROOT / "tests" / "visit_groups_walk.groovy"
 JMETER = jmeter_binary()
-needs_jmeter = pytest.mark.skipif(not JMETER.exists(), reason=f"no hay JMeter en {JMETER} (ni en $JMETER_BIN)")
-# Los argumentos de main.py por defecto (--min-probability, --max-steps, --jar-weight y --default-pause)
+needs_jmeter = pytest.mark.skipif(not JMETER.exists(), reason=f"no JMeter at {JMETER} (nor in $JMETER_BIN)")
+# main.py's default arguments (--min-probability, --max-steps, --jar-weight and --default-pause)
 MAIN_DEFAULTS = {"min_probability": 0.0, "max_steps": 50, "jar_weight": 1, "default_pause": "1-3"}
 LITERAL = re.compile(r"'''((?:\\.|[^\\'])*)'''")
 JOIN = "].join()"
 
 
 def jsr223_scripts(plan):
-    """El script de cada JSR223 del plan, por su testname."""
+    """The script of each JSR223 in the plan, by its testname."""
     root = ET.parse(plan).getroot()
     return {element.get("testname"): element.findtext("stringProp[@name='script']")
             for element in root.iter() if element.tag.startswith("JSR223")}
 
 
 def unescape(literal):
-    """Lo que vale un literal '''...''' de Groovy escapado como en el generador (\\\\ y \\')."""
+    """The value of a Groovy '''...''' literal escaped as in the generator (\\\\ and \\')."""
     return re.sub(r"\\(.)", r"\1", literal, flags=re.S)
 
 
 def groovy_value(expression):
-    """El texto que vale una expresión ['''...''', '''...'''].join(): comprueba que no hay nada más."""
+    """The text an expression ['''...''', '''...'''].join() is worth: checks there is nothing else."""
     assert expression.startswith("[") and expression.endswith(JOIN), expression[:80]
     inner = expression[1:-len(JOIN)]
     chunks = LITERAL.findall(inner)
@@ -1100,16 +1100,16 @@ def groovy_value(expression):
 
 
 def embedded_literal(script):
-    """La expresión del modelo general que markov_common.groovy incrusta al principio de cada script.
+    """The general model expression that markov_common.groovy embeds at the start of each script.
 
-    Es un literal '''...''' o, si el modelo es grande, ['''...''', '''...'''].join('') (jmx_generator/generator.py, _groovy).
+    It is a '''...''' literal or, if the model is big, ['''...''', '''...'''].join('') (jmx_generator/generator.py, _groovy).
     """
     start = script.index("parseText(") + len("parseText(")
     return script[start:script.index(")\n    vars.putObject(\"stormModel\", model)")]
 
 
 def model_text(expression):
-    """El texto que vale la expresión del modelo, en cualquiera de las dos formas: comprueba que no hay nada más."""
+    """The text the model expression is worth, in either of the two forms: checks there is nothing else."""
     if not expression.startswith("["):
         match = LITERAL.fullmatch(expression)
         assert match, expression[:80]
@@ -1131,12 +1131,12 @@ def picker_expression(script):
 
 
 def picker_groups(script):
-    """El JSON de los grupos del selector: {"weights": [...], "groups": [...]}."""
+    """The JSON of the picker groups: {"weights": [...], "groups": [...]}."""
     return json.loads(groovy_value(picker_expression(script))[1])
 
 
 def close(a, b, path="$"):
-    """a y b iguales, con los números a 1e-12."""
+    """a and b equal, with the numbers to 1e-12."""
     if isinstance(a, dict):
         assert isinstance(b, dict) and set(a) == set(b), path
         for key in a:
@@ -1156,31 +1156,31 @@ def same_status_log(tmp_path, name="same.jsonl", **kinds):
 
 
 def plans(tmp_path, inputs, name="plan"):
-    """El plan sin --visit-groups y con."""
+    """The plan without --visit-groups and with it."""
     plain = generate([*inputs, "--sin-ia"], tmp_path / f"{name}_plain.jmx")
     grouped = generate([*inputs, "--sin-ia", "--visit-groups"], tmp_path / f"{name}_grouped.jmx")
     return plain, grouped
 
 
 def new_session_tree(root):
-    """El hashTree de «Nueva sesión»: el que va justo después del TestAction."""
+    """The hashTree of "New session": the one right after the TestAction."""
     for parent in root.iter():
         children = list(parent)
         for n, child in enumerate(children):
-            if child.get("testname") == "Nueva sesión":
+            if child.get("testname") == "New session":
                 assert children[n + 1].tag == "hashTree"
                 return children[n + 1]
-    raise AssertionError("el plan no tiene «Nueva sesión»")
+    raise AssertionError("the plan has no \"New session\"")
 
 
-WALK_SEED = 1   # la semilla del banco Groovy: el mismo plan y la misma semilla dan las mismas visitas
+WALK_SEED = 1   # the Groovy bench seed: the same plan and the same seed give the same visits
 
 
 def walk(plan, folder, sessions, code="200", seed=WALK_SEED):
-    """Hace `sessions` visitas con el banco Groovy y los scripts del plan; devuelve walks.jsonl.
+    """Makes `sessions` visits with the Groovy bench and the plan scripts; returns walks.jsonl.
 
-    El azar de los scripts lo fija `seed` (el banco cambia ThreadLocalRandom por un Random con la semilla),
-    para que los tests que miran la parte de visitas de cada grupo no fallen por azar (T-R, riesgo 5.2 del T-2.4).
+    The randomness of the scripts is fixed by `seed` (the bench swaps ThreadLocalRandom for a Random with the seed),
+    so that the tests that look at each group's share of visits do not fail by chance (T-R, risk 5.2 of T-2.4).
     """
     scripts = jsr223_scripts(plan)
     folder.mkdir()
@@ -1196,9 +1196,9 @@ def walk(plan, folder, sessions, code="200", seed=WALK_SEED):
 
 
 def check_walks(walks, general, data, code="200", shares=True):
-    """Cada visita sigue el modelo de su grupo: la parte de visitas es el peso, empieza por un inicio del grupo
-    sin pausa, cada paso es posible en el grupo (por código si lo hay), la pausa es una del grupo y el índice el
-    del modelo general."""
+    """Each visit follows its group's model: the share of visits is the weight, it starts with one of the group's starts
+    without a pause, each step is possible in the group (per code if there is one), the pause is one of the group's and the index the
+    of the general model."""
     weights, parts = data["weights"], data["groups"]
     counts = Counter(w["group"] for w in walks)
     assert set(counts) <= set(range(len(parts)))
@@ -1221,13 +1221,13 @@ def check_walks(walks, general, data, code="200", shares=True):
             assert distribution.get(following, 0) > 0, (w["group"], state, following)
             pauses = part["think_time_ms"].get(state, {}).get(following)
             assert (pause in pauses) if pauses else pause == 0, (state, following, pause)
-        # Cómo acaba: el grupo permite END, se llega a max_steps o se omite una petición sin id
+        # How it ends: the group allows END, max_steps is reached or a request without an id is skipped
         assert w["skipped"] or len(steps) >= general["max_steps"] or distributions[-1].get(END, 0) > 0
     return counts
 
 
 def small_inputs():
-    """Un modelo pequeño hecho a mano para llamar a generate_jmx directamente."""
+    """A small hand-made model to call generate_jmx directly."""
     model = {"states": ["GET /a", "GET /b"], "start": {"GET /a": 1.0},
              "transitions": {"GET /a": {"GET /b": 1.0}, "GET /b": {END: 1.0}}, "status_transitions": {},
              "max_steps": 10}
@@ -1237,7 +1237,7 @@ def small_inputs():
 
 
 def test_plan_without_groups_is_the_chain_plan(tmp_path):
-    """Negativo: con un solo grupo (o ninguno), --visit-groups no cambia ni un byte del plan."""
+    """Negative: with a single group (or none), --visit-groups does not change a single byte of the plan."""
     log_paces = str(write_log(tmp_path / "paces.jsonl", one_kind_two_paces()))
     log_random = str(write_log(tmp_path / "random.jsonl", one_random_chain()))
     sessions = two_kinds_same_status()
@@ -1250,7 +1250,7 @@ def test_plan_without_groups_is_the_chain_plan(tmp_path):
 
 
 def test_plan_adds_only_the_group_picker(tmp_path):
-    """Con dos grupos, el plan es el de la cadena más un solo elemento, antes de «Elegir primera petición»."""
+    """With two groups, the plan is the chain's plus a single element, before "Pick first request"."""
     plain, grouped = plans(tmp_path, ["--logs", same_status_log(tmp_path)])
     root = ET.parse(grouped).getroot()
     pickers = [e for e in root.iter("JSR223PreProcessor") if e.get("testname") == PICKER]
@@ -1261,8 +1261,8 @@ def test_plan_adds_only_the_group_picker(tmp_path):
     children = list(tree)
     assert [c.get("testname") for c in children if c.tag != "hashTree"] == [PICKER, FIRST]
     assert children[0].get("testname") == PICKER and children[1].tag == "hashTree" and len(children[1]) == 0
-    # El selector se declara como «Elegir primera petición» (groovy, caché...): si no, JMeter lo rechaza en cada
-    # visita sin parar la prueba y la visita sigue con el modelo general
+    # The picker is declared like "Pick first request" (groovy, cache...): otherwise JMeter rejects it on each
+    # visit without stopping the test and the visit goes on with the general model
     first = children[2]
     assert first.get("testname") == FIRST
     for element in (children[0], first):
@@ -1278,11 +1278,11 @@ def test_plan_adds_only_the_group_picker(tmp_path):
 
 
 def test_picker_carries_the_group_models(tmp_path):
-    """El JSON del selector son los pesos y los modelos de build_group_models con los argumentos de main.py, y
-    el modelo general incrustado es el mismo que el de «Elegir primera petición»."""
+    """The picker JSON is the weights and the models of build_group_models with main.py's arguments, and
+    the embedded general model is the same as the one in "Pick first request"."""
     chain = {"min_probability": MAIN_DEFAULTS["min_probability"], "endpoints": None,
              "jar_weight": MAIN_DEFAULTS["jar_weight"]}
-    # Con 40 lectores y 20 creadores los pesos son distintos (2/3 y 1/3), escritos a mano
+    # With 40 readers and 20 creators the weights are different (2/3 and 1/3), written by hand
     for name, kinds, weights in (("same", {}, [0.5, 0.5]), ("uneven", {"reading": 40, "writing": 20}, [2 / 3, 1 / 3])):
         log = same_status_log(tmp_path, name=f"{name}.jsonl", **kinds)
         grouped = generate(["--logs", log, "--visit-groups"], tmp_path / f"{name}.jmx")
@@ -1300,14 +1300,14 @@ def test_picker_carries_the_group_models(tmp_path):
         close(data, json.loads(json.dumps(expected)))
         close(data["weights"], weights)
 
-    # El modelo general: el mismo literal en el selector y en «Elegir primera petición», y es el de main.py
+    # The general model: the same literal in the picker and in "Pick first request", and it is main.py's
     assert embedded_literal(scripts[PICKER]) == embedded_literal(scripts[FIRST])
     general = embedded_model(scripts[FIRST])
     close(general["start"], model["start"])
     close(general["transitions"], model["transitions"])
     assert general["states"] == model["states"]
 
-    # El resto del selector es la plantilla, con la expresión en lugar del marcador
+    # The rest of the picker is the template, with the expression instead of the marker
     template = (TEMPLATES_DIR / "visit_group.groovy").read_text(encoding="utf-8")
     assert scripts[PICKER].endswith(template.replace("__GROUPS_JSON__", picker_expression(scripts[PICKER])))
     common = (TEMPLATES_DIR / "markov_common.groovy").read_text(encoding="utf-8")
@@ -1315,8 +1315,8 @@ def test_picker_carries_the_group_models(tmp_path):
 
 
 def test_picker_groups_have_their_own_status_transitions(tmp_path):
-    """Regresión del 16-17: cada grupo lleva sus status_transitions; si no, putAll dejaría las generales, que
-    next_request.groovy consulta primero, y los lectores harían GET /a -> POST /c."""
+    """16-17 regression: each group carries its status_transitions; otherwise putAll would leave the general ones, which
+    next_request.groovy checks first, and the readers would do GET /a -> POST /c."""
     grouped = generate(["--logs", same_status_log(tmp_path), "--visit-groups"], tmp_path / "grouped.jmx")
     scripts = jsr223_scripts(grouped)
     data = picker_groups(scripts[PICKER])
@@ -1331,22 +1331,22 @@ def test_picker_groups_have_their_own_status_transitions(tmp_path):
 
 
 def test_groovy_text_survives_quotes_backslashes_and_size():
-    """Límite: comillas triples, barras, comillas dobles, é, un emoji y $, en 4 trozos."""
+    """Edge case: triple quotes, backslashes, double quotes, é, an emoji and $, in 4 chunks."""
     piece = "a'''b\\c\"d é 😀 $x ${y} \\' '"
     text = (piece * (3 * CHUNK // len(piece) + 2))[:3 * CHUNK + 7]
     assert len(text) == 3 * CHUNK + 7
     chunks, value = groovy_value(_groovy_text(text))
     assert len(chunks) == 4
     assert value == text
-    # Vacío: un solo trozo vacío
+    # Empty: a single empty chunk
     assert _groovy_text("") == "[''''''].join()"
     assert groovy_value(_groovy_text(""))[1] == ""
-    # Cada trozo empieza y acaba en un trozo de CHUNK caracteres del texto
+    # Each chunk starts and ends on a CHUNK-character piece of the text
     assert [unescape(chunk) for chunk in chunks] == [text[i:i + CHUNK] for i in range(0, len(text), CHUNK)]
 
 
 def test_generate_jmx_without_groups_is_unchanged(tmp_path):
-    """Negativo: visit_groups ausente, None o [] escriben el mismo fichero, byte a byte."""
+    """Negative: visit_groups missing, None or [] write the same file, byte for byte."""
     model, think_times, profile = small_inputs()
     paths = [tmp_path / f"{name}.jmx" for name in ("absent", "none", "empty")]
     generate_jmx(copy.deepcopy(model), think_times, profile, str(paths[0]))
@@ -1357,7 +1357,7 @@ def test_generate_jmx_without_groups_is_unchanged(tmp_path):
 
 
 def test_plan_keeps_one_thread_group_and_vusers(tmp_path):
-    """Negativo: un solo Thread Group y el mismo -Jvusers con grupos y sin."""
+    """Negative: a single Thread Group and the same -Jvusers with groups and without."""
     plain, grouped = plans(tmp_path, ["--logs", same_status_log(tmp_path)])
     threads = []
     for plan in (plain, grouped):
@@ -1370,7 +1370,7 @@ def test_plan_keeps_one_thread_group_and_vusers(tmp_path):
 
 
 def test_templates_still_read_the_model_from_the_thread():
-    """Contrato con las plantillas que no se tocan: leen el modelo de stormModel antes que el incrustado."""
+    """Contract with the templates that are not touched: they read the model from stormModel before the embedded one."""
     common = (TEMPLATES_DIR / "markov_common.groovy").read_text(encoding="utf-8")
     start = (TEMPLATES_DIR / "session_start.groovy").read_text(encoding="utf-8")
     following = (TEMPLATES_DIR / "next_request.groovy").read_text(encoding="utf-8")
@@ -1383,8 +1383,8 @@ def test_templates_still_read_the_model_from_the_thread():
 
 @needs_jmeter
 def test_groovy_sessions_follow_their_group(tmp_path):
-    """Groovy de verdad: cada visita usa el inicio, las transiciones (por código) y las pausas de su grupo, y
-    ninguna visita de los lectores hace GET /a -> POST /c."""
+    """Real Groovy: each visit uses the start, the transitions (per code) and the pauses of its group, and
+    no reader visit does GET /a -> POST /c."""
     grouped = generate(["--logs", same_status_log(tmp_path), "--visit-groups"], tmp_path / "grouped.jmx")
     scripts = jsr223_scripts(grouped)
     data = picker_groups(scripts[PICKER])
@@ -1400,11 +1400,11 @@ def test_groovy_sessions_follow_their_group(tmp_path):
     for w in reader_walks:
         states = [state for state, _, _ in w["steps"]]
         assert ("GET /a", "POST /c") not in set(zip(states, states[1:])), states
-    # Los otros sí lo hacen (el control: el banco ve la diferencia)
+    # The others do (the control: the bench sees the difference)
     other = [w for w in walks if w["group"] != readers_group]
     assert any(("GET /a", "POST /c") in set(zip(s, s[1:])) for s in ([x for x, _, _ in w["steps"]] for w in other))
 
-    # Con un código que no tiene distribución propia (404), mandan las transitions del grupo (no las generales)
+    # With a code that has no distribution of its own (404), the group's transitions rule (not the general ones)
     assert all("404" not in statuses for part in data["groups"] for statuses in part["status_transitions"].values())
     walks_404 = walk(grouped, tmp_path / "walk404", 2000, code="404")
     check_walks(walks_404, general, data, code="404", shares=False)
@@ -1416,11 +1416,11 @@ def test_groovy_sessions_follow_their_group(tmp_path):
 
 @needs_jmeter
 def test_groovy_sessions_on_the_reference_log(tmp_path):
-    """Lo mismo con el log de referencia (--session --session-users 1,2,3) y 2.000 visitas."""
+    """The same with the reference log (--session --session-users 1,2,3) and 2,000 visits."""
     plain, grouped = plans(tmp_path, ["--logs", REFERENCE, "--session", "--session-users", "1,2,3"])
     scripts = jsr223_scripts(grouped)
     if PICKER not in scripts:
-        assert sha256(plain) == sha256(grouped), "un solo grupo en el log de referencia: el plan es el de la cadena"
+        assert sha256(plain) == sha256(grouped), "a single group in the reference log: the plan is the chain's"
         return
     data = picker_groups(scripts[PICKER])
     general = embedded_model(scripts[FIRST])
@@ -1428,15 +1428,15 @@ def test_groovy_sessions_on_the_reference_log(tmp_path):
     walks = walk(grouped, tmp_path / "walk", 2000)
     counts = check_walks(walks, general, data)
     assert set(counts) == set(range(len(data["groups"])))
-    # Determinista (T-R): con la misma semilla, las mismas 2.000 visitas; con otra, otras
+    # Deterministic (T-R): with the same seed, the same 2,000 visits; with another, others
     assert walk(grouped, tmp_path / "again", 2000) == walks
     assert walk(grouped, tmp_path / "other", 2000, seed=WALK_SEED + 1) != walks
 
 
 @needs_jmeter
 def test_groovy_compiles_a_groups_json_over_64k(tmp_path):
-    """Límite: un JSON de grupos de más de 70.000 caracteres va a trozos, compila y hace 200 visitas, con las
-    pausas del grupo (3-4 s), no las del modelo general (1-2 s)."""
+    """Edge case: a groups JSON of more than 70,000 characters goes in chunks, compiles and makes 200 visits, with the
+    group's pauses (3-4 s), not those of the general model (1-2 s)."""
     model, think_times, profile = small_inputs()
     count = 600
     group = {"weight": 1 / count, "start": {"GET /a": 1.0},
@@ -1457,10 +1457,10 @@ def test_groovy_compiles_a_groups_json_over_64k(tmp_path):
 
 
 def test_picker_json_is_ascii_and_needs_its_keys(tmp_path):
-    """El JSON de los grupos va en ASCII puro; un grupo sin status_transitions hace petar el generador (KeyError);
-    el marcador se busca después del modelo incrustado, y sin marcador en la plantilla, ValueError."""
+    """The groups JSON is pure ASCII; a group without status_transitions makes the generator blow up (KeyError);
+    the marker is searched for after the embedded model, and without a marker in the template, ValueError."""
     model, think_times, profile = small_inputs()
-    # Un estado con é y un emoji, y el texto del marcador dentro del modelo general
+    # A state with é and an emoji, and the marker text inside the general model
     model = {**model, "note": "__GROUPS_JSON__"}
     group = {"weight": 1.0, "start": {"GET /a": 1.0}, "transitions": {"GET /a": {"GET /b": 1.0}},
              "status_transitions": {"GET /a": {"200": {"GET /b": 1.0}}},
@@ -1493,11 +1493,11 @@ def test_picker_json_is_ascii_and_needs_its_keys(tmp_path):
 
 
 def test_embedded_model_reads_a_model_in_pieces(tmp_path):
-    """Un modelo general de más de MAX_LITERAL_CHARS va en trozos (['''...''', ...].join(''), _groovy de
-    jmx_generator/generator.py): embedded_model lo recupera idéntico, con ' y \\ partidos entre trozos."""
+    """A general model longer than MAX_LITERAL_CHARS goes in chunks (['''...''', ...].join(''), _groovy in
+    jmx_generator/generator.py): embedded_model recovers it identical, with ' and \\ split between chunks."""
     from jmx_generator.generator import MAX_LITERAL_CHARS
     model, think_times, profile = small_inputs()
-    # Las comillas y las barras se repiten hasta pasar del límite: los cortes caen sobre ellas
+    # The quotes and backslashes are repeated until the limit is passed: the cuts fall on them
     note = ("a'b''' c\\d \\' é\U0001F600 " * (MAX_LITERAL_CHARS // 10))
     model = {**model, "note": note}
     plan = tmp_path / "pieces.jmx"
@@ -1505,7 +1505,7 @@ def test_embedded_model_reads_a_model_in_pieces(tmp_path):
     script = jsr223_scripts(plan)[FIRST]
     expression = embedded_literal(script)
     assert expression.startswith("[") and expression.endswith("].join('')")
-    assert len(LITERAL.findall(expression)) > 1                     # de verdad va en trozos
+    assert len(LITERAL.findall(expression)) > 1                     # it really goes in chunks
     general = embedded_model(script)
     assert general["note"] == note
     assert general["states"] == model["states"]
