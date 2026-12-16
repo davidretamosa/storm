@@ -91,7 +91,7 @@ def test_without_user_nor_ip_nothing_is_inferred():
     out, report = infer_sessions(df)
     assert out is df
     assert report["key"] is None and report["filled"] == 0 and report["not_inferred"] == 2
-    assert "ni client_ip" in describe_inference(report)
+    assert "nor client_ip" in describe_inference(report)
 
 
 def test_client_ip_and_user_agent_when_there_is_no_user():

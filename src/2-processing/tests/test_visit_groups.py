@@ -262,7 +262,7 @@ def test_two_clear_kinds_are_never_mixed(tmp_path):
     for session, group in groups.items():
         kinds.setdefault(group, set()).add("reader" if int(session[1:]) % 2 == 0 else "writer")
     assert all(len(found) == 1 for found in kinds.values())
-    assert describe(report) == f"{len(report['sizes'])} ({', '.join(map(str, report['sizes']))} sesiones)"
+    assert describe(report) == f"{len(report['sizes'])} ({', '.join(map(str, report['sizes']))} sessions)"
 
 
 def test_identical_sessions_are_one_group(tmp_path):
@@ -411,7 +411,7 @@ def test_one_kind_with_two_paces_merges_into_one_group(tmp_path):
     groups, report = groups_of(tmp_path, one_kind_two_paces())
 
     assert set(groups.values()) == {0}
-    assert any(merge["why"] == "navegan igual" for merge in report["merges"])
+    assert any(merge["why"] == "same navigation" for merge in report["merges"])
     assert all(merge["js"] < visit_groups.SAME_NAVIGATION for merge in report["merges"])
     assert report["one_group"] == "the groups navigate the same way"
     assert "heldout_gain" not in report
@@ -626,7 +626,7 @@ def test_too_few_sessions_is_one_group(tmp_path):
 
     assert set(groups.values()) == {0}
     assert len(groups) == 6
-    assert "demasiado pocas" in report["one_group"]
+    assert "too few" in report["one_group"]
     assert report["one_group"] == "too few sessions (6) to validate groups"
     assert report["sizes"] == [6]
     assert "heldout_gain" not in report
@@ -634,7 +634,7 @@ def test_too_few_sessions_is_one_group(tmp_path):
     # With 2 * FOLDS = 10 sessions it already clusters (5 readers and 5 creators: rule 2 merges them)
     groups, report = groups_of(tmp_path, two_kinds()[:2 * FOLDS], "ten.jsonl")
     assert "k" in report
-    assert not report["one_group"].startswith("demasiado pocas")
+    assert not report["one_group"].startswith("too few")
     assert set(groups.values()) == {0}
 
 
@@ -710,7 +710,7 @@ def test_merge_alike_follows_the_rules():
     near = js_distance(navigation([ab] * 10), navigation([ab] * 9 + [ac]))
     assert 0.18 < near < SAME_NAVIGATION
     merged, merges = merge_alike(labels, sequences)
-    assert merges == [{"groups": [0, 1], "js": round(near, 4), "why": "navegan igual"}]
+    assert merges == [{"groups": [0, 1], "js": round(near, 4), "why": "same navigation"}]
     assert set(merged.values()) == {0}
     assert labels == groups([ab] * 10, [ab] * 9 + [ac])[0]          # the input dictionary does not change
     labels, sequences = groups([ab] * 10, [ab] * 8 + [ac] * 2)
@@ -720,7 +720,7 @@ def test_merge_alike_follows_the_rules():
     # The threshold is strict (lower than): at exactly distance 1 (nothing in common) with threshold 1, they are not merged
     labels, sequences = groups([ab] * 3, [pq] * 3)
     assert merge_alike(labels, sequences, threshold=1.0, min_size=0) == (labels, [])
-    assert merge_alike(labels, sequences, threshold=1.0 + 1e-9, min_size=0)[1][0]["why"] == "navegan igual"
+    assert merge_alike(labels, sequences, threshold=1.0 + 1e-9, min_size=0)[1][0]["why"] == "same navigation"
 
     # Distance tie in rule 1: the smallest (i, j) pair first
     labels, sequences = groups([ab] * 10, [ab] * 9 + [ac], [pq] * 10, [pq] * 9 + [pr])
@@ -780,7 +780,7 @@ def test_gate_decides_by_the_mean(tmp_path, monkeypatch):
     df = parse_logs(write_log(tmp_path / "log.jsonl", two_kinds()))
     for gains, kept in (([1.0, -0.1, -0.1, -0.1, -0.1], True),   # mean > 0 even if the minimum and the median are not
                         ([0.005] * 5, True),                      # little, but > 0
-                        ([0.0] * 5, False),                       # 0 justo: no predice mejor
+                        ([0.0] * 5, False),                       # exactly 0: it does not predict better
                         ([-1.0, 0.1, 0.1, 0.1, 0.1], False)):     # mean < 0 even if the median is not
         monkeypatch.setattr(visit_groups, "heldout_gain", lambda *args, **kwargs: list(gains))
         groups, report = find_visit_groups(df)

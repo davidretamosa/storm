@@ -324,7 +324,7 @@ def test_main_only_session_requests_is_an_error(tmp_path):
     log = tmp_path / "s.jsonl"
     log.write_text("\n".join(json.dumps(line) for _ in range(3)) + "\n")
     result = run_main("--logs", log, "--session", "--output", tmp_path / "p.jmx")
-    assert result.returncode == 2 and "0 estados" in result.stderr
+    assert result.returncode == 2 and "0 states" in result.stderr
     assert not (tmp_path / "p.jmx").exists()
 
 
