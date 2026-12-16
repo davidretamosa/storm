@@ -13,7 +13,7 @@ name: Lab images
 
 on:
   push:
-    branches: [develop, feature/3-execution-imagenes]
+    branches: [develop]
     paths:
       - src/1-input/java-app-mock/**
       - src/3-execution/bankapp/Dockerfile
