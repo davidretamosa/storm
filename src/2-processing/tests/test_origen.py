@@ -1,8 +1,8 @@
-"""#6 (T-B6): que cada {id} tenga origen, y que una petición sin id se salte sin acabar la visita.
+"""#6 (T-B6): that each {id} has an origin, and that a request without an id is skipped without ending the visit.
 
-Las fixtures EMP y PetClinic son inventadas: la lista de endpoints escrita a mano, como en
-test_realistic_bodies.py. Los tests de Groovy corren los scripts del plan con el Groovy de JMeter,
-sin lanzar JMeter.
+The EMP and PetClinic fixtures are made up: the list of endpoints written by hand, as in
+test_realistic_bodies.py. The Groovy tests run the plan scripts with JMeter's Groovy,
+without launching JMeter.
 """
 import json
 import shutil
@@ -46,19 +46,19 @@ def test_actions_under_a_parent_still_create_nothing():
                   "POST /api/orders/{id}/status", "POST /api/reports/{id}/analysis",
                   "POST /api/events/addattendee/{eventId}"):
         assert created_resource(state) is None, state
-    # Las rutas con verbo que ya funcionaban se quedan igual
+    # The paths with a verb that already worked stay the same
     assert created_resource("POST /api/attendees/addattendee/{eventId}") == "/api/attendees/addattendee"
 
 
 def test_nested_creator_only_creates_its_last_segment():
-    """/api/owners/{ownerId}/pets/{petId}/visits crea visitas, no dueños ni mascotas."""
+    """/api/owners/{ownerId}/pets/{petId}/visits creates visits, not owners or pets."""
     states = ["POST /api/owners", "POST /api/owners/{ownerId}/pets/{petId}/visits", "GET /api/pets/{petId}"]
     pr = correlation_of(states)["path_resources"]
     assert pr["POST /api/owners/{ownerId}/pets/{petId}/visits"] == {"ownerId": "/api/owners"}
     assert "GET /api/pets/{petId}" not in pr
 
 
-# --- 2. Desempate por el prefijo de ruta más largo ---
+# --- 2. Tie-break by the longest path prefix ---
 
 def test_generic_id_tie_goes_to_the_longest_shared_prefix():
     resources = {"/api/employees", "/employees"}
@@ -73,7 +73,7 @@ def test_generic_id_still_none_when_the_prefix_ties_too():
 
 
 def test_nested_creator_does_not_take_its_parent_id_from_itself():
-    """Regresión que encontró el verificador: con {id} genérico, el POST niado se enlazaba consigo mismo."""
+    """Regression the verifier found: with a generic {id}, the nested POST was linked to itself."""
     for parent, child in (("/api/owners", "pets"), ("/api/accounts", "transactions")):
         states = [f"POST {parent}", f"POST {parent}/{{id}}/{child}"]
         pr = correlation_of(states)["path_resources"]
@@ -81,8 +81,8 @@ def test_nested_creator_does_not_take_its_parent_id_from_itself():
 
 
 def test_requests_under_a_nested_creator_take_the_parent_id_from_the_parent():
-    """Las hermanas del POST niado (GET/PUT/DELETE bajo /owners/{id}/pets) tampoco cogen el id de la mascota
-    para el dueño (segunda pasada del verificador)."""
+    """The siblings of the nested POST (GET/PUT/DELETE under /owners/{id}/pets) do not take the pet's id
+    for the owner either (second pass of the verifier)."""
     states = ["POST /api/owners", "POST /api/owners/{id}/pets", "GET /api/owners/{id}/pets",
               "PUT /api/owners/{id}/pets", "DELETE /api/owners/{id}/pets/{petId}",
               "POST /api/owners/{id}/pets/{petId}/visits", "POST /api/accounts",
@@ -96,8 +96,8 @@ def test_requests_under_a_nested_creator_take_the_parent_id_from_the_parent():
 
 
 def test_only_a_nested_creator_keeps_the_rest_route_for_the_parent():
-    """Si el único creador es el niado, el padre se queda como sin creadores (la ruta REST, como antes):
-    no se pierde el DELETE del padre (tercera pasada del verificador)."""
+    """If the only creator is the nested one, the parent stays as without creators (the REST path, as before):
+    the parent's DELETE is not lost (third pass of the verifier)."""
     states = ["POST /api/owners/{ownerId}/pets", "GET /api/owners/{ownerId}", "DELETE /api/owners/{ownerId}"]
     corr = correlation_of(states)
     for state in states:
@@ -106,7 +106,7 @@ def test_only_a_nested_creator_keeps_the_rest_route_for_the_parent():
 
 
 def test_named_param_with_two_creators_goes_to_the_closest():
-    """Regresión que encontró el verificador: {orderId} con dos creadores de pedidos se quedaba sin origen."""
+    """Regression the verifier found: {orderId} with two order creators was left without an origin."""
     states = ["POST /api/orders", "POST /api/users/{userId}/orders", "POST /api/users",
               "GET /api/users/{userId}/orders/{orderId}", "GET /api/orders/{orderId}"]
     pr = correlation_of(states)["path_resources"]
@@ -114,7 +114,7 @@ def test_named_param_with_two_creators_goes_to_the_closest():
     assert pr["GET /api/orders/{orderId}"] == {"orderId": "/api/orders"}
 
 
-# --- La predicción: 0 parámetros sin origen ---
+# --- The prediction: 0 parameters without an origin ---
 
 def test_emp_has_no_param_without_origin():
     corr = correlation_of(EMP)
@@ -143,8 +143,8 @@ def test_petclinic_has_no_param_without_origin():
 
 
 def test_negative_without_creators_the_params_stay_without_origin():
-    """Prueba en negativo: sin ningún POST que cree, los {id} siguen sin origen (no se inventa nada)."""
-    # (con otro creador cualquiera: sin ningún POST que cree, la cadena enlaza cada {id} con su ruta)
+    """Negative test: without any POST that creates, the {id}s are still without an origin (nothing is made up)."""
+    # (with any other creator: without any POST that creates, the chain links each {id} to its path)
     emp = [s for s in EMP if s not in ("POST /api/employees", "POST /employees")] + ["POST /api/departments"]
     assert unlinked_params({"states": emp}, correlation_of(emp), {}) == [
         s for s in EMP if s not in ("POST /api/employees", "POST /employees")]
@@ -156,17 +156,17 @@ def test_negative_without_creators_the_params_stay_without_origin():
     ]
 
 
-# --- 3. Saltar la petición, no la visita (Groovy de verdad, sin JMeter) ---
+# --- 3. Skip the request, not the visit (real Groovy, without JMeter) ---
 
 JMETER = jmeter_binary()
 needs_groovy = pytest.mark.skipif(not JMETER.exists() or shutil.which("java") is None,
-                                  reason=f"no hay JMeter en {JMETER} (su Groovy) o no hay java")
-FIRST = "Elegir primera petición"
-NEXT = "Elegir siguiente petición (Markov)"
+                                  reason=f"no JMeter at {JMETER} (its Groovy) or no java")
+FIRST = "Pick first request"
+NEXT = "Pick next request (Markov)"
 ITEM = "GET /items/{id}"
 
-# Hace de JMeter con los scripts «Elegir primera petición» y «Elegir siguiente petición» del plan: N visitas
-# en un hilo; todas las respuestas son 200 con {"id": 7}. Cuenta los avisos de petición omitida de cada visita.
+# Plays JMeter with the plan's «Pick first request» and «Pick next request» scripts: N visits
+# in one thread; all the answers are 200 with {"id": 7}. It counts the skipped request warnings of each visit.
 WALK = r"""
 import groovy.json.JsonOutput
 import org.apache.jmeter.samplers.SampleResult
@@ -185,7 +185,7 @@ prev.setResponseCode("200")
 prev.setResponseData('{"id": 7}', "UTF-8")
 int omitted = 0
 def log = new Expando()
-log.warn = { String message -> if (message.contains("omitida")) { omitted++ } }
+log.warn = { String message -> if (message.contains("skipped")) { omitted++ } }
 log.info = { String message -> }
 def run = { name ->
     def script = scripts[name]
@@ -210,9 +210,9 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
 
 
 def walk(tmp_path, model, sessions=200, think_times=None, during_pause=""):
-    """Genera el plan del modelo y hace `sessions` visitas con sus scripts; devuelve una línea por visita.
+    """Generates the model's plan and makes `sessions` visits with its scripts; returns one line per visit.
 
-    En lugar de dormir, next_request.groovy ejecuta `during_pause` (Groovy).
+    Instead of sleeping, next_request.groovy runs `during_pause` (Groovy).
     """
     model = {"status_transitions": {}, "max_steps": 10, **model}
     plan = tmp_path / "plan.jmx"
@@ -235,8 +235,8 @@ def walk(tmp_path, model, sessions=200, think_times=None, during_pause=""):
 
 @needs_groovy
 def test_request_without_id_is_skipped_and_the_visit_goes_on(tmp_path):
-    """Desde GET /a, la mitad de las veces se elige GET /items/{id}, que no tiene id: se salta y la visita
-    sigue con GET /b desde el mismo estado. Antes, esas visitas acababan en GET /a."""
+    """From GET /a, half of the times GET /items/{id} is picked, which has no id: it is skipped and the visit
+    goes on with GET /b from the same state. Before, those visits ended at GET /a."""
     walks = walk(tmp_path, {"states": ["GET /a", ITEM, "GET /b"], "start": {"GET /a": 1.0},
                             "transitions": {"GET /a": {ITEM: 0.5, "GET /b": 0.5}, ITEM: {END: 1.0},
                                             "GET /b": {END: 1.0}}})
@@ -244,7 +244,7 @@ def test_request_without_id_is_skipped_and_the_visit_goes_on(tmp_path):
         assert [state for state, _ in w["steps"]] == ["GET /a", "GET /b"]
         assert not w["skipped"]
     omitted = sum(1 for w in walks if w["omitted"])
-    assert 0.3 * len(walks) < omitted < 0.95 * len(walks)     # se ha intentado (y saltado) de verdad
+    assert 0.3 * len(walks) < omitted < 0.95 * len(walks)     # it has really been tried (and skipped)
 
 
 @needs_groovy
@@ -259,14 +259,14 @@ def test_first_request_without_id_is_skipped_too(tmp_path):
 
 @needs_groovy
 def test_a_visit_with_nothing_possible_ends_after_20_attempts(tmp_path):
-    """Límite: si desde GET /a solo se puede ir a peticiones sin id, a los 20 intentos se acaba la visita."""
+    """Limit: if from GET /a it can only go to requests without an id, after 20 attempts the visit ends."""
     walks = walk(tmp_path, {"states": ["GET /a", ITEM], "start": {"GET /a": 1.0},
                             "transitions": {"GET /a": {ITEM: 1.0}, ITEM: {END: 1.0}}}, sessions=20)
     for w in walks:
         assert [state for state, _ in w["steps"]] == ["GET /a"]
         assert w["skipped"]
         assert w["omitted"] == 20
-    # Y si ni la primera se puede hacer, la visita no hace nada y acaba igual
+    # And if not even the first one can be made, the visit does nothing and ends all the same
     walks = walk(tmp_path, {"states": [ITEM], "start": {ITEM: 1.0}, "transitions": {ITEM: {END: 1.0}}},
                  sessions=5)
     assert all(w["steps"] == [] and w["skipped"] and w["omitted"] == 20 for w in walks)
@@ -274,7 +274,7 @@ def test_a_visit_with_nothing_possible_ends_after_20_attempts(tmp_path):
 
 @needs_groovy
 def test_negative_with_an_origin_nothing_is_skipped(tmp_path):
-    """Prueba en negativo: si un POST crea el recurso, GET /items/{id} se hace con el id devuelto (7)."""
+    """Negative test: if a POST creates the resource, GET /items/{id} is made with the returned id (7)."""
     walks = walk(tmp_path, {"states": ["POST /items", ITEM], "start": {"POST /items": 1.0},
                             "transitions": {"POST /items": {ITEM: 1.0}, ITEM: {END: 1.0}}})
     for w in walks:
@@ -285,8 +285,8 @@ def test_negative_with_an_origin_nothing_is_skipped(tmp_path):
 
 @needs_groovy
 def test_id_deleted_during_the_pause_counts_as_a_skip(tmp_path):
-    """Otro hilo borra el id 7 mientras se espera: goTo falla después de la pausa, cuenta como intento saltado
-    y la visita acaba a los 20 (19 más sin id), sin bucle."""
+    """Another thread deletes id 7 while waiting: goTo fails after the pause, counts as a skipped attempt
+    and the visit ends after 20 (19 more without an id), without a loop."""
     deleted = ('deletedIds.computeIfAbsent("/items") { java.util.concurrent.ConcurrentHashMap.newKeySet() }'
                '.add("7")')
     walks = walk(tmp_path, {"states": ["POST /items", ITEM], "start": {"POST /items": 1.0},

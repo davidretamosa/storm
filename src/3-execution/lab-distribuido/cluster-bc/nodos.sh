@@ -1,14 +1,14 @@
 #!/bin/sh
-# Muestra los nodos de inyección (label rol=worker) y los recursos que les quedan libres para
-# los workers de JMeter. "Libre" = lo que el nodo ofrece a los pods (allocatable) menos lo que ya
-# tienen RESERVADO (requests) los pods que corren en él: Kubernetes coloca los pods según las
-# reservas, no según el consumo real, así que un worker solo cabe si pide como mucho esto.
+# Shows the injection nodes (label rol=worker) and the resources they have free for
+# the JMeter workers. "Free" = what the node offers to pods (allocatable) minus what the pods
+# running on it have already RESERVED (requests): Kubernetes places pods according to
+# reservations, not actual usage, so a worker only fits if it asks for at most this.
 #
-# Uso, en pcb desde lab-distribuido/cluster-bc:
-#   ./nodos.sh            tabla para leer
-#   ./nodos.sh --datos    una línea por nodo: nombre cpu_total cpu_libre ram_total_mi ram_libre_mi
-#                         (CPU en cores, RAM en MiB). Lo usan desplegar.sh y dimensionar.sh.
-# Muestra TODO lo libre: cuánto se da a los workers lo decide quien lanza la prueba
+# Usage, on pcb from lab-distribuido/cluster-bc:
+#   ./nodos.sh            table to read
+#   ./nodos.sh --datos    one line per node: name cpu_total cpu_free ram_total_mi ram_free_mi
+#                         (CPU in cores, RAM in MiB). Used by desplegar.sh and dimensionar.sh.
+# It shows EVERYTHING that is free: how much is given to the workers is decided by whoever launches the test
 # (desplegar.sh --worker-ram / --worker-cpu).
 set -e
 export MSYS_NO_PATHCONV=1
@@ -25,7 +25,7 @@ if [ -z "$NODOS" ]; then
   exit 1
 fi
 
-# Pasa cantidades de Kubernetes a cores (cpu) o MiB (memoria): 250m, 2, 1.5 / 768Mi, 3Gi, 4026532Ki, 3G...
+# Converts Kubernetes quantities to cores (cpu) or MiB (memory): 250m, 2, 1.5 / 768Mi, 3Gi, 4026532Ki, 3G...
 A_NUMEROS='
 function cpu(v) { if (v == "") return 0; if (v ~ /m$/) return substr(v, 1, length(v) - 1) / 1000; return v + 0 }
 function mem(v,  n) {
@@ -43,8 +43,8 @@ function mem(v,  n) {
 
 for NODO in $NODOS; do
   ASIGNABLE=$(kubectl get node "$NODO" -o jsonpath='{.status.allocatable.cpu} {.status.allocatable.memory}')
-  # Reservas (requests) de cada contenedor de los pods vivos del nodo: "cpu|memoria" por línea
-  # (separadas por | porque un contenedor puede reservar solo una de las dos)
+  # Reservations (requests) of each container of the node's live pods: "cpu|memory" per line
+  # (separated by | because a container may reserve only one of the two)
   RESERVAS=$(kubectl get pods -A --field-selector "spec.nodeName=$NODO,status.phase!=Succeeded,status.phase!=Failed" \
     -o jsonpath='{range .items[*].spec.containers[*]}{.resources.requests.cpu}|{.resources.requests.memory}{"\n"}{end}')
   printf '%s\n' "$RESERVAS" | awk -F'|' -v nodo="$NODO" -v asignable="$ASIGNABLE" "$A_NUMEROS"'

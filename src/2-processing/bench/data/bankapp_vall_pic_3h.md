@@ -1,155 +1,155 @@
 # bankapp_vall_pic_3h.jsonl
 
-Log de referència del benchmark de la capa d'IA (encàrrec T-BASE). L'ha escrit la bankapp real, amb trànsit
-del simulador sense modificar.
+Reference log for the AI layer benchmark (task T-BASE). It was written by the real bankapp, with traffic from
+the unmodified simulator. (`vall_pic` = valley, peak: the load shape.)
 
 | | |
 |---|---|
-| Fitxer | `bankapp_vall_pic_3h.jsonl`, 12.811 línies, SHA-256 `76b7ecd7949d5ba8423644be27d4d7ed2009084f0b4284be62091198899c3a2c` |
-| Bankapp | `src/1-input/java-app-mock` a develop `f0bcad352d540494e387181e3863282ae6dff40b`, compilada amb el Maven wrapper (Java 21.0.2) |
-| Simulador | `src/3-execution/simulador/simulador.py` a `51a9324834a8ef17b52704237bed0f9c560e712d`, sense cap canvi (SHA-256 `c17042f0…9a47e`, igual que el del commit) |
-| Inici | 2026-10-28 19:23:47 UTC (bankapp a punt i simulador A engegat) |
-| Final | 2026-10-28 22:24:03 UTC (els dos simuladors acabats) |
-| Primera / última petició | 19:23:56.59 UTC / 22:23:48.94 UTC |
+| File | `bankapp_vall_pic_3h.jsonl`, 12,811 lines, SHA-256 `76b7ecd7949d5ba8423644be27d4d7ed2009084f0b4284be62091198899c3a2c` |
+| Bankapp | `src/1-input/java-app-mock` on develop `f0bcad352d540494e387181e3863282ae6dff40b`, built with the Maven wrapper (Java 21.0.2) |
+| Simulator | `src/3-execution/simulador/simulador.py` at `51a9324834a8ef17b52704237bed0f9c560e712d`, without any change (SHA-256 `c17042f0…9a47e`, the same as the commit's) |
+| Start | 2026-10-28 19:23:47 UTC (bankapp ready and simulator A started) |
+| End | 2026-10-28 22:24:03 UTC (both simulators finished) |
+| First / last request | 19:23:56.59 UTC / 22:23:48.94 UTC |
 
-## Càrrega: vall, pic, vall
+## Load: valley, peak, valley
 
-Dues còpies del simulador contra la mateixa bankapp:
+Two copies of the simulator against the same bankapp:
 
-| Còpia | Des de | `CLIENTES` | `MINUTOS` | Peticions |
+| Copy | From | `CLIENTES` (clients) | `MINUTOS` (minutes) | Requests |
 |---|---|---|---|---|
-| A | minut 0 (19:23:47) | 3 | 180 | 7.704 |
-| B | minut 60 (20:23:47) | 6 | 60 | 5.107 |
+| A | minute 0 (19:23:47) | 3 | 180 | 7,704 |
+| B | minute 60 (20:23:47) | 6 | 60 | 5,107 |
 
-Primera hora 3 clients, segona hora 9, tercera hora 3: unes 425 peticions cada 10 minuts a les valls i unes 1.280
-al pic. Les dues còpies sumen exactament les línies del log.
+First hour 3 clients, second hour 9, third hour 3: about 425 requests every 10 minutes in the valleys and about
+1,280 at the peak. The two copies add up exactly to the lines of the log.
 
-## Comanda
+## Command
 
-La bankapp s'engega amb `java -jar bankapp-0.0.1-SNAPSHOT.jar --server.port=<port lliure>` des d'una carpeta buida
-(escriu `logs/bankapp.jsonl` allà). Sense cap petició de salut: s'espera la línia `Started` de la sortida, perquè
-el log només tingui trànsit del simulador. Cada còpia del simulador:
+The bankapp is started with `java -jar bankapp-0.0.1-SNAPSHOT.jar --server.port=<free port>` from an empty folder
+(it writes `logs/bankapp.jsonl` there). No health request: it waits for the `Started` line in the output, so that
+the log only has simulator traffic. Each copy of the simulator:
 
 ```
 BANKAPP=http://127.0.0.1:<port> CLIENTES=<n> MINUTOS=<m> python -I simulador.py
 ```
 
-Tot plegat ho va llançar un script del taller amb `caffeinate -dims`, amb el Mac endollat. Un batec cada 5 s
-comprova que el Mac no s'ha adormit: el forat més gran entre batecs va ser de 5,1 s, i `pmset -g log` no mostra
-cap adormiment durant l'execució. (Un primer intent amb el Mac amb bateria es va adormir i es va descartar.)
+It was all launched by a workshop script with `caffeinate -dims`, with the Mac plugged in. A heartbeat every 5 s
+checks that the Mac did not go to sleep: the biggest gap between heartbeats was 5.1 s, and `pmset -g log` shows
+no sleep during the run. (A first attempt with the Mac on battery went to sleep and was discarded.)
 
-## Comprovacions
+## Checks
 
-- `parse_logs` el llegeix sencer: 12.811 de 12.811 línies.
-- `hourly_js` és numèric (4 franges horàries); contra el mateix trànsit repartit pla dona 0,17.
-- Codis: 200, 201 i 204; cap error.
-- Les línies no estan del tot en ordre de temps: 3 línies tenen una hora anterior a la de la línia d'abans, i hi ha
-  3 hores repetides. `parse_logs` les ordena; qui llegeixi el fitxer pel seu compte ho ha de fer igual.
-- Sense dades personals: les altes d'usuari surten amb `body` `{}`, i els únics textos són els conceptes fixos del
-  simulador (`Nómina`, `Cena`…). Cap correu, nom ni identificador real.
+- `parse_logs` reads it whole: 12,811 of 12,811 lines.
+- `hourly_js` is numeric (4 hourly slices); against the same traffic spread flat it gives 0.17.
+- Codes: 200, 201 and 204; no errors.
+- The lines are not fully in time order: 3 lines have a time earlier than the previous line's, and there are
+  3 repeated times. `parse_logs` sorts them; whoever reads the file on their own must do the same.
+- No personal data: user sign-ups come with `body` `{}`, and the only texts are the simulator's fixed concepts
+  (`Nómina`, `Cena`…). No real email, name or identifier.
 
-## Problemes coneguts (mesurats el 2026-11-17)
+## Known problems (measured on 2026-11-17)
 
-El log **no s'edita ni es filtra**: aquí només es documenta. Cada xifra s'ha tornat a mesurar el 2026-11-17
-sobre aquest fitxer i el codi de `f4a299f` (comandes des de `src/2-processing`). Les de reproducció surten
-de la línia de base de sota: dels 10 `.jtl` d'acceptació (`$OUT/exec_*/*/acceptacio/acceptacio.jtl`) i dels logs
-que la bankapp escriu a cada corrida (`$OUT/exec_*/*/acceptacio/logs/bankapp.jsonl`). `$OUT` és la carpeta
-`--out` del banc. Els codis de resposta de totes les peticions reproduïdes:
+The log **is not edited or filtered**: it is only documented here. Each figure was measured again on 2026-11-17
+on this file and the code at `f4a299f` (commands from `src/2-processing`). The replay figures come from the
+baseline below: from the 10 acceptance `.jtl` files (`$OUT/exec_*/*/acceptacio/acceptacio.jtl`) and from the logs
+the bankapp writes on each run (`$OUT/exec_*/*/acceptacio/logs/bankapp.jsonl`). `$OUT` is the bench's `--out`
+folder. The response codes of all the replayed requests:
 
 ```
 python -c "import sys,glob,pandas as p;d=p.concat(p.read_csv(f) for f in glob.glob(sys.argv[1]+'/exec_*/*/acceptacio/acceptacio.jtl'));print(d.groupby(['label','responseCode']).size().to_string())" "$OUT"
 ```
 
-La causa dels 400 i de les 404, als logs de la bankapp de les mateixes corrides:
+The cause of the 400s and the 404s, in the bankapp logs of the same runs:
 
 ```
-python -c "import sys,glob,json,re,collections as c;r=[json.loads(l) for f in glob.glob(sys.argv[1]+'/exec_*/*/acceptacio/logs/bankapp.jsonl') for l in open(f)];t=[x for x in r if x['method']=='POST' and x['endpoint']=='/api/transfers'];print('transferències (status, origen=destí):',c.Counter((x['status'],x['body']['fromAccountId']==x['body']['toAccountId']) for x in t));print('404 (id>=100):',c.Counter(int(re.findall(r'/(\d+)',x['path'])[0])>=100 for x in r if x['status']==404))" "$OUT"
+python -c "import sys,glob,json,re,collections as c;r=[json.loads(l) for f in glob.glob(sys.argv[1]+'/exec_*/*/acceptacio/logs/bankapp.jsonl') for l in open(f)];t=[x for x in r if x['method']=='POST' and x['endpoint']=='/api/transfers'];print('transfers (status, source=destination):',c.Counter((x['status'],x['body']['fromAccountId']==x['body']['toAccountId']) for x in t));print('404 (id>=100):',c.Counter(int(re.findall(r'/(\d+)',x['path'])[0])>=100 for x in r if x['status']==404))" "$OUT"
 ```
 
-Dona `{(200, False): 558, (400, True): 264}` per a les transferències i `{True: 172}` per a les 404.
+It gives `{(200, False): 558, (400, True): 264}` for the transfers and `{True: 172}` for the 404s.
 
-1. **Les altes surten amb `body {}`.** 241 `POST /api/users` i 241 `POST /api/accounts`, totes 201 i totes
-   amb `body {}`.
-   - La bankapp sí que va rebre el cos: `requestSizeBytes` de 56 a 76 a les d'usuari i de 36 a les de compte.
-   - El filtre de log de la bankapp només deixa passar `amount`, `concept`, `accountId`, `receptorID`,
-     `fromAccountId` i `toAccountId` (`RequestLoggingFilter.java:38-45` a `origin/develop`). Per això es
-     perden `name`, `email`, `iban` i `userId`.
-   - En reproduir-les, fallen: **378 de 378 `POST /api/users` i 351 de 351 `POST /api/accounts` donen 400**.
-   - És feina del T-3.
+1. **Sign-ups come with `body {}`.** 241 `POST /api/users` and 241 `POST /api/accounts`, all 201 and all with
+   `body {}`.
+   - The bankapp did receive the body: `requestSizeBytes` from 56 to 76 for users and 36 for accounts.
+   - The bankapp's log filter only lets through `amount`, `concept`, `accountId`, `receptorID`,
+     `fromAccountId` and `toAccountId` (`RequestLoggingFilter.java:38-45` on `origin/develop`). That is why
+     `name`, `email`, `iban` and `userId` are lost.
+   - When they are replayed, they fail: **378 of 378 `POST /api/users` and 351 of 351 `POST /api/accounts` give 400**.
+   - It is T-3's job.
 
    ```
    python -c "import json,collections as c;r=[json.loads(l) for l in open('bench/data/bankapp_vall_pic_3h.jsonl')];[print(k,len(s),c.Counter(x['status'] for x in s),c.Counter(json.dumps(x['body']) for x in s),min(x['requestSizeBytes'] for x in s),max(x['requestSizeBytes'] for x in s)) for k in ('/api/users','/api/accounts') for s in [[x for x in r if x['method']=='POST' and x['endpoint']==k]]]"
    git show origin/develop:src/1-input/java-app-mock/src/main/java/com/pae/bankapp/logging/RequestLoggingFilter.java | sed -n 38,45p
    ```
-2. **Els 400 de les transferències no són al log.** Les 540 `POST /api/transfers` són 200, i cap té
-   origen = destí.
-   - En reproduir-les, **264 de 822 donen 400 (32,1 %)**.
-   - **Les 264 tenen origen = destí, i cap de les 558 que donen 200 no en té** (logs de la bankapp, comanda de
-     dalt).
-   - Per què passa: el model de bodies tria cada camp per separat (`field_model`, `traffic_model/payloads.py:170-189`
-     a `f4a299f`; la línia 173 que se citava és de la branca vella). Amb les freqüències del log,
-     P(origen = destí) = Σ p_origen · p_destí = 0,333. La bankapp rebutja origen = destí.
-   - La correlació de la Maria (`markov_common.groovy:198-210`) canviaria `fromAccountId` pel compte creat a
-     la mateixa visita, però contra la bankapp les altes de compte fallen (punt 1) i no se'n crea cap.
-   - És feina del T-3.
+2. **The transfers' 400s are not in the log.** The 540 `POST /api/transfers` are 200, and none has
+   source = destination.
+   - When they are replayed, **264 of 822 give 400 (32.1 %)**.
+   - **All 264 have source = destination, and none of the 558 that give 200 does** (bankapp logs, command
+     above).
+   - Why it happens: the body model picks each field separately (`field_model`, `traffic_model/payloads.py:170-189`
+     at `f4a299f`; line 173, which used to be quoted, is from the old branch). With the log's frequencies,
+     P(source = destination) = Σ p_source · p_destination = 0.333. The bankapp rejects source = destination.
+   - Maria's correlation (`markov_common.groovy:198-210`) would replace `fromAccountId` with the account created
+     in the same visit, but against the bankapp account sign-ups fail (point 1) and none is created.
+   - It is T-3's job.
 
    ```
    python -c "import json,collections as c;r=[json.loads(l) for l in open('bench/data/bankapp_vall_pic_3h.jsonl')];t=[x for x in r if x['method']=='POST' and x['endpoint']=='/api/transfers'];print(len(t),c.Counter(x['status'] for x in t),sum(x['body']['fromAccountId']==x['body']['toAccountId'] for x in t))"
    python -c "from log_parser.parser import parse_logs;from traffic_model.payloads import build_body_models;b=build_body_models(parse_logs('bench/data/bankapp_vall_pic_3h.jsonl'),None)['POST /api/transfers'];f=dict(b['fromAccountId']['values']);t=dict(b['toAccountId']['values']);print(round(sum(f[k]*t.get(k,0) for k in f),3))"
    ```
-3. **3 línies desordenades:** 456 (0,031 ms), 5460 (0,613 ms) i 6662 (0,003 ms), totes per menys d'1 ms.
-   `parse_logs` ja les ordena (`log_parser/parser.py:135`).
+3. **3 out-of-order lines:** 456 (0.031 ms), 5460 (0.613 ms) and 6662 (0.003 ms), all by less than 1 ms.
+   `parse_logs` already sorts them (`log_parser/parser.py:135`).
 
    ```
    python -c "import json;from datetime import datetime as d;t=[d.fromisoformat(json.loads(l)['timestamp']) for l in open('bench/data/bankapp_vall_pic_3h.jsonl')];[print(i+1,(t[i-1]-t[i]).total_seconds()*1000,'ms') for i in range(1,len(t)) if t[i]<t[i-1]]"
    ```
-4. **`meta.json` dona malament el final de la còpia B** (22:24:03; de fet, 21:24:15 UTC; vegeu l'annex).
-   - No és al repo, i el banc no el llegeix.
-   - El `meta.json` ja no és a la màquina i no s'ha pogut tornar a obrir. Sí que es pot veure al log: les
-     peticions per minut passen de 124 (21:23) a 51 (21:24) i es queden a la vall fins al final. Això
-     concorda amb 21:24:15 i no amb 22:24:03, però no en fixa el segon.
+4. **`meta.json` gives the wrong end for copy B** (22:24:03; in fact, 21:24:15 UTC; see the annex).
+   - It is not in the repo, and the bench does not read it.
+   - The `meta.json` is no longer on the machine and could not be opened again. It can be seen in the log: the
+     requests per minute drop from 124 (21:23) to 51 (21:24) and stay in the valley until the end. This matches
+     21:24:15 and not 22:24:03, but it does not pin down the second.
 
    ```
    python -c "import json,collections as c;n=c.Counter(json.loads(l)['timestamp'][11:19] for l in open('bench/data/bankapp_vall_pic_3h.jsonl'));print([(m,sum(v for k,v in n.items() if k.startswith(m))) for m in ('21:22','21:23','21:24','21:25')])"
    ```
-5. **Els ids ≥ 100 són les altes del simulador** i no existeixen en una bankapp nova.
-   - `data.sql` (`origin/develop`) crea usuaris i comptes 1–3, i els autoincrements comencen a 100.
-   - Als camins del log (sense els de sessió) hi ha 482 ids ≥ 100, de 5.899.
-   - En reproduir-ho surten 404: 86 a `GET /api/accounts/{id}` (1,9 %) i 86 a
-     `POST /api/accounts/{id}/deposit` (9,0 %). **Les 172 són a ids ≥ 100** (logs de la bankapp, comanda de
-     dalt). Al model de rutes (`build_path_params`), la probabilitat d'un id ≥ 100 és de l'1,6 % i del 10,1 %.
+5. **Ids ≥ 100 are the simulator's sign-ups** and do not exist in a fresh bankapp.
+   - `data.sql` (`origin/develop`) creates users and accounts 1–3, and the auto-increments start at 100.
+   - In the log's paths (without the session ones) there are 482 ids ≥ 100, out of 5,899.
+   - When replayed, 404s appear: 86 on `GET /api/accounts/{id}` (1.9 %) and 86 on
+     `POST /api/accounts/{id}/deposit` (9.0 %). **All 172 are on ids ≥ 100** (bankapp logs, command
+     above). In the path model (`build_path_params`), the probability of an id ≥ 100 is 1.6 % and 10.1 %.
 
    ```
    python -c "import json,re,collections as c;n=c.Counter(('>=100' if int(m)>=100 else m) for l in open('bench/data/bankapp_vall_pic_3h.jsonl') for x in [json.loads(l)] if not x['endpoint'].startswith('/api/sessions') for m in re.findall(r'/(\d+)(?=/|$)',x['path']));print(n)"
    git show origin/develop:src/1-input/java-app-mock/src/main/resources/data.sql
    ```
 
-## Línia de base sobre `f4a299f`
+## Baseline on `f4a299f`
 
-> ⚠️ **Mesurada a la nit, amb càrrega**: mentre corria, a la mateixa màquina corrien el control negatiu del
-> banc (un altre banc sencer) i, durant una estona, el verificador amb els tests del banc (JMeter curt). La
-> central la farà tornar a passar amb el Mac quiet. Les xifres de temps (pauses i durades) són les que més hi
-> poden haver patit.
+> ⚠️ **Measured at night, under load**: while it was running, the same machine was running the bench's negative
+> control (another whole bench) and, for a while, the verifier with the bench tests (short JMeter). The lead will
+> run it again with the Mac idle. The timing figures (pauses and durations) are the ones most likely to have
+> suffered.
 
-- **Data:** 2026-11-17, de 02:35:39 a 04:19:50 UTC.
-- **Codi:** la cadena a `f4a299f` (`feature/processing-ia2`); el banc a `bc3f2c7`. El commit següent,
-  `89b145c`, només canvia el nom del `HeaderManager` del banc i com es resol `--bankapp-jar`, i no canvia les
-  peticions.
-- **Bankapp:** `origin/develop` a `517ea3ab0b0eaafd46fe7cc5d0154722ad6309fd`, compilada amb `--bankapp-build`.
-- **Entorn:** Python 3.15.1, numpy 2.5.5, pandas 3.1.1, scipy 1.18.1, jinja2 3.1.6; JMeter 5.6.3; Java 21.0.2.
-- **Pla (A = B):** sha256 `1b72f6373e5dab930d518dc44e286129f7c13274ec1861016c3edfd58af2ee60`.
-- **Comanda**, des de `src/2-processing`:
+- **Date:** 2026-11-17, from 02:35:39 to 04:19:50 UTC.
+- **Code:** the chain at `f4a299f` (`feature/processing-ia2`); the bench at `bc3f2c7`. The next commit,
+  `89b145c`, only changes the name of the bench's `HeaderManager` and how `--bankapp-jar` is resolved, and does
+  not change the requests.
+- **Bankapp:** `origin/develop` at `517ea3ab0b0eaafd46fe7cc5d0154722ad6309fd`, built with `--bankapp-build`.
+- **Environment:** Python 3.15.1, numpy 2.5.5, pandas 3.1.1, scipy 1.18.1, jinja2 3.1.6; JMeter 5.6.3; Java 21.0.2.
+- **Plan (A = B):** sha256 `1b72f6373e5dab930d518dc44e286129f7c13274ec1861016c3edfd58af2ee60`.
+- **Command**, from `src/2-processing`:
 
   ```
   python -m bench --log bench/data/bankapp_vall_pic_3h.jsonl \
     --plan "--logs bench/data/bankapp_vall_pic_3h.jsonl --session --session-users 1,2,3" \
     --vs   "--logs bench/data/bankapp_vall_pic_3h.jsonl --session --session-users 1,2,3" \
-    --runs 5 --acceptance --bankapp-build --out <carpeta fora del repo>
+    --runs 5 --acceptance --bankapp-build --out <folder outside the repo>
   ```
 
-Mitjana [interval de confiança del 95 %] de 5 execucions aparellades. Distàncies: 0 = idèntic al log.
+Mean [95 % confidence interval] of 5 paired runs. Distances: 0 = identical to the log.
 
-| mètrica | A | B | diferència B − A |
+| metric | A | B | difference B − A |
 |---|---|---|---|
 | endpoint_js | 0.03177 [0.01988, 0.04367] | 0.02834 [0.01854, 0.03813] | -0.003434 [-0.01531, 0.008445] |
 | hourly_js | 0.149 [0.1288, 0.1692] | 0.1548 [0.1408, 0.1688] | 0.005798 [-0.02723, 0.03882] |
@@ -167,14 +167,14 @@ Mitjana [interval de confiança del 95 %] de 5 execucions aparellades. Distànci
 | active_threads_peak | 7 [7, 7] | 7 [7, 7] | 0 [0, 0] |
 | acceptance_pct_2xx | 91.87 [90.72, 93.02] | 91.9 [90.86, 92.94] | 0.02654 [-0.6697, 0.7228] |
 
-**Control positiu:** A i B són el mateix pla, i l'interval de la diferència inclou el 0 a totes les mètriques.
+**Positive control:** A and B are the same plan, and the interval of the difference includes 0 for every metric.
 
-**Control negatiu del banc** (Addenda 1 de l'encàrrec): el mateix A, i B = A + `--max-steps 2` (sha256
-`f046e7b2e1f9b3831b579cd4c7ad2142ab0c5bdc1b7bce39094619181bdbdc65`); 5 execucions, només fidelitat, de 02:36:01
-a 03:27:39 UTC, a la vegada que la línia de base. B − A queda fora de l'interval a la llargada i la durada de
-les sessions, i a les pauses no:
+**Bench negative control** (Addendum 1 of the task): the same A, and B = A + `--max-steps 2` (sha256
+`f046e7b2e1f9b3831b579cd4c7ad2142ab0c5bdc1b7bce39094619181bdbdc65`); 5 runs, fidelity only, from 02:36:01
+to 03:27:39 UTC, at the same time as the baseline. B − A falls outside the interval for session length and
+duration, and not for pauses:
 
-| mètrica | diferència B − A |
+| metric | difference B − A |
 |---|---|
 | session_length_wasserstein | 0.2253 [0.164, 0.2865] |
 | session_length_ks | 0.3928 [0.3712, 0.4144] |
@@ -182,50 +182,50 @@ les sessions, i a les pauses no:
 | session_duration_median_generated_s | -1.192 [-1.445, -0.9398] |
 | pauses_wasserstein_s | -0.0006241 [-0.09518, 0.09394] |
 
-(`--default-pause 0-0`, que deia l'encàrrec al principi, no canvia el pla amb aquest log: totes les
-transicions ja tenen pauses apreses, `traffic_model/think_time.py:84-95`, i els dos `.jmx` surten idèntics.)
+(`--default-pause 0-0`, which the task originally said, does not change the plan with this log: all the
+transitions already have learned pauses, `traffic_model/think_time.py:84-95`, and the two `.jmx` come out identical.)
 
-**Dues mesures amb JMeter real**, que s'apunten i no s'arreglen:
-- **`X-Storm-Bench` arriba al servidor eco** amb el `request_headers.groovy` de la Maria al pla: 14.301 de
-  14.301 línies dels 10 `rebut.jsonl` de la línia de base porten `sessionId` = `<fil>-<iteració>`, diferent
-  de l'`X-Session-Id` de l'app (al control negatiu, 19.001 de 19.001):
+**Two measurements with real JMeter**, which are noted down and not fixed:
+- **`X-Storm-Bench` reaches the echo server** with Maria's `request_headers.groovy` in the plan: 14,301 of
+  14,301 lines of the baseline's 10 `rebut.jsonl` carry `sessionId` = `<thread>-<iteration>`, different
+  from the app's `X-Session-Id` (in the negative control, 19,001 of 19,001):
 
   ```
-  python -c "import sys,glob,json,re;f=glob.glob(sys.argv[1]+'/exec_*/*/fidelitat/rebut.jsonl');r=[json.loads(l) for x in f for l in open(x)];print(sum(bool(x['sessionId'] and re.fullmatch(r'\d+-\d+',x['sessionId']) and x['sessionId']!=x['appSessionId']) for x in r),'de',len(r))" "$OUT"
+  python -c "import sys,glob,json,re;f=glob.glob(sys.argv[1]+'/exec_*/*/fidelitat/rebut.jsonl');r=[json.loads(l) for x in f for l in open(x)];print(sum(bool(x['sessionId'] and re.fullmatch(r'\d+-\d+',x['sessionId']) and x['sessionId']!=x['appSessionId']) for x in r),'of',len(r))" "$OUT"
   ```
-- **Durada real de cada corrida** amb `duration` 300 (del «Starting standalone test» al «Tidying up» del
-  `jmeter.out`): de 302,7 a 309,8 s a les 20 corrides de la línia de base, i de 302,5 a 309,0 s a les 10 del
-  control negatiu.
+- **Real duration of each run** with `duration` 300 (from «Starting standalone test» to «Tidying up» in
+  `jmeter.out`): from 302.7 to 309.8 s in the baseline's 20 runs, and from 302.5 to 309.0 s in the negative
+  control's 10.
 
   ```
   python -c "import sys,glob,re;d=[(int(re.search(r'Tidying up \.\.\. +@ .*\((\d+)\)',t).group(1))-int(re.search(r'Starting standalone test @ .*\((\d+)\)',t).group(1)))/1000 for f in glob.glob(sys.argv[1]+'/exec_*/*/*/jmeter.out') for t in [open(f).read()]];print(len(d),min(d),max(d))" "$OUT"
   ```
 
-  L'última mostra de cada `.jtl` acaba entre 298,4 i 299,8 s (comanda de sota); JMeter tarda de 3 a 10 s
-  més a tancar. La pausa més llarga del model és de 10,041 s. Concorda amb que els fils esperen dins del
-  `Thread.sleep` de la pausa (`next_request.groovy:40`) quan s'acaba `duration`, però **és una inferència**:
-  no s'ha fet cap corrida sense aquest `sleep` per comparar.
+  The last sample of each `.jtl` ends between 298.4 and 299.8 s (command below); JMeter takes 3 to 10 s more
+  to close. The longest pause in the model is 10.041 s. It is consistent with threads waiting inside the pause's
+  `Thread.sleep` (`next_request.groovy:40`) when `duration` ends, but **it is an inference**: no run without that
+  `sleep` was made to compare.
 
   ```
   python -c "import sys,glob,pandas as p;[print(f.split('/exec_')[1],round((x.timeStamp.max()+x.elapsed.max()-x.timeStamp.min())/1000,1)) for f in sorted(glob.glob(sys.argv[1]+'/exec_*/*/*/*.jtl')) for x in [p.read_csv(f)]]" "$OUT"
   python -c "from log_parser.parser import parse_logs;from traffic_model.think_time import build_think_times;from traffic_model.session import remove_session_requests;d,_=remove_session_requests(parse_logs('bench/data/bankapp_vall_pic_3h.jsonl'),None,'/api/sessions');print(max(v for a in build_think_times(d).values() for l in a.values() for v in l)/1000,'s')"
   ```
 
-## Annex: el llançador, tal com va córrer
+## Annex: the launcher, as it ran
 
-Per poder tornar a fer el log des del repo (`python -I llancador.py`, amb `JAR` i `SIM` apuntant al jar de `f0bcad3` i al simulador de `51a9324`). Un error seu, que no toca el log: a `meta.json` anota el final de cada simulador quan acaba **A**, perquè els espera en ordre; per això hi diu que B va acabar a les 22:24:03. De fet B va acabar a les 21:24:15 UTC (hora de l'últim canvi del seu `sim_B.out`).
+So the log can be made again from the repo (`python -I llancador.py`, with `JAR` and `SIM` pointing to the jar from `f0bcad3` and the simulator from `51a9324`). One of its bugs, which does not affect the log: in `meta.json` it records the end of each simulator when **A** finishes, because it waits for them in order; that is why it says B finished at 22:24:03. In fact B finished at 21:24:15 UTC (time of the last change to its `sim_B.out`). (Comments and messages translated to English; the code is unchanged.)
 
 ```python
-"""Log de referència del T-BASE: bankapp de develop (f0bcad3) + simulador de 51a9324 sense modificar.
+"""T-BASE reference log: develop bankapp (f0bcad3) + unmodified simulator from 51a9324.
 
-Vall-pic-vall en 3 h (acordat amb el Bernat el 2026-10-27):
-  - còpia A: CLIENTES=3, MINUTOS=180, des del minut 0;
-  - còpia B: CLIENTES=6, MINUTOS=60, des del minut 60.
-No es fa cap petició de salut: s'espera la línia "Started" de la bankapp, perquè el log només tingui
-trànsit del simulador.
+Valley-peak-valley in 3 h (agreed with Bernat on 2026-10-27):
+  - copy A: CLIENTES=3, MINUTOS=180, from minute 0;
+  - copy B: CLIENTES=6, MINUTOS=60, from minute 60.
+No health request is made: it waits for the bankapp's "Started" line, so that the log only has
+simulator traffic.
 
-Primer intent (12:01 UTC) invàlid: el Mac es va adormir i time.sleep no compta el temps adormit. Ara
-l'espera va pel rellotge de paret, i un batec cada 5 s (heartbeat.txt) deixa veure qualsevol adormiment.
+First attempt (12:01 UTC) invalid: the Mac went to sleep and time.sleep does not count the time asleep. Now
+the wait goes by the wall clock, and a heartbeat every 5 s (heartbeat.txt) reveals any sleep.
 """
 import threading
 import json
@@ -241,7 +241,7 @@ S = Path(__file__).resolve().parent
 JAR = S / "ref/bankapp/target/bankapp-0.0.1-SNAPSHOT.jar"
 SIM = S / "simulador.py"
 RUN = S / "run3h_b"
-COPIES = [("A", 0, 3, 180), ("B", 60, 6, 60)]   # (nom, minut d'inici, CLIENTES, MINUTOS)
+COPIES = [("A", 0, 3, 180), ("B", 60, 6, 60)]   # (name, start minute, CLIENTES, MINUTOS)
 
 
 def now():
@@ -261,7 +261,7 @@ def note(meta, key, value):
 
 
 def heartbeat(stop):
-    """Una línia cada 5 s amb l'hora de paret; un forat gran vol dir que el Mac s'ha adormit."""
+    """One line every 5 s with the wall-clock time; a big gap means the Mac went to sleep."""
     with open(RUN / "heartbeat.txt", "w", encoding="utf-8") as beats:
         while not stop.is_set():
             beats.write(f"{time.time():.1f}\n")
@@ -281,7 +281,7 @@ def main():
     deadline = time.time() + 180
     while "Started " not in (RUN / "app.out").read_text(encoding="utf-8", errors="replace"):
         if app.poll() is not None or time.time() > deadline:
-            sys.exit("la bankapp no ha arrencat (vegeu app.out)")
+            sys.exit("the bankapp did not start (see app.out)")
         time.sleep(1)
     note(meta, "bankapp_port", port)
     note(meta, "bankapp_started", now())
@@ -289,7 +289,7 @@ def main():
     t0 = time.time()
     running = []
     for name, start_min, clients, minutes in COPIES:
-        while time.time() < t0 + start_min * 60:   # pel rellotge de paret, no per un sol time.sleep llarg
+        while time.time() < t0 + start_min * 60:   # by the wall clock, not by a single long time.sleep
             time.sleep(1)
         env = {**os.environ, "BANKAPP": f"http://127.0.0.1:{port}", "CLIENTES": str(clients),
                "MINUTOS": str(minutes)}

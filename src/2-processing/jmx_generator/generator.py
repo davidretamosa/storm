@@ -1,4 +1,4 @@
-"""Generación del plan de JMeter (.jmx) a partir del modelo de tráfico."""
+"""Generation of the JMeter plan (.jmx) from the traffic model."""
 
 import json
 import re
@@ -9,14 +9,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 PATH_PARAM = re.compile(r"\{(\w+)\}")
-# Groovy no admite literales de más de 65.535 caracteres: el JSON de los grupos va a trozos
+# Groovy does not accept literals longer than 65,535 characters: the groups JSON goes in chunks
 CHUNK = 10_000
 GROUP_KEYS = ("start", "transitions", "status_transitions", "think_time_ms")
 BODY_RULES_PLACEHOLDER = "__BODY_RULES_JSON__"
 
 
 def _to_jmeter_path(endpoint: str) -> str:
-    """Convierte los parámetros de ruta en variables de JMeter."""
+    """Turns the path parameters into JMeter variables."""
     return PATH_PARAM.sub(r"${\1}", endpoint)
 
 
@@ -24,7 +24,7 @@ def build_samplers(
     states: List[str],
     bodies: Optional[dict] = None
 ) -> List[dict]:
-    """Una petición HTTP por estado de la cadena de Markov."""
+    """One HTTP request per state of the Markov chain."""
 
     bodies = bodies or {}
     samplers = []
@@ -43,21 +43,21 @@ def build_samplers(
     return samplers
 
 
-# Groovy no admite un literal de texto de mas de 65535 bytes (en UTF-8). Con los
-# caracteres no ASCII ocupando hasta 3 bytes, troceamos con mucho margen.
+# Groovy does not accept a text literal longer than 65535 bytes (in UTF-8). With
+# non-ASCII characters taking up to 3 bytes, we chunk with a wide margin.
 MAX_LITERAL_CHARS = 20000
 
 TRIPLE = "'" * 3
 
 
 def _groovy_literal(text: str) -> str:
-    """Texto como literal de Groovy entre triples comillas simples (con barras y comillas escapadas)."""
+    """Text as a Groovy literal between triple single quotes (with backslashes and quotes escaped)."""
     escaped = text.replace("\\", "\\\\").replace("'", "\\'")
     return TRIPLE + escaped + TRIPLE
 
 
 def _groovy(script: str, model_json: str) -> str:
-    """Script de JMeter con el modelo incrustado."""
+    """JMeter script with the embedded model."""
 
     common = (
         TEMPLATES_DIR / "markov_common.groovy"
@@ -66,11 +66,11 @@ def _groovy(script: str, model_json: str) -> str:
     placeholder = TRIPLE + "__MODEL_JSON__" + TRIPLE
 
     if len(model_json) <= MAX_LITERAL_CHARS:
-        # Modelo pequeno: un solo literal, como siempre
+        # Small model: a single literal, as always
         common = common.replace(placeholder, _groovy_literal(model_json))
     else:
-        # Modelo grande: varios literales unidos al ejecutar. Cada trozo se escapa por
-        # separado, asi que un corte nunca deja una barra o una comilla a medias.
+        # Big model: several literals joined at run time. Each chunk is escaped
+        # separately, so a cut never leaves half a backslash or a quote.
         pieces = [
             _groovy_literal(model_json[i:i + MAX_LITERAL_CHARS])
             for i in range(0, len(model_json), MAX_LITERAL_CHARS)
@@ -81,8 +81,8 @@ def _groovy(script: str, model_json: str) -> str:
 
 
 def hourly_curve_script(values: List[float]) -> str:
-    """Script del temporizador de la curva horaria (capa de IA, tráfico habitual), con los valores
-    de la curva incrustados. El plan solo lo aplica si se lanza con -Jcurva_horaria=1."""
+    """Script of the hourly curve timer (AI layer, usual traffic), with the curve values
+    embedded. The plan only applies it if launched with -Jcurva_horaria=1."""
 
     template = (TEMPLATES_DIR / "hourly_curve.groovy").read_text(encoding="utf-8")
     return template.replace(
@@ -90,10 +90,10 @@ def hourly_curve_script(values: List[float]) -> str:
     )
 
 def _groovy_text(text: str) -> str:
-    """Expresión de Groovy que vale `text`: ['''trozo''', '''trozo''', ...].join().
+    """Groovy expression worth `text`: ['''chunk''', '''chunk''', ...].join().
 
-    Trozos de CHUNK caracteres, cada uno escapado por separado (primero \\ y después '), de modo que
-    ningún trozo cierra el literal ni parte un escape."""
+    Chunks of CHUNK characters, each escaped separately (first \\ and then '), so that
+    no chunk closes the literal or splits an escape."""
 
     chunks = [text[i:i + CHUNK] for i in range(0, len(text), CHUNK)] or [""]
     literals = [
@@ -104,10 +104,10 @@ def _groovy_text(text: str) -> str:
 
 
 def _visit_group_script(model_json: str, visit_groups: list) -> str:
-    """Script del selector de grupo de visita: el modelo general incrustado (markov_common.groovy) y,
-    en lugar de __GROUPS_JSON__, los pesos y los modelos de los grupos."""
+    """Script of the visit group picker: the embedded general model (markov_common.groovy) and,
+    instead of __GROUPS_JSON__, the weights and the models of the groups."""
 
-    # En ASCII puro: Groovy 3.0.20 puede corromper un carácter fuera del BMP en un literal largo
+    # Pure ASCII: Groovy 3.0.20 can corrupt a character outside the BMP in a long literal
     groups_json = json.dumps(
         {
             "weights": [g["weight"] for g in visit_groups],
@@ -117,19 +117,19 @@ def _visit_group_script(model_json: str, visit_groups: list) -> str:
         separators=(",", ":"),
     )
 
-    # rpartition: el marcador de la plantilla va después del modelo incrustado
+    # rpartition: the template marker goes after the embedded model
     head, mark, tail = _groovy(
         "visit_group.groovy", model_json
     ).rpartition("__GROUPS_JSON__")
     if not mark:
-        raise ValueError("visit_group.groovy no tiene el marcador __GROUPS_JSON__")
+        raise ValueError("visit_group.groovy does not have the __GROUPS_JSON__ marker")
 
     return head + _groovy_text(groups_json) + tail
 
 def _body_fix_script(rules: dict) -> str:
-    """PreProcessor de la capa de IA (--realistic-bodies) con las reglas de los bodies incrustadas.
+    """AI layer PreProcessor (--realistic-bodies) with the body rules embedded.
 
-    Las reglas se escapan igual que el modelo en _groovy, para que el Groovy las lea tal cual.
+    The rules are escaped like the model in _groovy, so that Groovy reads them as they are.
     """
 
     rules_json = json.dumps(
@@ -164,7 +164,7 @@ def generate_jmx(
     visit_groups: Optional[list] = None,
     body_rules: Optional[dict] = None,
 ) -> None:
-    """Escribe el plan JMX generado."""
+    """Writes the generated JMX plan."""
 
     path_params = path_params or {}
     bodies = bodies or {}

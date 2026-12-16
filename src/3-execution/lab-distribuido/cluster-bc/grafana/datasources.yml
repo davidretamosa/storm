@@ -15,5 +15,5 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
-    # Prometheus está fuera de este clúster, en PC A (NodePort 30090)
+    # Prometheus is outside this cluster, on PC A (NodePort 30090)
     url: http://192.168.10.1:30090

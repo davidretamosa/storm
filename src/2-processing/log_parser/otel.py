@@ -1,14 +1,14 @@
-"""Logs en formato OpenTelemetry (OTel): se pasan a las mismas columnas que el formato del proyecto.
+"""Logs in OpenTelemetry (OTel) format: they are turned into the same columns as the project format.
 
-parse_logs (parser.py) usa esta función con las líneas que tienen "attributes" (formato OTel);
-las demás líneas se leen con el formato JSON acordado con input.
+parse_logs (parser.py) uses this function with the lines that have "attributes" (OTel format);
+the other lines are read with the JSON format agreed with input.
 """
 import json
 from datetime import datetime, timezone
 from log_parser.headers import normalize_headers
 
 def normalize_attributes(attributes):
-    """Normaliza los atributos OpenTelemetry a un diccionario."""
+    """Normalises the OpenTelemetry attributes into a dictionary."""
 
     if isinstance(attributes, dict):
         return attributes
@@ -29,7 +29,7 @@ def normalize_attributes(attributes):
         if not key or not isinstance(value, dict):
             continue
 
-        # Normalizar arrays de strings (cabeceras HTTP)
+        # Normalise string arrays (HTTP headers)
         if "arrayValue" in value:
             items = value["arrayValue"].get("values", [])
 
@@ -54,17 +54,17 @@ def normalize_attributes(attributes):
     return result
 
 def parse_otel_record(record):
-    """Un registro OTel (ya leído como diccionario) -> fila con nuestras columnas, o None si no vale."""
+    """An OTel record (already read as a dictionary) -> row with our columns, or None if it is not valid."""
     attributes = normalize_attributes(record.get("attributes", {}))
 
-    # 1. Método HTTP
+    # 1. HTTP method
     method = (
         attributes.get("http.request.method")
         or attributes.get("http.method")
         or record.get("method")
     )
 
-    # 2. Ruta / Endpoint
+    # 2. Path / Endpoint
     endpoint = (
         attributes.get("http.route")
         or attributes.get("url.path")
@@ -72,7 +72,7 @@ def parse_otel_record(record):
         or record.get("endpoint")
     )
 
-    # Validar los campos obligatorios
+    # Validate the required fields
     if not isinstance(method, str) or not method.strip():
         return None
 
@@ -81,25 +81,25 @@ def parse_otel_record(record):
 
     row = {}
 
-    # 3. Identificadores (acuerdo de proyecto + fallback estándar OTel)
+    # 3. Identifiers (project agreement + standard OTel fallback)
     row["request_id"] = attributes.get("request.id") or record.get("spanId")
-    # Una traza no equivale a una sesión de usuario.
+    # A trace is not the same as a user session.
     row["session_id"] = attributes.get("session.id")
     row["user_id"] = attributes.get("user.id")
 
     row["method"] = method
     row["endpoint"] = endpoint.split("?", 1)[0]
 
-    # Ruta y parámetros de consulta
+    # Path and query parameters
     path = attributes.get("url.path") or attributes.get("http.target") or endpoint
 
-    # Si la ruta no es válida, utilizar el endpoint
+    # If the path is not valid, use the endpoint
     if not isinstance(path, str) or not path.strip():
         path = endpoint
 
     query = attributes.get("url.query")
 
-    # Compatibilidad con el formato antiguo de OpenTelemetry
+    # Compatibility with the old OpenTelemetry format
     if "?" in path:
         path, legacy_query = path.split("?", 1)
         if query is None:
@@ -107,7 +107,7 @@ def parse_otel_record(record):
 
     row["path"] = path
     row["query"] = query
-    # Extraer las cabeceras HTTP de la petición
+    # Extract the HTTP headers of the request
     headers = {}
     prefix = "http.request.header."
 
@@ -118,11 +118,11 @@ def parse_otel_record(record):
 
     row["headers"] = normalize_headers(headers)
     row["status"] = attributes.get("http.response.status_code") or attributes.get("http.status_code")
-    # Duración de la petición HTTP en milisegundos
+    # Duration of the HTTP request in milliseconds
     row["duration_ms"] = attributes.get("app.request.duration_ms")
 
-    # Si no existe el atributo personalizado, calcular
-    # la duración a partir de los timestamps del span OTLP.
+    # If the custom attribute does not exist, compute
+    # the duration from the timestamps of the OTLP span.
     if row["duration_ms"] is None:
         start = record.get("startTimeUnixNano")
         end = record.get("endTimeUnixNano")
@@ -139,7 +139,7 @@ def parse_otel_record(record):
     row["request_size_bytes"] = attributes.get("app.request.size_bytes")
     row["response_size_bytes"] = attributes.get("app.response.size_bytes")
 
-    # 4. Body (JSON): solo nos sirve si es un objeto
+    # 4. Body (JSON): it is only useful to us if it is an object
     row["body"] = None
     body = attributes.get("app.request.body") or attributes.get("http.request.body")
     if body:
@@ -177,7 +177,7 @@ def parse_otel_record(record):
     return row
 
 def parse_otlp_export(record):
-    """Extrae las peticiones HTTP de una exportación OTLP."""
+    """Extracts the HTTP requests from an OTLP export."""
 
     rows = []
 
@@ -211,7 +211,7 @@ def parse_otlp_export(record):
                 if not isinstance(span, dict):
                     continue
 
-                # Solo se procesan spans de servidor
+                # Only server spans are processed
                 if span.get("kind") not in (2, "SPAN_KIND_SERVER"):
                     continue
 

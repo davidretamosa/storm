@@ -1,29 +1,29 @@
-"""Bodies realistas (capa de IA, por defecto con --logs; se apaga con --no-realistic-bodies o --sin-ia): el body de una petición desde su DTO del .jar.
+"""Realistic bodies (AI layer, by default with --logs; turned off with --no-realistic-bodies or --sin-ia): the body of a request from its DTO in the .jar.
 
-Cuando los logs solo guardan bodies vacíos ({}), no se puede aprender nada de ellos. Entonces el
-body se construye con los campos de la clase que espera la aplicación (el DTO), con valores
-sintéticos que respetan las validaciones estándar de Java. Nada de datos reales: textos
-"storm-<campo>" y correos de example.com (dominio reservado por el RFC 2606, no es de nadie).
+When the logs only store empty bodies ({}), nothing can be learned from them. Then the
+body is built with the fields of the class the application expects (the DTO), with synthetic
+values that respect the standard Java validations. No real data at all: texts
+"storm-<field>" and e-mail addresses at example.com (domain reserved by RFC 2606, it belongs to nobody).
 
-Anotaciones que se entienden (de cualquier aplicación Java, jakarta.* o javax.*):
-  - @JsonProperty(access = READ_ONLY)            el campo no se envía
-  - @Email                                       correo sintético
-  - @Size(min, max)                              longitud del texto
-  - @DecimalMin / @DecimalMax / @Min / @Max      rango numérico
-  - @Positive / @PositiveOrZero                  rango numérico
-  - @Column(unique = true) en una @Entity        el campo del mismo nombre no se puede repetir
+Annotations that are understood (from any Java application, jakarta.* or javax.*):
+  - @JsonProperty(access = READ_ONLY)            the field is not sent
+  - @Email                                       synthetic e-mail address
+  - @Size(min, max)                              text length
+  - @DecimalMin / @DecimalMax / @Min / @Max      numeric range
+  - @Positive / @PositiveOrZero                  numeric range
+  - @Column(unique = true) in an @Entity         the field with the same name cannot be repeated
 
-No se entienden: @Pattern y las validaciones que son métodos (@AssertTrue).
+Not understood: @Pattern and the validations that are methods (@AssertTrue).
 
-Función que usa main.py:
-- add_dto_bodies(bodies, tabla, endpoints, clases) -> (peticiones cambiadas, formas de los campos únicos)
+Function main.py uses:
+- add_dto_bodies(bodies, table, endpoints, classes) -> (changed requests, shapes of the unique fields)
 """
 import math
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from traffic_model.payloads import ID_FIELD, default_field_model
 
-# Las mismas anotaciones existen en javax.* (Java EE) y en jakarta.* (Jakarta EE)
+# The same annotations exist in javax.* (Java EE) and in jakarta.* (Jakarta EE)
 VALIDATION = ("jakarta.validation.constraints.", "javax.validation.constraints.")
 PERSISTENCE = ("jakarta.persistence.", "javax.persistence.")
 JSON_PROPERTY = "com.fasterxml.jackson.annotation.JsonProperty"
@@ -34,11 +34,11 @@ EMAIL_SUFFIX = "@example.com"
 
 
 # ---------------------------------------------------------------------------
-# 1. Leer las anotaciones de los campos
+# 1. Read the annotations of the fields
 # ---------------------------------------------------------------------------
 
 def annotation(annotations, *types):
-    """La primera anotación de `annotations` que es de alguno de los tipos (nombre completo), o None."""
+    """The first annotation in `annotations` that is of one of the types (full name), or None."""
     for item in annotations:
         if item["type"] in types:
             return item
@@ -46,22 +46,22 @@ def annotation(annotations, *types):
 
 
 def validation(annotations, simple_name):
-    """La validación `simple_name` ("Size", "Min"...), sea de jakarta.* o de javax.*; None si no está."""
+    """The `simple_name` validation ("Size", "Min"...), from jakarta.* or javax.*; None if it is not there."""
     return annotation(annotations, *(package + simple_name for package in VALIDATION))
 
 
 def unique_names(classes):
-    """Nombres de los campos con @Column(unique = true) en las clases @Entity.
+    """Names of the fields with @Column(unique = true) in the @Entity classes.
 
-    Se mira solo el nombre: si una entidad tiene @Column(unique = true) en "contact",
-    cualquier DTO con un campo "contact" lo hereda.
+    Only the name is looked at: if an entity has @Column(unique = true) on "contact",
+    any DTO with a "contact" field inherits it.
     """
     entity_types = [package + "Entity" for package in PERSISTENCE]
     column_types = [package + "Column" for package in PERSISTENCE]
     names = set()
     for info in classes.values():
         if not annotation(info.get("annotations", []), *entity_types):
-            continue                        # solo las entidades: un @Column suelto no vale
+            continue                        # only entities: a loose @Column does not count
         for field in info["fields"]:
             column = annotation(field.get("annotations", []), *column_types)
             if column and column["values"].get("unique"):
@@ -70,32 +70,32 @@ def unique_names(classes):
 
 
 def read_only(annotations):
-    """True si el campo lleva @JsonProperty(access = READ_ONLY): lo da la aplicación, no se envía."""
+    """True if the field has @JsonProperty(access = READ_ONLY): the application provides it, it is not sent."""
     json_property = annotation(annotations, JSON_PROPERTY)
     return bool(json_property) and json_property["values"].get("access") == "READ_ONLY"
 
 
 # ---------------------------------------------------------------------------
-# 2. Números: el rango que permiten las validaciones
+# 2. Numbers: the range the validations allow
 # ---------------------------------------------------------------------------
 
 def as_number(value):
-    """El valor de una anotación como número (el "0.5" de @DecimalMin, el 2 de @Min); None si no lo es."""
+    """The value of an annotation as a number (the "0.5" of @DecimalMin, the 2 of @Min); None if it is not one."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return value                                       # el long de @Min, tal cual (sin perder cifras)
+        return value                                       # the long of @Min, as is (without losing digits)
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return number if math.isfinite(number) else None     # "NaN" o "Infinity" no dicen nada
+    return number if math.isfinite(number) else None     # "NaN" or "Infinity" say nothing
 
 
 def annotated_bounds(annotations, step):
-    """(mínimo, máximo) que dicen las validaciones; None donde no dicen nada.
+    """(minimum, maximum) the validations say; None where they say nothing.
 
-    Con inclusive = false, el límite se mueve un `step` hacia dentro.
+    With inclusive = false, the limit moves one `step` inwards.
     """
     low = high = None
     for simple_name in ("DecimalMin", "Min"):
@@ -120,13 +120,13 @@ def annotated_bounds(annotations, step):
 
 
 def number_range(model, annotations):
-    """El modelo numérico de default_field_model, con el rango estrechado por las validaciones.
+    """The numeric model of default_field_model, with the range narrowed by the validations.
 
-    Si el rango por defecto no cabe en lo que piden, se mueve:
-      (a) sin máximo anotado:  [mínimo, mínimo + ancho]     @DecimalMin("500")             -> [500, 599]
-      (b) sin mínimo anotado:  [máximo, máximo]             @DecimalMax("0.5")             -> [0.5, 0.5]
-      (c) los dos, compatibles: [mínimo, máximo]            @Positive + @DecimalMax("0.5") -> [0.01, 0.5]
-      (d) contradictorias:     [mínimo, mínimo]             @DecimalMin("10") + @DecimalMax("5") -> [10, 10]
+    If the default range does not fit in what they require, it is moved:
+      (a) no annotated maximum:  [minimum, minimum + width]  @DecimalMin("500")             -> [500, 599]
+      (b) no annotated minimum:  [maximum, maximum]          @DecimalMax("0.5")             -> [0.5, 0.5]
+      (c) both, compatible:      [minimum, maximum]          @Positive + @DecimalMax("0.5") -> [0.01, 0.5]
+      (d) contradictory:         [minimum, minimum]          @DecimalMin("10") + @DecimalMax("5") -> [10, 10]
     """
     decimals = model["decimals"]
     step = 10 ** -decimals if decimals else 1
@@ -144,38 +144,38 @@ def number_range(model, annotations):
         else:                                   # (d)
             low = high = low_a
     low, high = inward(low, decimals, up=True), inward(high, decimals, up=False)
-    if low > high:                              # ningún valor con esos decimales cabe en [low, high]
+    if low > high:                              # no value with those decimals fits in [low, high]
         if low_a is None:
-            low = high                          # solo hay máximo: el máximo, que sí cumple
+            low = high                          # there is only a maximum: the maximum, which does comply
         else:
-            high = low                          # hay mínimo: el mínimo, como en (d)
+            high = low                          # there is a minimum: the minimum, as in (d)
     return {**model, "min": low, "max": high}
 
 
 def inward(value, decimals, up):
-    """Redondea a `decimals` hacia dentro del rango: el mínimo hacia arriba y el máximo hacia abajo.
+    """Rounds to `decimals` towards the inside of the range: the minimum upwards and the maximum downwards.
 
-    Si algún valor con esos decimales cumple las validaciones, el rango solo tiene valores que la
-    validación acepta: @DecimalMax("9.5") en un entero -> 9. Se redondea en decimal, no en binario,
-    para que 0.57 no se convierta en 0.56. Los números sin decimales quedan enteros.
+    If some value with those decimals meets the validations, the range only has values the
+    validation accepts: @DecimalMax("9.5") on an integer -> 9. It is rounded in decimal, not in binary,
+    so that 0.57 does not become 0.56. Numbers without decimals stay integers.
     """
     if isinstance(value, float):
-        value = repr(round(value, 12))          # quita el ruido de las restas: 0.30000000000000004 -> 0.3
+        value = repr(round(value, 12))          # removes the noise of subtractions: 0.30000000000000004 -> 0.3
     exact = Decimal(value).quantize(Decimal(1).scaleb(-decimals),
                                     rounding=ROUND_CEILING if up else ROUND_FLOOR)
     return int(exact) if decimals == 0 else float(exact)
 
 
 # ---------------------------------------------------------------------------
-# 3. Textos: un valor fijo y la "forma" para hacerlo único (la usan el T-3.3 y el T-3.4)
+# 3. Texts: a fixed value and the "shape" to make it unique (used by T-3.3 and T-3.4)
 # ---------------------------------------------------------------------------
 
 def fixed_value(form, middle="storm"):
-    """prefix + middle + suffix, con la longitud que pide la forma.
+    """prefix + middle + suffix, with the length the shape requires.
 
-    Con "max" se conserva `middle` (en el T-3.4 es la marca que hace único el valor): se acorta antes
-    el prefijo, y `middle` solo si no cabe ni sin prefijo. Con "min", se rellena con "x" justo después
-    del prefijo.
+    With "max" `middle` is kept (in T-3.4 it is the mark that makes the value unique): the prefix is
+    shortened first, and `middle` only if it does not fit even without a prefix. With "min", it is padded with "x" right after
+    the prefix.
     """
     prefix, suffix = form["prefix"], form["suffix"]
     if form.get("max") is not None:
@@ -186,16 +186,16 @@ def fixed_value(form, middle="storm"):
     if form.get("min") is not None and len(value) < int(form["min"]):
         value = prefix + "x" * (int(form["min"]) - len(value)) + middle + suffix
     if form.get("max") is not None:
-        value = value[:int(form["max"])]        # si ni el sufijo cabe, se corta también
+        value = value[:int(form["max"])]        # if not even the suffix fits, it is cut too
     return value
 
 
 def text_model(name, annotations):
-    """(valor, forma) de un campo String.
+    """(value, shape) of a String field.
 
-    - sin @Email: valor "storm-<nombre>", forma {"prefix": "storm-<nombre>-", "suffix": ""};
-    - con @Email: forma {"prefix": "storm.", "suffix": "@example.com"} y valor fixed_value(forma);
-    - @Size(min, max): el valor se alarga con "x" hasta min y se acorta hasta max; la forma los lleva.
+    - without @Email: value "storm-<name>", shape {"prefix": "storm-<name>-", "suffix": ""};
+    - with @Email: shape {"prefix": "storm.", "suffix": "@example.com"} and value fixed_value(shape);
+    - @Size(min, max): the value is lengthened with "x" up to min and shortened down to max; the shape carries them.
     """
     address = validation(annotations, "Email")
     value = TEXT_PREFIX + name
@@ -218,17 +218,17 @@ def text_model(name, annotations):
 
 
 # ---------------------------------------------------------------------------
-# 4. El body del DTO y la sustitución en el modelo de bodies
+# 4. The DTO body and the replacement in the bodies model
 # ---------------------------------------------------------------------------
 
 def dto_body(classes, class_name, unique=frozenset()):
-    """(campos, formas únicas) del DTO `class_name`, o None si la clase no está en el .jar.
+    """(fields, unique shapes) of the DTO `class_name`, or None if the class is not in the .jar.
 
-    campos: {"contact": {"type": "choice", "values": [["storm.storm@example.com", 1.0]], "presence": 1.0},
+    fields: {"contact": {"type": "choice", "values": [["storm.storm@example.com", 1.0]], "presence": 1.0},
              "sourceId": {"type": "choice", "values": [[1, 1.0]], "presence": 1.0}, ...}
-    formas únicas: {"contact": {"prefix": "storm.", "suffix": "@example.com"}, ...}
+    unique shapes: {"contact": {"prefix": "storm.", "suffix": "@example.com"}, ...}
 
-    Se saltan los campos static y los READ_ONLY. Los que no se saben generar (listas, objetos) no van.
+    Static and READ_ONLY fields are skipped. Those that cannot be generated (lists, objects) do not go in.
     """
     info = classes.get(class_name)
     if info is None:
@@ -242,7 +242,7 @@ def dto_body(classes, class_name, unique=frozenset()):
         if java_type == "String":
             value, form = text_model(name, annotations)
             fields[name] = {"type": "choice", "values": [[value, 1.0]], "presence": 1.0}
-            if name in unique and not ID_FIELD.search(name):   # un id lo da la aplicación, no el plan
+            if name in unique and not ID_FIELD.search(name):   # an id is provided by the application, not the plan
                 unique_forms[name] = form
             continue
         model = default_field_model(name, java_type)
@@ -255,7 +255,7 @@ def dto_body(classes, class_name, unique=frozenset()):
 
 
 def requests_with_fields(df):
-    """{"POST /items", ...}: las peticiones con algún body de los logs (de cualquier status) con campos."""
+    """{"POST /items", ...}: the requests with some body from the logs (of any status) with fields."""
     result = set()
     if df is None or df.empty or "body" not in df.columns:
         return result
@@ -266,12 +266,12 @@ def requests_with_fields(df):
 
 
 def add_dto_bodies(bodies, df, endpoints, classes):
-    """Cambia en `bodies` el modelo de las peticiones que nunca llevan campos en los logs por el de su DTO.
+    """Replaces in `bodies` the model of the requests that never carry fields in the logs with that of their DTO.
 
-    Solo las que ya están en `bodies` (así no cambia qué peticiones llevan body): las de los logs con {}
-    y las que solo están en el .jar. Si la petición sale dos veces en `endpoints`, manda la primera.
+    Only those already in `bodies` (so it does not change which requests carry a body): those from the logs with {}
+    and those that are only in the .jar. If the request appears twice in `endpoints`, the first one rules.
 
-    Devuelve (peticiones cambiadas, ordenadas; {petición: {campo: forma}} de las que tienen campos únicos).
+    Returns (changed requests, sorted; {request: {field: shape}} of those that have unique fields).
     """
     replaced, forms = [], {}
     if not endpoints or not classes:
@@ -285,13 +285,13 @@ def add_dto_bodies(bodies, df, endpoints, classes):
             continue
         request = e["method"] + " " + e["endpoint"]
         if request in seen:
-            continue                        # sale dos veces: manda la primera
+            continue                        # it appears twice: the first one rules
         seen.add(request)
         if request not in bodies or request in taught:
-            continue                        # no lleva body, o los logs lo enseñan: mandan los logs
+            continue                        # it carries no body, or the logs show it: the logs rule
         built = dto_body(classes, body["type"], unique)
         if built is None or not built[0]:
-            continue                        # el DTO no está o no tiene campos que se sepan generar
+            continue                        # the DTO is not there or has no fields that can be generated
         fields, unique_forms = built
         bodies[request] = fields
         replaced.append(request)

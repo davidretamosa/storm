@@ -12,9 +12,9 @@ from .export_config import export_config
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Laboratorio donde se lanzan las pruebas (su lanzar-prueba.sh). Por defecto, el lab distribuido
-# (en el repo, src/3-execution/lab-distribuido/cluster-bc; en pcb, junto a esta carpeta).
-# Se puede cambiar con STORM_LAB_DIR (y el objetivo con STORM_TARGET).
+# Lab where the tests are launched (its lanzar-prueba.sh). By default, the distributed lab
+# (in the repo, src/3-execution/lab-distribuido/cluster-bc; on pcb, next to this folder).
+# It can be changed with STORM_LAB_DIR (and the target with STORM_TARGET).
 LAB_DIR = Path(
     os.environ.get("STORM_LAB_DIR", ROOT / "lab-distribuido" / "cluster-bc")
 ).expanduser().resolve()
@@ -101,7 +101,7 @@ def get_baseline():
     if jmx:
         path = Path(jmx).expanduser().resolve()
     else:
-        # El plan cargado con ./cargar-plan.sh
+        # The plan loaded with ./cargar-plan.sh
         path = LAB_DIR / "planes" / "storm.jmx"
 
     if not path.is_file():

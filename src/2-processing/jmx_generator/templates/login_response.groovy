@@ -1,6 +1,6 @@
 
-// Inicio de sesión: guarda el identificador que devuelve la app ({"sessionId": "abc123", ...});
-// la cabecera de todas las peticiones de esta sesión lo usa (variable stormSessionId)
+// Login: saves the id the app returns ({"sessionId": "abc123", ...});
+// the header of every request of this session uses it (variable stormSessionId)
 vars.put("stormSessionId", "")
 if (prev.isSuccessful()) {
     try {
@@ -9,6 +9,6 @@ if (prev.isSuccessful()) {
             vars.put("stormSessionId", String.valueOf(response[model.session.id_field]))
         }
     } catch (Exception ignored) {
-        // respuesta que no es JSON: sin sesión (las peticiones darán error, como en la app real)
+        // response that is not JSON: no session (the requests will fail, as in the real app)
     }
 }

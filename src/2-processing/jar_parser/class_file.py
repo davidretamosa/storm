@@ -1,30 +1,30 @@
-"""Lectura de un archivo .class de Java (bytecode) sin ejecutarlo.
+"""Reading of a Java .class file (bytecode) without running it.
 
-Un .class es binario y tiene siempre la misma estructura (especificación de la JVM, capítulo 4):
+A .class is binary and always has the same structure (JVM specification, chapter 4):
 
-    cabecera | constant pool | nombre de la clase | campos | métodos | atributos
+    header | constant pool | class name | fields | methods | attributes
 
-- El "constant pool" es una lista con todos los textos y números de la clase. El resto del
-  archivo no repite los textos: guarda su posición en esa lista (p. ej. "el nombre está en la 14").
-- Las anotaciones (@RestController, @GetMapping("/{id}")...) se guardan como "atributos"
-  de la clase, de cada método y de cada parámetro.
+- The "constant pool" is a list with all the texts and numbers of the class. The rest of the
+  file does not repeat the texts: it stores their position in that list (e.g. "the name is at 14").
+- The annotations (@RestController, @GetMapping("/{id}")...) are stored as "attributes"
+  of the class, of each method and of each parameter.
 
-Este módulo solo extrae lo que necesita el jar_parser: nombre de la clase, anotaciones,
-campos (con su tipo) y métodos (con sus parámetros y anotaciones).
+This module only extracts what the jar_parser needs: class name, annotations,
+fields (with their type) and methods (with their parameters and annotations).
 """
 import struct
 
-# Tipos básicos de Java en los descriptores: "J" = long, "Z" = boolean...
+# Basic Java types in the descriptors: "J" = long, "Z" = boolean...
 PRIMITIVES = {
     "B": "byte", "C": "char", "D": "double", "F": "float",
     "I": "int", "J": "long", "S": "short", "Z": "boolean", "V": "void",
 }
 ACC_STATIC = 0x0008
-ACC_ENUM = 0x4000   # en un campo: es una constante de un enum
+ACC_ENUM = 0x4000   # on a field: it is an enum constant
 
 
 class Reader:
-    """Lee números de un bloque de bytes, avanzando la posición (formato big-endian)."""
+    """Reads numbers from a block of bytes, moving the position forward (big-endian format)."""
 
     def __init__(self, data):
         self.data = data
@@ -52,13 +52,13 @@ class Reader:
 
 
 def read_constant_pool(reader):
-    """Lista con los textos (Utf8), enteros (Integer) y clases (Class) de la clase.
+    """List with the texts (Utf8), integers (Integer) and classes (Class) of the class.
 
-    El resto de tipos de entrada se saltan (no los necesitamos), pero hay que leerlos
-    para saber dónde empieza la siguiente.
+    The other entry types are skipped (we do not need them), but they have to be read
+    to know where the next one starts.
     """
     count = reader.u2()
-    pool = [None] * count  # la posición 0 no se usa
+    pool = [None] * count  # position 0 is not used
     i = 1
     while i < count:
         tag = reader.u1()
@@ -69,19 +69,19 @@ def read_constant_pool(reader):
             pool[i] = struct.unpack(">i", reader.bytes(4))[0]
         elif tag == 4:                    # Float
             pool[i] = struct.unpack(">f", reader.bytes(4))[0]
-        elif tag in (5, 6):               # Long, Double: ocupan dos posiciones
+        elif tag in (5, 6):               # Long, Double: they take two positions
             pool[i] = struct.unpack(">q" if tag == 5 else ">d", reader.bytes(8))[0]
             i += 1
-        elif tag == 7:                    # Class: posición del texto con su nombre
+        elif tag == 7:                    # Class: position of the text with its name
             pool[i] = ("class", reader.u2())
         elif tag in (8, 16, 19, 20):      # String, MethodType, Module, Package
             reader.u2()
-        elif tag in (9, 10, 11, 12, 17, 18):  # referencias a campos/métodos, NameAndType, Dynamic...
+        elif tag in (9, 10, 11, 12, 17, 18):  # references to fields/methods, NameAndType, Dynamic...
             reader.bytes(4)
         elif tag == 15:                   # MethodHandle
             reader.bytes(3)
         else:
-            raise ValueError(f"Tipo de constante desconocido: {tag}")
+            raise ValueError(f"Unknown constant type: {tag}")
         i += 1
     return pool
 
@@ -102,9 +102,9 @@ def method_parameter_types(descriptor):
     i = 0
     while i < len(params):
         start = i
-        while params[i] == "[":  # arrays: "[" delante del tipo
+        while params[i] == "[":  # arrays: "[" before the type
             i += 1
-        if params[i] == "L":     # clase: hasta el ";"
+        if params[i] == "L":     # class: up to the ";"
             i = params.index(";", i)
         i += 1
         types.append(descriptor_to_type(params[start:i]))
@@ -112,7 +112,7 @@ def method_parameter_types(descriptor):
 
 
 def read_element_value(reader, pool):
-    """Valor de un elemento de una anotación, p. ej. el "/{id}" de @GetMapping("/{id}")."""
+    """Value of an annotation element, e.g. the "/{id}" of @GetMapping("/{id}")."""
     tag = chr(reader.u1())
     if tag == "s":                        # texto
         return pool[reader.u2()]
@@ -120,16 +120,16 @@ def read_element_value(reader, pool):
         return pool[reader.u2()]
     if tag in "DFJ":                      # double / float / long (@Min(1), @DecimalMax...)
         return pool[reader.u2()]
-    if tag == "e":                        # enum, p. ej. RequestMethod.GET -> "GET"
-        reader.u2()                       # tipo del enum
+    if tag == "e":                        # enum, e.g. RequestMethod.GET -> "GET"
+        reader.u2()                       # enum type
         return pool[reader.u2()]
-    if tag == "c":                        # una clase, p. ej. String.class
+    if tag == "c":                        # a class, e.g. String.class
         return descriptor_to_type(pool[reader.u2()])
-    if tag == "@":                        # una anotación dentro de otra
+    if tag == "@":                        # an annotation inside another
         return read_annotation(reader, pool)
-    if tag == "[":                        # una lista de valores
+    if tag == "[":                        # a list of values
         return [read_element_value(reader, pool) for _ in range(reader.u2())]
-    raise ValueError(f"Tipo de valor de anotación desconocido: {tag}")
+    raise ValueError(f"Unknown annotation value type: {tag}")
 
 
 def read_annotation(reader, pool):
@@ -143,11 +143,11 @@ def read_annotation(reader, pool):
 
 
 def read_attributes(reader, pool):
-    """Lee los atributos de una clase, campo o método y devuelve solo las anotaciones:
+    """Reads the attributes of a class, field or method and returns only the annotations:
 
     {"annotations": [...], "param_annotations": [[...], [...], ...], "signature": "..." | None}
 
-    "signature" lleva los genéricos: List<Role> se guarda como "Ljava/util/List<Lcom/x/Role;>;".
+    "signature" carries the generics: List<Role> is stored as "Ljava/util/List<Lcom/x/Role;>;".
     """
     result = {"annotations": [], "param_annotations": [], "signature": None}
     for _ in range(reader.u2()):
@@ -156,19 +156,19 @@ def read_attributes(reader, pool):
         if name == "RuntimeVisibleAnnotations":
             result["annotations"] = [read_annotation(reader, pool) for _ in range(reader.u2())]
         elif name == "RuntimeVisibleParameterAnnotations":
-            for _ in range(reader.u1()):  # un grupo de anotaciones por parámetro
+            for _ in range(reader.u1()):  # one group of annotations per parameter
                 result["param_annotations"].append(
                     [read_annotation(reader, pool) for _ in range(reader.u2())]
                 )
         elif name == "Signature":
             result["signature"] = pool[reader.u2()]
         else:
-            reader.bytes(length)  # el código del método y demás: no lo necesitamos
+            reader.bytes(length)  # the method code and the like: we do not need it
     return result
 
 
 def read_class(data):
-    """Lee los bytes de un .class y devuelve:
+    """Reads the bytes of a .class and returns:
 
     {
       "name": "com.pae.bankapp.controller.AccountController",
@@ -180,19 +180,19 @@ def read_class(data):
     }
     """
     reader = Reader(data)
-    if reader.u4() != 0xCAFEBABE:  # todos los .class empiezan por estos 4 bytes
-        raise ValueError("No es un archivo .class")
-    reader.u2()  # versión menor
-    reader.u2()  # versión mayor
+    if reader.u4() != 0xCAFEBABE:  # every .class starts with these 4 bytes
+        raise ValueError("Not a .class file")
+    reader.u2()  # minor version
+    reader.u2()  # major version
     pool = read_constant_pool(reader)
 
-    reader.u2()  # modificadores de la clase (public, final...)
+    reader.u2()  # class modifiers (public, final...)
     this_class = pool[reader.u2()]
     name = pool[this_class[1]].replace("/", ".")
-    super_index = reader.u2()  # superclase (0 = ninguna)
+    super_index = reader.u2()  # superclass (0 = none)
     superclass = pool[pool[super_index][1]].replace("/", ".") if super_index else None
     interfaces = []
-    for _ in range(reader.u2()):  # interfaces que implementa (o extiende, si es una interfaz)
+    for _ in range(reader.u2()):  # interfaces it implements (or extends, if it is an interface)
         interfaces.append(pool[pool[reader.u2()][1]].replace("/", "."))
 
     fields = []

@@ -1,4 +1,4 @@
-"""IA-07: inferir las sesiones de las peticiones que el log trae sin session_id (traffic_model/sesiones.py)."""
+"""IA-07: infer the sessions of the requests that come in the log without session_id (traffic_model/sesiones.py)."""
 import json
 import os
 import subprocess
@@ -15,7 +15,7 @@ T0 = pd.Timestamp("2026-10-01T10:00:00Z")
 
 
 def log(rows):
-    """[(minuto, user_id, método, endpoint, session_id)] -> DataFrame con las columnas que usa infer_sessions."""
+    """[(minute, user_id, method, endpoint, session_id)] -> DataFrame with the columns infer_sessions uses."""
     return pd.DataFrame([{"timestamp": T0 + pd.Timedelta(minutes=m), "user_id": u, "method": method,
                           "endpoint": endpoint, "session_id": session} for m, u, method, endpoint, session in rows])
 
@@ -24,7 +24,7 @@ def test_gap_starts_a_new_session():
     df = log([(0, 7, "GET", "/a", None), (10, 7, "GET", "/b", None), (40, 7, "GET", "/c", None),
               (71, 7, "GET", "/d", None)])
     out, report = infer_sessions(df, gap_minutes=30)
-    # 0→10: 10 min; 10→40: 30 min (no es más largo que 30); 40→71: 31 min, sesión nueva
+    # 0→10: 10 min; 10→40: 30 min (it is not longer than 30); 40→71: 31 min, new session
     assert list(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", "inf-7-2"]
     assert report == {"filled": 4, "sessions": 2, "key": "user_id", "not_inferred": 0, "reason": None,
                       "shared_keys": []}
@@ -34,7 +34,7 @@ def test_login_starts_a_new_session():
     df = log([(0, 7, "GET", "/a", None), (1, 7, "POST", "/api/sessions", None), (2, 7, "GET", "/b", None),
               (3, 7, "POST", "/api/login", None), (4, 7, "GET", "/api/sessions", None)])
     out, _ = infer_sessions(df)
-    # Solo el POST a /api/sessions (el defecto) corta; un GET a la misma ruta, no
+    # Only the POST to /api/sessions (the default) cuts; a GET to the same path, does not
     assert list(out["session_id"]) == ["inf-7-1", "inf-7-2", "inf-7-2", "inf-7-2", "inf-7-2"]
     out, _ = infer_sessions(df, login_endpoints=["/api/login"])
     assert list(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", "inf-7-2", "inf-7-2"]
@@ -48,7 +48,7 @@ def test_key_is_the_user_and_users_interleave():
 
 
 def values(series):
-    """La columna como lista, con None en lugar de NaN (pandas 3 guarda los None de una columna de texto como NaN)."""
+    """The column as a list, with None instead of NaN (pandas 3 stores the Nones of a text column as NaN)."""
     return [None if pd.isna(value) else value for value in series]
 
 
@@ -58,21 +58,21 @@ def test_blank_sessions_count_as_empty_and_input_is_not_changed():
     out, report = infer_sessions(df)
     assert values(out["session_id"]) == ["inf-7-1", "inf-7-1", "inf-7-1", None]
     assert report["filled"] == 3 and report["not_inferred"] == 1
-    # El DataFrame de entrada no cambia
+    # The input DataFrame does not change
     assert values(df["session_id"]) == [None, "", "  ", None]
 
 
 def test_a_log_with_any_real_session_is_not_inferred():
-    """Con una sola sesión real en el log no se infiere nada, con ninguna clave: ni los login/logout del usuario
-    que la tiene, ni las visitas de usuarios que no tienen ninguna (decisión de la central, 04-12)."""
+    """With a single real session in the log nothing is inferred, with any key: neither the logins/logouts of the user
+    who has it, nor the visits of users who have none (decision of the hub, 04-12)."""
     df = log([(0, 7, "POST", "/api/sessions", None), (1, 7, "GET", "/a", "s-7"), (2, 7, "DELETE", "/x", None),
               (3, 9, "GET", "/b", None)])
     out, report = infer_sessions(df)
     assert out is df and report["filled"] == 0 and report["not_inferred"] == 3
-    assert report["reason"] == "el log ya trae sesiones: solo se infieren en un log sin ninguna"
-    assert describe_inference(report) == ("ninguna (el log ya trae sesiones: solo se infieren en un log sin "
-                                          "ninguna; 3 peticiones sin sesión)")
-    # Igual con la clave client_ip
+    assert report["reason"] == "the log already has sessions: they are only inferred in a log without any"
+    assert describe_inference(report) == ("none (the log already has sessions: they are only inferred in a log without "
+                                          "any; 3 requests without a session)")
+    # The same with the client_ip key
     df = log([(0, None, "POST", "/api/sessions", None), (1, None, "GET", "/a", "s-1")])
     df["client_ip"] = ["10.0.0.9", "10.0.0.1"]
     out, report = infer_sessions(df)
@@ -83,7 +83,7 @@ def test_full_sessions_return_the_same_object():
     df = log([(0, 7, "GET", "/a", "s1"), (1, 8, "GET", "/b", "s2")])
     out, report = infer_sessions(df)
     assert out is df
-    assert report["filled"] == 0 and report["reason"] == "todas las peticiones traen sesión"
+    assert report["filled"] == 0 and report["reason"] == "every request carries a session"
 
 
 def test_without_user_nor_ip_nothing_is_inferred():
@@ -91,7 +91,7 @@ def test_without_user_nor_ip_nothing_is_inferred():
     out, report = infer_sessions(df)
     assert out is df
     assert report["key"] is None and report["filled"] == 0 and report["not_inferred"] == 2
-    assert "ni client_ip" in describe_inference(report)
+    assert "nor client_ip" in describe_inference(report)
 
 
 def test_client_ip_and_user_agent_when_there_is_no_user():
@@ -107,7 +107,7 @@ def test_client_ip_and_user_agent_when_there_is_no_user():
 
 
 def test_blank_user_is_not_a_key():
-    """Un userId "" o en blanco no es un usuario: la fila se queda sin sesión (no junta todo el tráfico anónimo)."""
+    """A userId "" or blank is not a user: the row is left without a session (it does not merge all the anonymous traffic)."""
     df = log([(0, "", "GET", "/a", None), (1, " ", "GET", "/b", None), (2, "anonymous", "GET", "/c", None)])
     out, report = infer_sessions(df)
     assert values(out["session_id"]) == [None, None, "inf-anonymous-1"]
@@ -119,12 +119,12 @@ def test_blank_user_is_not_a_key():
 
 
 def test_shared_user_warning_changes_nothing():
-    # 20 usuarios con una visita de 2 peticiones y el usuario 99 con 40 peticiones seguidas (una cuenta compartida)
+    # 20 users with a visit of 2 requests and user 99 with 40 requests in a row (a shared account)
     rows = [(m, u, "GET", "/a", None) for u in range(20) for m in (u * 100, u * 100 + 1)]
     rows += [(5000 + m / 10, 99, "GET", "/b", None) for m in range(40)]
     out, report = infer_sessions(log(rows))
     assert report["shared_keys"] == ["99"]
-    assert "AVISO, posible usuario compartido: las sesiones inferidas pueden juntar visitas concurrentes" \
+    assert "WARNING, possible shared user: the inferred sessions may merge concurrent visits" \
         in describe_inference(report)
     assert out["session_id"].nunique() == 21
 
@@ -148,7 +148,7 @@ def main_output(args, output):
 
 
 def test_reference_log_plan_is_the_same_with_and_without_the_flag(tmp_path):
-    """El log de referencia trae sesión en todo salvo login y logout, que no llevan usuario: nada que inferir."""
+    """The reference log carries a session in everything except login and logout, which carry no user: nothing to infer."""
     args = ["--logs", REFERENCE_LOG, "--jar", JAR, "--session", "--session-users", "1,2,3"]
     on = generate(args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
     off = generate(args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
@@ -157,8 +157,8 @@ def test_reference_log_plan_is_the_same_with_and_without_the_flag(tmp_path):
 
 
 def test_end_to_end_v2_without_sessions(tmp_path):
-    """La variante v2 de la consultora (el log de referencia sin sessionId): con --inferir-sesiones las sesiones
-    vuelven; sin el flag (apagada por defecto, D-8 Addenda 6), el plan es el de --no-inferir-sesiones."""
+    """The consultancy's v2 variant (the reference log without sessionId): with --inferir-sesiones the sessions
+    come back; without the flag (off by default, D-8 Addenda 6), the plan is that of --no-inferir-sesiones."""
     v2 = tmp_path / "v2_sense_sessions.jsonl"
     with open(ROOT / REFERENCE_LOG, encoding="utf-8") as src, open(v2, "w", encoding="utf-8") as dst:
         for line in src:
@@ -171,32 +171,32 @@ def test_end_to_end_v2_without_sessions(tmp_path):
     off = main_output(args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
     default = main_output(args, tmp_path / "default" / "plan.jmx")
     assert sha256(tmp_path / "default" / "plan.jmx") == sha256(tmp_path / "off" / "plan.jmx")
-    assert "Logs: 12811 peticiones, 0 sesiones." in default
-    assert not any(line.startswith("Sesiones inferidas") for line in default)
-    inferred = [line for line in on if line.startswith("Sesiones inferidas: ")]
+    assert "Logs: 12811 requests, 0 sessions." in default
+    assert not any(line.startswith("Inferred sessions") for line in default)
+    inferred = [line for line in on if line.startswith("Inferred sessions: ")]
     assert len(inferred) == 1 and inferred[0].startswith(
-        "Sesiones inferidas: 6921 peticiones en 244 sesiones (clave user_id); "
-        "5890 peticiones sin clave se quedan sin sesión. AVISO, posible usuario compartido")
-    assert "Logs: 12811 peticiones, 244 sesiones." in on
-    assert "Logs: 12811 peticiones, 0 sesiones." in off
-    assert not any(line.startswith("Sesiones inferidas") for line in off)
-    # Con --sin-ia sigue apagada, y --inferir-sesiones la enciende igual (una mejora explícita manda)
+        "Inferred sessions: 6921 requests in 244 sessions (key user_id); "
+        "5890 requests without a key are left without a session. WARNING, possible shared user")
+    assert "Logs: 12811 requests, 244 sessions." in on
+    assert "Logs: 12811 requests, 0 sessions." in off
+    assert not any(line.startswith("Inferred sessions") for line in off)
+    # With --sin-ia it stays off, and --inferir-sesiones turns it on all the same (an explicit improvement wins)
     team = main_output(args + ["--sin-ia"], tmp_path / "team" / "plan.jmx")
-    assert "Logs: 12811 peticiones, 0 sesiones." in team
-    assert not any(line.startswith("Sesiones inferidas") for line in team)
+    assert "Logs: 12811 requests, 0 sessions." in team
+    assert not any(line.startswith("Inferred sessions") for line in team)
     assert sha256(tmp_path / "team" / "plan.jmx") == sha256(
         generate(args + ["--sin-ia", "--no-inferir-sesiones"], tmp_path / "team2" / "plan.jmx"))
     team_on = main_output(args + ["--sin-ia", "--inferir-sesiones"], tmp_path / "team_on" / "plan.jmx")
-    assert "Logs: 12811 peticiones, 244 sesiones." in team_on
-    # La curva horaria vuelve (sin sesiones, habitual.py no la puede calcular)
+    assert "Logs: 12811 requests, 244 sessions." in team_on
+    # The hourly curve comes back (without sessions, habitual.py cannot compute it)
     side_on = json.loads((tmp_path / "on" / "plan.jmx.ai.json").read_text(encoding="utf-8"))
     side_off = json.loads((tmp_path / "off" / "plan.jmx.ai.json").read_text(encoding="utf-8"))
     assert side_off["curve"] is None and side_on["curve"] is not None
     assert sha256(tmp_path / "on" / "plan.jmx") != sha256(tmp_path / "off" / "plan.jmx")
 
 
-# main.py con un parse_logs que añade client_ip y user_agent a todas las filas (como harán los lectores del T-L):
-# IP sintética 10.0.0.(userId % 250), la regla de la variante v7 de la consultora; sin usuario, 10.0.0.0
+# main.py with a parse_logs that adds client_ip and user_agent to every row (as the T-L readers will):
+# synthetic IP 10.0.0.(userId % 250), the rule of the consultancy's v7 variant; without a user, 10.0.0.0
 WITH_IP = '''
 import runpy, sys
 import pandas as pd
@@ -232,20 +232,20 @@ BANKAPP = "../1-input/java-app-mock/logs/bankapp.jsonl"
     ["--logs", BANKAPP, "--session"],
 ], ids=["referencia", "referencia-session", "bankapp-session"])
 def test_logs_with_sessions_and_ip_do_not_change(tmp_path, args):
-    """Con client_ip en todas las filas, un log que ya trae sesiones da el mismo plan con el flag y sin él:
-    en un log con alguna sesión real no se infiere nada."""
+    """With client_ip in every row, a log that already has sessions gives the same plan with the flag and without it:
+    in a log with some real session nothing is inferred."""
     script = tmp_path / "with_ip.py"
     script.write_text(WITH_IP, encoding="utf-8")
     on, out_on = generate_with_ip(script, args + ["--inferir-sesiones"], tmp_path / "on" / "plan.jmx")
     off, _ = generate_with_ip(script, args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
     assert sha256(on) == sha256(off)
     assert sha256(str(on) + ".ai.json") == sha256(str(off) + ".ai.json")
-    assert any(line.startswith("Sesiones inferidas: ninguna") for line in out_on.splitlines())
+    assert any(line.startswith("Inferred sessions: none") for line in out_on.splitlines())
 
 
 def test_users_without_sessions_in_a_log_with_sessions_do_not_change(tmp_path):
-    """El log de referencia más 200 logins con userId (10000-10199) y sin sessionId: usuarios sin ninguna sesión
-    real en un log que sí las trae. El plan es el mismo con el flag y sin él (segunda pasada del verificador)."""
+    """The reference log plus 200 logins with userId (10000-10199) and without sessionId: users without any real
+    session in a log that does have them. The plan is the same with the flag and without it (second pass of the verifier)."""
     lines = (ROOT / REFERENCE_LOG).read_text(encoding="utf-8").splitlines()
     rows = [json.loads(line) for line in lines if line.strip()]
     logins = [row for row in rows if row.get("method") == "POST" and row.get("endpoint") == "/api/sessions"
@@ -259,5 +259,5 @@ def test_users_without_sessions_in_a_log_with_sessions_do_not_change(tmp_path):
     main_output(args + ["--no-inferir-sesiones"], tmp_path / "off" / "plan.jmx")
     assert sha256(tmp_path / "on" / "plan.jmx") == sha256(tmp_path / "off" / "plan.jmx")
     assert sha256(tmp_path / "on" / "plan.jmx.ai.json") == sha256(tmp_path / "off" / "plan.jmx.ai.json")
-    assert "Logs: 13011 peticiones, 2945 sesiones." in on
-    assert any(line.startswith("Sesiones inferidas: ninguna (el log ya trae sesiones") for line in on)
+    assert "Logs: 13011 requests, 2945 sessions." in on
+    assert any(line.startswith("Inferred sessions: none (the log already has sessions") for line in on)

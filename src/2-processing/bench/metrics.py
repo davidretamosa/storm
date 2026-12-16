@@ -1,24 +1,24 @@
-"""Mètriques del banc. Sempre el log original contra el trànsit generat.
+"""Bench metrics. Always the original log against the generated traffic.
 
-Totes les funcions reben DataFrames de `parse_logs` (el log original i el trànsit que ha rebut el servidor
-eco) i, per als fils actius, el .jtl de JMeter. Distàncies: 0 = idèntic.
+All the functions receive `parse_logs` DataFrames (the original log and the traffic the echo server
+has received) and, for the active threads, JMeter's .jtl. Distances: 0 = identical.
 
-- endpoints:  Jensen-Shannon (base 2, entre 0 i 1) entre el repartiment de peticions per endpoint;
-- franja:     Jensen-Shannon entre la forma de la corba temporal: el log es parteix en franges d'una hora
-              i el trànsit generat en el mateix nombre de franges iguals (la prova dura minuts, no hores);
-              si el log no arriba a dues franges, NaN (no hi ha corba per comparar);
-- pauses:     segons entre peticions consecutives d'una sessió, amb Wasserstein (s) i KS;
-- sessions:   peticions per sessió i durada (s), amb Wasserstein i KS;
-- seqüències: Jensen-Shannon entre els parells (petició, següent) incloent-hi l'inici i el final de sessió;
-- fils actius: sessions simultànies del log contra fils actius del .jtl (mitjana i pic);
-- primera petició: Jensen-Shannon entre la primera petició de cada sessió (banc de fidelitat, T-FID);
-- tipus de visita: el model de grups de visit_groups ajustat sobre l'original; cada sessió generada va al grup
-  més proper i es compara la proporció de cada grup amb Jensen-Shannon (T-FID);
-- quantils dels bodies: per a cada camp numèric de cada petició, la distància entre els quantils 10, 25, 50,
-  75 i 90, si el log porta bodies (T-FID);
-- % de 2xx del trànsit (el de l'original surt al costat de cada resultat contra l'eco, T-FID).
+- endpoints:  Jensen-Shannon (base 2, between 0 and 1) between the distribution of requests per endpoint;
+- slot:       Jensen-Shannon between the shapes of the time curve: the log is split into one-hour slots
+              and the generated traffic into the same number of equal slots (the test lasts minutes, not hours);
+              if the log does not reach two slots, NaN (there is no curve to compare);
+- pauses:     seconds between consecutive requests of a session, with Wasserstein (s) and KS;
+- sessions:   requests per session and duration (s), with Wasserstein and KS;
+- sequences:  Jensen-Shannon between the pairs (request, next one) including session start and end;
+- active threads: concurrent sessions of the log against active threads of the .jtl (mean and peak);
+- first request: Jensen-Shannon between the first request of each session (fidelity bench, T-FID);
+- visit type: the visit_groups groups model fitted on the original; each generated session goes to the
+  closest group and the proportion of each group is compared with Jensen-Shannon (T-FID);
+- body quantiles: for each numeric field of each request, the distance between quantiles 10, 25, 50,
+  75 and 90, if the log carries bodies (T-FID);
+- % of 2xx of the traffic (the original's appears next to each result against the echo server, T-FID).
 
-scipy es carrega aquí dins: només el banc el necessita (és al requirements.txt).
+scipy is loaded in here: only the bench needs it (it is in requirements.txt).
 """
 import numpy as np
 import pandas as pd
@@ -33,13 +33,13 @@ def _scipy():
 
 
 def requests(df, ignore=()):
-    """Les peticions que compten: sense les de `ignore` (p. ex. 'POST /api/sessions', fora del model)."""
+    """The requests that count: without those of `ignore` (e.g. 'POST /api/sessions', outside the model)."""
     keys = df["method"] + " " + df["endpoint"]
     return df.assign(key=keys)[~keys.isin(list(ignore))].sort_values("timestamp", kind="stable")
 
 
 def js_distance(a, b):
-    """Jensen-Shannon (base 2) entre dos recomptes {clau: n}; les claus que falten valen 0."""
+    """Jensen-Shannon (base 2) between two counts {key: n}; the missing keys are worth 0."""
     _, distance = _scipy()
     keys = sorted(set(a) | set(b))
     p = np.array([a.get(k, 0) for k in keys], dtype=float)
@@ -54,7 +54,7 @@ def endpoint_distance(original, generated):
 
 
 def time_bins(df, bins):
-    """Recompte de peticions en `bins` franges iguals entre la primera i l'última."""
+    """Count of requests in `bins` equal slots between the first and the last one."""
     seconds = (df["timestamp"] - df["timestamp"].min()).dt.total_seconds().to_numpy()
     span = seconds.max() if len(seconds) and seconds.max() > 0 else 1.0
     index = np.minimum((seconds / span * bins).astype(int), bins - 1)
@@ -64,13 +64,13 @@ def time_bins(df, bins):
 def hourly_distance(original, generated):
     hours = original["timestamp"].dt.floor("h")
     bins = max(1, int((hours.max() - hours.min()) / pd.Timedelta(hours=1)) + 1)
-    if bins < 2:   # un log de menys d'una hora no té corba horària: un 0 aquí no voldria dir res
+    if bins < 2:   # a log shorter than an hour has no hourly curve: a 0 here would mean nothing
         return float("nan"), bins
     return js_distance(time_bins(original, bins), time_bins(generated, bins)), bins
 
 
 def sessions(df):
-    """Les peticions agrupades per sessió (les que no en tenen, fora)."""
+    """The requests grouped by session (those without one, left out)."""
     return [group for _, group in df.dropna(subset=["session_id"]).groupby("session_id", sort=False)]
 
 
@@ -112,7 +112,7 @@ def compare_samples(a, b):
 
 
 def concurrent_sessions(df):
-    """Sessions obertes alhora (de la primera a l'última petició): mitjana ponderada pel temps i pic."""
+    """Sessions open at the same time (from the first to the last request): time-weighted mean and peak."""
     events = []
     for group in sessions(df):
         events.append((group["timestamp"].min(), 1))
@@ -132,7 +132,7 @@ def concurrent_sessions(df):
 
 
 def active_threads(jtl, step_seconds=10):
-    """Fils actius al .jtl (columna allThreads): mitjana, pic i la línia de temps per trams de `step_seconds`."""
+    """Active threads in the .jtl (allThreads column): mean, peak and the timeline in stretches of `step_seconds`."""
     if jtl is None or jtl.empty:
         return {"mean": float("nan"), "peak": 0, "timeline": [], "requests_timeline": []}
     seconds = (jtl["timeStamp"] - jtl["timeStamp"].min()) / 1000.0
@@ -149,7 +149,7 @@ def active_threads(jtl, step_seconds=10):
 
 
 def first_requests(df):
-    """{petició: quantes sessions comencen amb ella}."""
+    """{request: how many sessions start with it}."""
     counts = {}
     for group in sessions(df):
         key = group["key"].iloc[0]
@@ -162,12 +162,12 @@ def first_request_distance(original, generated):
 
 
 class VisitTypes:
-    """Els tipus de visita de l'original (el model de grups de traffic_model/visit_groups.py).
+    """The visit types of the original (the groups model of traffic_model/visit_groups.py).
 
-    S'ajusta una vegada sobre l'original amb find_visit_groups, i el centre de cada grup es calcula en
-    l'espai on agrupa el KMeans (cada columna de session_table amb mitjana 0 i desviació 1). Una sessió
-    generada va al grup del centre més proper; les peticions que l'original no fa no compten (no tenen
-    columna). Amb un sol grup, la distància és 0 per construcció: per això es diu quants grups hi ha.
+    It is fitted once on the original with find_visit_groups, and the centre of each group is computed in
+    the space where KMeans groups (each session_table column with mean 0 and deviation 1). A generated
+    session goes to the group of the closest centre; the requests the original does not make do not count (they have no
+    column). With a single group, the distance is 0 by construction: that is why the number of groups is given.
     """
 
     def __init__(self, original_df):
@@ -176,7 +176,7 @@ class VisitTypes:
 
         self.groups_n, self.reason, self.proportions = 0, None, {}
         if not has_sessions(original_df):
-            self.reason = "l'original no té sessions"
+            self.reason = "the original has no sessions"
             return
         groups, report = find_visit_groups(original_df)
         ids, _, matrix, self.names = session_table(original_df)
@@ -189,7 +189,7 @@ class VisitTypes:
         self.reason = report.get("one_group")
 
     def assign(self, generated_df):
-        """{grup: sessions generades que hi van}."""
+        """{group: generated sessions that go to it}."""
         from traffic_model.visit_groups import has_sessions, session_table
 
         if self.groups_n == 0 or not has_sessions(generated_df):
@@ -208,11 +208,11 @@ class VisitTypes:
 
 
 QUANTILES = (10, 25, 50, 75, 90)
-MIN_BODY_VALUES = 5   # amb menys valors d'un camp, els quantils no diuen res
+MIN_BODY_VALUES = 5   # with fewer values of a field, the quantiles say nothing
 
 
 def body_numbers(df):
-    """{(petició, camp): [valors]} dels camps numèrics dels bodies (els booleans no compten)."""
+    """{(request, field): [values]} of the numeric fields of the bodies (booleans do not count)."""
     values = {}
     if "body" not in df.columns:
         return values
@@ -226,14 +226,14 @@ def body_numbers(df):
 
 
 def body_quantile_distance(original, generated):
-    """Per a cada camp numèric de l'original (amb prou valors), la distància entre els seus quantils.
+    """For each numeric field of the original (with enough values), the distance between its quantiles.
 
-    Distància d'un camp = mitjana de |quantil original - quantil generat| sobre QUANTILES, dividida per
-    l'amplada de l'original (quantil 90 - quantil 10; si és 0, el valor absolut de la mediana, o 1), amb un
-    topall d'1: 0 = els mateixos quantils, 1 = res a veure. Un camp de l'original que el trànsit generat no
-    porta (o no prou vegades) val 1, perquè deixar de fer una petició no millori la nota (`missing`).
-    `mean` és la mitjana sobre tots els camps de l'original amb prou valors; `mean_present`, només sobre els
-    que surten als dos.
+    Distance of a field = mean of |original quantile - generated quantile| over QUANTILES, divided by
+    the width of the original (quantile 90 - quantile 10; if it is 0, the absolute value of the median, or 1), with a
+    cap of 1: 0 = the same quantiles, 1 = nothing to do with it. A field of the original the generated traffic does not
+    carry (or not often enough) is worth 1, so that not making a request does not improve the score (`missing`).
+    `mean` is the mean over all the fields of the original with enough values; `mean_present`, only over those
+    that appear in both.
     """
     a, b = body_numbers(original), body_numbers(generated)
     fields, missing = {}, []
@@ -257,7 +257,7 @@ def body_quantile_distance(original, generated):
 
 
 def pct_2xx(df):
-    """% de peticions amb resposta 2xx (NaN si el log no porta codis)."""
+    """% of requests with a 2xx response (NaN if the log carries no codes)."""
     if "status" not in df.columns:
         return float("nan")
     status = pd.to_numeric(df["status"], errors="coerce").dropna()
@@ -267,7 +267,7 @@ def pct_2xx(df):
 
 
 def fidelity(original_df, generated_df, jtl=None, ignore=(), visit_types=None):
-    """Totes les mètriques de fidelitat d'una execució. `visit_types`: un VisitTypes de l'original (opcional)."""
+    """All the fidelity metrics of a run. `visit_types`: a VisitTypes of the original (optional)."""
     original = requests(original_df, ignore)
     generated = requests(generated_df, ignore)
     hourly, bins = hourly_distance(original, generated)
@@ -295,7 +295,7 @@ def fidelity(original_df, generated_df, jtl=None, ignore=(), visit_types=None):
 
 
 def acceptance(jtl):
-    """Percentatge de 2xx per sampler i en total (el que la app real accepta)."""
+    """Percentage of 2xx per sampler and in total (what the real app accepts)."""
     if jtl is None or jtl.empty:
         return {"total": float("nan"), "samples": 0, "by_sampler": {}}
     ok = jtl["responseCode"].str.startswith("2")
@@ -307,9 +307,9 @@ def acceptance(jtl):
 
 
 def confidence_interval(values, level=0.95):
-    """Mitjana i interval de confiança (t de Student) d'una llista de valors."""
+    """Mean and confidence interval (Student's t) of a list of values."""
     stats, _ = _scipy()
-    values = np.array([v for v in values if v == v], dtype=float)  # fora els NaN
+    values = np.array([v for v in values if v == v], dtype=float)  # NaNs out
     if len(values) == 0:
         return {"n": 0, "mean": float("nan"), "low": float("nan"), "high": float("nan")}
     mean = float(values.mean())
@@ -327,9 +327,9 @@ def _quantiles(values):
 
 
 def profile(df, bins=1, ignore=()):
-    """Les distribucions d'un trànsit, per dibuixar-les a l'informe (bench/informe_fidelitat.py).
+    """The distributions of a traffic, to plot them in the report (bench/informe_fidelitat.py).
 
-    `bins`: en quantes franges iguals es parteix el temps (les hores de l'original, `hourly_bins`).
+    `bins`: how many equal slots the time is split into (the hours of the original, `hourly_bins`).
     """
     traffic = requests(df, ignore)
     if traffic.empty:

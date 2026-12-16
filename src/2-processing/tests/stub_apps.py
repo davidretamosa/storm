@@ -1,22 +1,22 @@
-"""Servidor fals AMB ESTAT per provar la cadena borrado (#4-#7) de punta a punta, sense les apps reals.
+"""Fake server WITH STATE to test the deletion chain (#4-#7) end to end, without the real apps.
 
-    python tests/stub_apps.py --app petclinic --port 8140 --log rebut.jsonl [--stop-after 40]
+    python tests/stub_apps.py --app petclinic --port 8140 --log received.jsonl [--stop-after 40]
 
-Al contrari que tools/demo_server.py i bench/echo_server.py (sempre 200/201, sense memòria), aquest recorda
-el que s'ha creat i respon com una app de debò: 404 si el recurs no hi és, 500 si s'esborra un pare amb
-fills (la clau forana), esborrat en cascada... Quatre apps, una per servidor (--app):
+Unlike tools/demo_server.py and bench/echo_server.py (always 200/201, without memory), this one remembers
+what has been created and answers like a real app: 404 if the resource is not there, 500 if a parent with
+children is deleted (the foreign key), cascade deletion... Four apps, one per server (--app):
 
-- petclinic: owners -> pets -> visits. El POST d'un pet i el d'una visita donen 404 si el pare no hi és;
-  esborrar un owner esborra els seus pets i les seves visites.
-- event: events <- attendees. Esborrar un event que encara té attendees dona 500 (la FK).
-- emp: l'API JSON (/api/employees, 201 amb {id}) i la web (/employees, HTML, 200 sense id).
-- niats: el mínim d'una referència niada al body: POST /api/products amb "category": {"id": ...}.
+- petclinic: owners -> pets -> visits. The POST of a pet and that of a visit give 404 if the parent is not there;
+  deleting an owner deletes its pets and their visits.
+- event: events <- attendees. Deleting an event that still has attendees gives 500 (the FK).
+- emp: the JSON API (/api/employees, 201 with {id}) and the web (/employees, HTML, 200 without id).
+- niats: the minimum of a nested reference in the body: POST /api/products with "category": {"id": ...}.
 
-Sense dades sembrades: els ids els dona un sol comptador per app que comença a 100 (com demo_server), de
-manera que un id inventat (1) no existeix mai.
+No seeded data: the ids are given by a single counter per app that starts at 100 (like demo_server), so
+that a made-up id (1) never exists.
 
-Cada petició queda en una línia JSON del --log, amb el format de bench/echo_server.py (method, endpoint,
-path, status, durationMs, body...), que parse_logs torna a llegir.
+Each request ends up in a JSON line of --log, with the format of bench/echo_server.py (method, endpoint,
+path, status, durationMs, body...), which parse_logs reads back.
 """
 import argparse
 import json
@@ -31,12 +31,12 @@ BENCH_HEADER = "X-Storm-Bench"
 
 
 class StubApp:
-    """Una app: les rutes (mètode, plantilla, funció) i el seu estat, protegit amb un sol lock."""
+    """An app: the routes (method, template, function) and its state, protected with a single lock."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.next_id = 100
-        self.routes = []          # (mètode, plantilla, regex, funció)
+        self.routes = []          # (method, template, regex, function)
         self.setup()
 
     def setup(self):
@@ -52,11 +52,11 @@ class StubApp:
         return value
 
     def endpoints(self):
-        """{(mètode, plantilla)} de totes les rutes."""
+        """{(method, template)} of all the routes."""
         return {(method, template) for method, template, _, _ in self.routes}
 
     def match(self, method, path):
-        """(plantilla, funció, paràmetres) de la ruta que encaixa; (None, None, None) si cap."""
+        """(template, function, parameters) of the matching route; (None, None, None) if none."""
         path = path.split("?")[0]
         for route_method, template, pattern, function in self.routes:
             found = pattern.match(path)
@@ -65,13 +65,13 @@ class StubApp:
         return None, None, None
 
     def handle(self, method, path, body):
-        """-> (plantilla o el camí si no n'hi ha cap, status, resposta en bytes, content-type)."""
+        """-> (template, or the path if there is none, status, response in bytes, content-type)."""
         template, function, params = self.match(method, path)
         if function is None:
             return path.split("?")[0], 404, b'{"error": "Not Found"}', "application/json"
         try:
             ids = [int(p) for p in params]
-        except ValueError:            # /api/pets/abc: com Spring, cap recurs amb aquest id
+        except ValueError:            # /api/pets/abc: like Spring, no resource with that id
             return template, 404, b'{"error": "Not Found"}', "application/json"
         with self.lock:
             status, response = function(body if isinstance(body, dict) else None, *ids)
@@ -84,7 +84,7 @@ NOT_FOUND = (404, {"error": "Not Found"})
 
 
 def as_id(value):
-    """L'id d'una referència niada, com el llegiria Jackson: 101 i "101" són el mateix; la resta, None."""
+    """The id of a nested reference, as Jackson would read it: 101 and "101" are the same; the rest, None."""
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -117,7 +117,7 @@ class PetClinic(StubApp):
             return NOT_FOUND
         del self.owners[owner_id]
         for pet_id in [p for p, pet in self.pets.items() if pet["ownerId"] == owner_id]:
-            self.delete_pet(None, pet_id)            # cascada: pets i les seves visites
+            self.delete_pet(None, pet_id)            # cascade: pets and their visits
         return 204, {}
 
     def create_pet(self, body, owner_id):
@@ -128,7 +128,7 @@ class PetClinic(StubApp):
         return 201, self.pets[pet_id]
 
     def get_owner_pet(self, body, owner_id, pet_id):
-        """T-B8: com la PetClinic REST real, 404 si el pet no és d'aquest owner."""
+        """T-B8: like the real PetClinic REST, 404 if the pet does not belong to this owner."""
         pet = self.pets.get(pet_id)
         return (200, pet) if pet and pet["ownerId"] == owner_id else NOT_FOUND
 
@@ -163,8 +163,8 @@ class PetClinic(StubApp):
 
 
 class PetClinicFK(PetClinic):
-    """T-B8: la petclinic amb una foreign key, com l'event: esborrar un owner que encara té pets dona 500
-    (sense cascada). Només aquesta app; la petclinic per defecte continua esborrant en cascada."""
+    """T-B8: the petclinic with a foreign key, like event: deleting an owner that still has pets gives 500
+    (no cascade). Only this app; the default petclinic still deletes in cascade."""
 
     def delete_owner(self, body, owner_id):
         if owner_id in self.owners and any(pet["ownerId"] == owner_id for pet in self.pets.values()):
@@ -193,7 +193,7 @@ class Event(StubApp):
         if event_id not in self.events:
             return NOT_FOUND
         if any(a["eventId"] == event_id for a in self.attendees.values()):
-            # La FK attendee.event_id: la base de dades no deixa esborrar el pare
+            # The FK attendee.event_id: the database does not let the parent be deleted
             return 500, {"error": "Internal Server Error",
                          "message": "could not execute statement; constraint [fk_attendee_event]"}
         del self.events[event_id]
@@ -203,7 +203,7 @@ class Event(StubApp):
         if event_id not in self.events:
             return NOT_FOUND
         attendee_id = self.new_id()
-        # Sense cap altre camp acabat en _id: rememberCreatedId agafa el primer que troba
+        # Without any other field ending in _id: rememberCreatedId takes the first one it finds
         self.attendees[attendee_id] = {**{k: v for k, v in (body or {}).items() if not k.endswith("_id")},
                                        "attendee_id": attendee_id, "eventId": event_id}
         return 201, self.attendees[attendee_id]
@@ -246,7 +246,7 @@ class Emp(StubApp):
         return 204, {}
 
     def create_web(self, body):
-        # El formulari web: crea l'empleat i torna una pàgina, sense l'id
+        # The web form: creates the employee and returns a page, without the id
         employee_id = self.new_id()
         self.employees[employee_id] = {**(body or {}), "id": employee_id}
         return 200, "<html><body><p>Employee saved</p></body></html>"
@@ -289,8 +289,8 @@ _write_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
-    app = None    # la StubApp que serveix aquest servidor
-    out = None    # el fitxer del log, obert
+    app = None    # the StubApp this server serves
+    out = None    # the log file, open
 
     def handle_request(self):
         started = time.time()
@@ -311,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = handle_request
 
     def record(self, started, endpoint, status, raw, body, response):
-        """Una línia com les de bench/echo_server.py."""
+        """A line like those of bench/echo_server.py."""
         if self.out is None:
             return
         line = {
@@ -340,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class StubServer:
-    """El servidor en un fil: `with StubServer("event", 8141, log) as server: ...`; server.app és l'estat."""
+    """The server in a thread: `with StubServer("event", 8141, log) as server: ...`; server.app is the state."""
 
     def __init__(self, app, port, log=None):
         self.app = APPS[app]()
@@ -364,14 +364,14 @@ class StubServer:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Servidor fals amb estat (petclinic, event, emp, niats).")
+    parser = argparse.ArgumentParser(description="Fake server with state (petclinic, event, emp, niats).")
     parser.add_argument("--app", required=True, choices=sorted(APPS))
     parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--log", help="fitxer JSON Lines on s'escriu cada petició")
-    parser.add_argument("--stop-after", type=float, help="parar sol després d'aquests segons")
+    parser.add_argument("--log", help="JSON Lines file where each request is written")
+    parser.add_argument("--stop-after", type=float, help="stop by itself after these seconds")
     opts = parser.parse_args(argv)
     with StubServer(opts.app, opts.port, opts.log) as stub:
-        print(f"{opts.app} escoltant a http://127.0.0.1:{opts.port}", flush=True)
+        print(f"{opts.app} listening on http://127.0.0.1:{opts.port}", flush=True)
         try:
             if opts.stop_after:
                 time.sleep(opts.stop_after)

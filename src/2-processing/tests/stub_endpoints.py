@@ -1,12 +1,12 @@
-"""Els endpoints de les apps de tests/stub_apps.py, amb la forma que torna jar_parser.parser.parse_jar.
+"""The endpoints of the tests/stub_apps.py apps, with the shape jar_parser.parser.parse_jar returns.
 
-Serveixen per generar el pla «només amb el .jar» (com fa la Nerea) sense cap .jar real:
+They are used to generate the plan «with the .jar alone» (as Nerea does) without any real .jar:
 
     monkeypatch.setattr(main, "parse_jar", lambda path: endpoints_of("petclinic"))
 
-Els bodies porten `fields` (nom -> tipus Java) i `schema` (tipus i regles), com els de parse_jar. Les
-referències a un altre recurs (`"pet": {"id": ...}`) són objectes niats amb `required`: sense, payloads.py
-no les envia.
+The bodies carry `fields` (name -> Java type) and `schema` (types and rules), like those of parse_jar. The
+references to another resource (`"pet": {"id": ...}`) are nested objects with `required`: without it, payloads.py
+does not send them.
 """
 import copy
 
@@ -24,7 +24,7 @@ def date():
 
 
 def reference(class_name):
-    """Un objecte niat obligatori que només porta l'id del recurs: {"id": ...}."""
+    """A required nested object that only carries the resource id: {"id": ...}."""
     return {"type": class_name, "fields": {"id": number()}, "rules": {"required": True}}
 
 
@@ -88,14 +88,14 @@ ENDPOINTS = {
     ],
 }
 
-# T-B8: la petclinic amb FK té les mateixes rutes que la petclinic
+# T-B8: the petclinic with FK has the same routes as the petclinic
 ENDPOINTS["petclinic-fk"] = list(ENDPOINTS["petclinic"])
 
-# Com parse_jar: ordenats per ruta i mètode
+# Like parse_jar: sorted by path and method
 for _app in ENDPOINTS.values():
     _app.sort(key=lambda e: (e["endpoint"], e["method"]))
 
 
 def endpoints_of(app):
-    """Una còpia nova (la cadena pot modificar la llista que rep)."""
+    """A new copy (the chain may modify the list it receives)."""
     return copy.deepcopy(ENDPOINTS[app])

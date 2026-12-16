@@ -1,36 +1,36 @@
-"""El banc de fidelitat (encàrrec T-FID): la simulació reprodueix el comportament del log, sigui quin sigui el log?
+"""The fidelity bench (T-FID brief): does the simulation reproduce the behaviour of the log, whatever the log is?
 
     python -m bench.fidelitat --log L --contra eco|bankapp --runs N --split 0.7 --seed 0 --out DIR \\
         [--plan-args="--session"] [--duration 300] [--sostre 20] [--bankapp-jar app.jar | --bankapp-build]
 
-S'executa des de src/2-processing. Fa això:
-1. Parteix el log per sessions (bench/particio.py): el `--split` (70 %) per entrenar i la resta per comparar.
-2. Entrena 3 plans amb la part d'entrenament: l'INGENU (bench/ingenu.py), SENSE IA (main.py --sin-ia) i
-   AMB IA (main.py per defecte, STORM amb la capa). `--plan-args` s'afegeix a tots tres (p. ej. --session).
-   `--ignorar` treu de la comparació peticions que cap pla no fa (p. ej. un inici de sessió que no és
-   /api/sessions, si es corre sense --session contra l'eco).
-   Tots tres corren amb els mateixos usuaris (els del pla de STORM, -Jvusers) i la mateixa durada.
-   `--curva-horaria` passa a tots tres `curva_horaria=1` i `rampup=0` (com l'escenari «habitual» del
-   laboratori): només el pla amb IA porta la corba, i sense aquesta opció la forma al llarg del temps del
-   pla amb IA es mesura amb el pic constant.
-3. Els passa `--runs` vegades contra l'eco o contra la bankapp, alternant l'ordre (a cada execució el
-   primer passa a l'últim: A B C, B C A, C A B...), i compara el trànsit de cada execució amb la part
-   que cap pla no ha vist.
-   - Eco: el pla instrumentat (bench.run.instrument) contra el servidor eco, que escriu el que rep.
-   - Bankapp: el pla tal qual contra una bankapp nova a cada execució; la fidelitat es calcula amb el log
-     que escriu la mateixa bankapp (`<carpeta>/logs/bankapp.jsonl`), i a més se'n dona el % de 2xx del .jtl.
-4. El sostre: `--sostre` particions 50/50 a l'atzar (llavors seed, seed+1...), sense JMeter; per a cada
-   dimensió, la distància entre les dues meitats, amb la mitjana i l'interval.
-   El PERFECTE: el sostre a la mida de la comparació de debò (verificador del T-FID). Les meitats tenen
-   moltes més sessions que una execució de JMeter, i amb poques sessions les distàncies pugen per pur
-   atzar. El perfecte fa de generador perfecte: `--sostre` vegades, n sessions reals de la part
-   d'entrenament, triades a l'atzar, contra la part de prova; n = la mediana de sessions que ha generat el
-   pla amb IA (o `--perfecte-sessions`). El semàfor es mesura contra el més alt dels dos.
-5. Escriu `resum.json`, `execucions.json` i l'informe HTML (bench/informe_fidelitat.py) a `--out`.
+It is run from src/2-processing. It does this:
+1. Splits the log by sessions (bench/particio.py): the `--split` (70 %) to train and the rest to compare.
+2. Trains 3 plans with the training part: the NAIVE one (bench/ingenu.py), WITHOUT AI (main.py --sin-ia) and
+   WITH AI (main.py by default, STORM with the layer). `--plan-args` is added to all three (e.g. --session).
+   `--ignorar` removes from the comparison requests that no plan makes (e.g. a session start that is not
+   /api/sessions, if it is run without --session against the echo server).
+   All three run with the same users (those of the STORM plan, -Jvusers) and the same duration.
+   `--curva-horaria` passes `curva_horaria=1` and `rampup=0` to all three (like the lab's «habitual»
+   scenario): only the plan with AI carries the curve, and without this option the shape over time of the
+   plan with AI is measured with the constant peak.
+3. Runs them `--runs` times against the echo server or against the bankapp, alternating the order (in each run the
+   first goes to the end: A B C, B C A, C A B...), and compares the traffic of each run with the part
+   no plan has seen.
+   - Echo: the instrumented plan (bench.run.instrument) against the echo server, which writes what it receives.
+   - Bankapp: the plan as is against a new bankapp in each run; fidelity is computed with the log
+     the bankapp itself writes (`<folder>/logs/bankapp.jsonl`), and the % of 2xx of the .jtl is also given.
+4. The ceiling: `--sostre` random 50/50 splits (seeds seed, seed+1...), without JMeter; for each
+   dimension, the distance between the two halves, with the mean and the interval.
+   The PERFECT one: the ceiling at the size of the real comparison (T-FID verifier). The halves have
+   many more sessions than a JMeter run, and with few sessions the distances go up by pure
+   chance. The perfect one acts as a perfect generator: `--sostre` times, n real sessions of the training
+   part, picked at random, against the test part; n = the median of the sessions the plan with AI has
+   generated (or `--perfecte-sessions`). The traffic light is measured against the higher of the two.
+5. Writes `resum.json`, `execucions.json` and the HTML report (bench/informe_fidelitat.py) to `--out`.
 
-Contra l'eco, al costat de cada resultat surt el % de respostes no 2xx de l'original, amb la nota ECO_NOTE.
-Els ports, del rang PORTS (el del taller T-FID). JMeter es crida tal qual: el torn (eines/torn_jmeter.sh) el
-posa qui llança aquesta ordre.
+Against the echo server, next to each result the % of non-2xx responses of the original appears, with the note ECO_NOTE.
+The ports, from the PORTS range (that of the T-FID workshop). JMeter is called as is: the turn (eines/torn_jmeter.sh) is
+set by whoever launches this command.
 """
 import argparse
 import json
@@ -50,32 +50,32 @@ from bench.run import ROOT, acceptance_run, fidelity_run, generate_plan, instrum
 
 PORTS = range(8190, 8200)
 LABELS = ("ingenu", "sense_ia", "amb_ia")
-NAMES = {"ingenu": "Ingenu", "sense_ia": "Sense IA", "amb_ia": "Amb IA", "sostre": "Sostre",
-         "perfecte": "Perfecte (n sessions reals)"}
-HEALTH = "GET /actuator/health"   # la bankapp el registra: és la petició de salut de bench.bankapp, no trànsit
+NAMES = {"ingenu": "Naive", "sense_ia": "Without AI", "amb_ia": "With AI", "sostre": "Ceiling",
+         "perfecte": "Perfect (n real sessions)"}
+HEALTH = "GET /actuator/health"   # the bankapp logs it: it is bench.bankapp's health request, not traffic
 
-ECO_NOTE = ("el eco solo es válido si el original es 2xx; las transiciones por código (`status_transitions`) "
-            "no se ejercitan")
+ECO_NOTE = ("the echo server is only valid if the original is 2xx; the transitions by code (`status_transitions`) "
+            "are not exercised")
 
-PREDICTION = ("Predicció, escrita abans de mesurar (pla del 04-12, secció F): ingenu → sense IA → amb IA, "
-              "cada cop més a prop del sostre. És a dir, a cada dimensió, la distància de l'ingenu és la més "
-              "gran, la de sense IA més petita, la d'amb IA més petita encara, i cap baixa del sostre (dues "
-              "meitats del mateix log) més enllà del soroll.")
+PREDICTION = ("Prediction, written before measuring (plan of 04-12, section F): naive → without AI → with AI, "
+              "each one closer to the ceiling. That is, in each dimension, the distance of the naive one is the "
+              "largest, that of without AI smaller, that of with AI smaller still, and none goes below the ceiling (two "
+              "halves of the same log) beyond the noise.")
 
-# Les dimensions de la taula semàfor: (clau, nom, camí dins del resultat d'una execució). 0 = idèntic.
+# The dimensions of the traffic light table: (key, name, path inside the result of a run). 0 = identical.
 DIMENSIONS = [
     ("endpoint_js", "Endpoints (JS)", ("fidelity", "endpoint_js")),
-    ("sequence_js", "Bigrames (JS)", ("fidelity", "sequence_js")),
-    ("first_request_js", "Primera petició (JS)", ("fidelity", "first_request_js")),
-    ("visit_types_js", "Tipus de visita (JS)", ("fidelity", "visit_types", "js")),
+    ("sequence_js", "Bigrams (JS)", ("fidelity", "sequence_js")),
+    ("first_request_js", "First request (JS)", ("fidelity", "first_request_js")),
+    ("visit_types_js", "Visit type (JS)", ("fidelity", "visit_types", "js")),
     ("pauses_ks", "Pauses (KS)", ("fidelity", "pauses", "ks")),
-    ("session_length_ks", "Llargada de la visita (KS)", ("fidelity", "session_length", "ks")),
-    ("session_duration_ks", "Durada de la visita (KS)", ("fidelity", "session_duration", "ks")),
-    ("hourly_js", "Forma al llarg del temps (JS)", ("fidelity", "hourly_js")),
-    ("body_quantiles", "Quantils dels bodies", ("fidelity", "body_quantiles", "mean")),
-    ("pct_2xx_gap", "% de 2xx (diferència, punts)", ("fidelity", "pct_2xx_gap")),
+    ("session_length_ks", "Visit length (KS)", ("fidelity", "session_length", "ks")),
+    ("session_duration_ks", "Visit duration (KS)", ("fidelity", "session_duration", "ks")),
+    ("hourly_js", "Shape over time (JS)", ("fidelity", "hourly_js")),
+    ("body_quantiles", "Body quantiles", ("fidelity", "body_quantiles", "mean")),
+    ("pct_2xx_gap", "% of 2xx (difference, points)", ("fidelity", "pct_2xx_gap")),
 ]
-# Altres xifres que es resumeixen (no són distàncies)
+# Other figures that are summarised (they are not distances)
 EXTRA = [
     ("pauses_wasserstein_s", ("fidelity", "pauses", "wasserstein")),
     ("session_duration_wasserstein_s", ("fidelity", "session_duration", "wasserstein")),
@@ -88,7 +88,7 @@ EXTRA = [
 
 
 def port_in_range(ports=PORTS):
-    """El primer port lliure del rang."""
+    """The first free port of the range."""
     for port in ports:
         with socket.socket() as s:
             try:
@@ -96,11 +96,11 @@ def port_in_range(ports=PORTS):
             except OSError:
                 continue
             return port
-    raise RuntimeError(f"cap port lliure entre {ports.start} i {ports.stop - 1}")
+    raise RuntimeError(f"no free port between {ports.start} and {ports.stop - 1}")
 
 
 def plan_vusers(plan):
-    """Els usuaris per defecte del .jmx: ${__P(vusers,N)}."""
+    """The default users of the .jmx: ${__P(vusers,N)}."""
     text = Path(plan).read_text(encoding="utf-8")
     marker = "${__P(vusers,"
     start = text.index(marker) + len(marker)
@@ -108,7 +108,7 @@ def plan_vusers(plan):
 
 
 def machine():
-    """Les condicions de la màquina (sense res personal)."""
+    """The machine conditions (nothing personal)."""
     info = {"hora_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sistema": platform.platform(), "cpu": os.cpu_count(), "python": platform.python_version()}
     try:
@@ -124,13 +124,13 @@ def machine():
         try:
             from importlib.metadata import version
             info[package] = version(package)
-        except Exception:   # noqa: BLE001 — només és informació
+        except Exception:   # noqa: BLE001 — it is only information
             info[package] = None
     return info
 
 
 def with_gap(result):
-    """Afegeix la diferència de % de 2xx (en punts) entre el trànsit generat i l'original."""
+    """Adds the difference in % of 2xx (in points) between the generated traffic and the original."""
     fid = result.get("fidelity")
     if fid is not None:
         fid["pct_2xx_gap"] = abs(fid["pct_2xx_generated"] - fid["pct_2xx_original"])
@@ -138,7 +138,7 @@ def with_gap(result):
 
 
 def ceiling(log, fraction_runs, seed, ignore, folder):
-    """El sostre: `fraction_runs` particions 50/50, i la fidelitat entre les dues meitats de cadascuna."""
+    """The ceiling: `fraction_runs` 50/50 splits, and the fidelity between the two halves of each one."""
     from log_parser.parser import parse_logs
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -150,14 +150,14 @@ def ceiling(log, fraction_runs, seed, ignore, folder):
         types = metrics.VisitTypes(metrics.requests(df_a, ignore))
         results.append(with_gap({"seed": seed + i,
                                  "fidelity": metrics.fidelity(df_a, df_b, None, ignore, types)}))
-        print(f"sostre {i + 1}/{fraction_runs}: fet", flush=True)
+        print(f"ceiling {i + 1}/{fraction_runs}: done", flush=True)
     a.unlink()
     b.unlink()
     return results
 
 
 def perfect(train_df, test_df, sessions_n, repeats, seed, ignore, types):
-    """El generador perfecte: `repeats` vegades, `sessions_n` sessions reals de l'entrenament contra la prova."""
+    """The perfect generator: `repeats` times, `sessions_n` real sessions of the training part against the test part."""
     import numpy as np
 
     train = metrics.requests(train_df, ignore).dropna(subset=["session_id"])
@@ -197,7 +197,7 @@ def one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
     plan = Path(plans[label]["jmx"])
     if opts.contra == "eco":
         bench_plan = plan.with_name(plan.stem + "_banc.jmx")
-        instrument(plan, bench_plan)   # sempre: en una carpeta reaprofitada, el d'abans pot ser d'un altre pla
+        instrument(plan, bench_plan)   # always: in a reused folder, the previous one may be from another plan
         fid = fidelity_run(bench_plan, Path(opts.log).resolve(), plan_options(opts.plan_args_list),
                            folder, properties, test_df, port=port_in_range(), visit_types=types,
                            ignore=ignore)
@@ -206,7 +206,7 @@ def one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
         acceptance = acceptance_run(plan, jar, folder, properties, port=port_in_range())
         log = folder / "logs" / "bankapp.jsonl"
         if not log.exists() or log.stat().st_size == 0:
-            raise RuntimeError(f"la bankapp no ha escrit cap log a {log}")
+            raise RuntimeError(f"the bankapp has not written any log to {log}")
         generated = parse_logs(str(log))
         jtl = jmeter.read_jtl(folder / "acceptacio.jtl")
         result = {"fidelity": metrics.fidelity(test_df, generated, jtl, ignore, types),
@@ -221,27 +221,27 @@ def one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m bench.fidelitat", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--log", required=True, help="el log (camí absolut o relatiu a src/2-processing)")
+    parser.add_argument("--log", required=True, help="the log (absolute path or relative to src/2-processing)")
     parser.add_argument("--contra", choices=["eco", "bankapp"], required=True)
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--split", type=float, default=0.7, help="la part per entrenar (la resta, per comparar)")
+    parser.add_argument("--split", type=float, default=0.7, help="the part to train (the rest, to compare)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--plan-args", default="", help="més arguments de main.py per als 3 plans, amb = (p. ej. --plan-args=--session)")
+    parser.add_argument("--plan-args", default="", help="more main.py arguments for the 3 plans, with = (e.g. --plan-args=--session)")
     parser.add_argument("--ignorar", action="append", default=[],
-                        help="una petició que no compta, p. ej. \"POST /api/login\" (es pot repetir). Les d'inici i "
-                             "final de sessió de --session ja no compten")
-    parser.add_argument("--duration", type=int, default=300, help="segons de cada execució de JMeter")
-    parser.add_argument("--prop", action="append", default=[], help="més propietats de JMeter, p. ej. rampup=10")
+                        help="a request that does not count, e.g. \"POST /api/login\" (it can be repeated). The session start "
+                             "and end ones of --session already do not count")
+    parser.add_argument("--duration", type=int, default=300, help="seconds of each JMeter run")
+    parser.add_argument("--prop", action="append", default=[], help="more JMeter properties, e.g. rampup=10")
     parser.add_argument("--sostre", type=int, default=20,
-                        help="quantes particions 50/50 per al sostre, i quantes mostres per al perfecte (0 = cap)")
+                        help="how many 50/50 splits for the ceiling, and how many samples for the perfect one (0 = none)")
     parser.add_argument("--perfecte-sessions", type=int,
-                        help="sessions de cada mostra del perfecte (per defecte, la mediana de les del pla amb IA)")
+                        help="sessions of each sample of the perfect one (by default, the median of those of the plan with AI)")
     parser.add_argument("--curva-horaria", action="store_true",
-                        help="curva_horaria=1 i rampup=0 per als tres plans (la corba del pla amb IA, encesa)")
-    parser.add_argument("--bankapp-jar", help="el .jar de la bankapp (--contra bankapp)")
+                        help="curva_horaria=1 and rampup=0 for the three plans (the curve of the plan with AI, on)")
+    parser.add_argument("--bankapp-jar", help="the bankapp .jar (--contra bankapp)")
     parser.add_argument("--bankapp-build", action="store_true",
-                        help="treure la bankapp d'origin/develop amb git archive i compilar-la (--contra bankapp)")
+                        help="extract the bankapp from origin/develop with git archive and build it (--contra bankapp)")
     opts = parser.parse_args(argv)
     opts.plan_args_list = shlex.split(opts.plan_args)
     log = Path(opts.log) if Path(opts.log).is_absolute() else ROOT / opts.log
@@ -257,7 +257,7 @@ def main(argv=None):
             directory, _ = bankapp.extract(out)
             jar = bankapp.build(directory)
         else:
-            parser.error("--contra bankapp necessita --bankapp-jar o --bankapp-build")
+            parser.error("--contra bankapp needs --bankapp-jar or --bankapp-build")
 
     from log_parser.parser import parse_logs
 
@@ -298,7 +298,7 @@ def main(argv=None):
         results = {"order": order}
         for label in order:
             results[label] = one_run(label, plans, opts, out, r, properties, test_df, ignore, types, jar)
-            print(f"execució {r + 1}/{opts.runs} pla {label}: fet", flush=True)
+            print(f"run {r + 1}/{opts.runs} plan {label}: done", flush=True)
         runs.append(results)
         (out / "execucions.json").write_text(json.dumps(runs, indent=1, default=str), encoding="utf-8")
 
@@ -325,7 +325,7 @@ def main(argv=None):
 
     from bench import informe_fidelitat
     html = informe_fidelitat.write(report, out / "informe_fidelitat.html")
-    print(f"Resultats a {out} (resum.json, {html.name})")
+    print(f"Results in {out} (resum.json, {html.name})")
     return report
 
 

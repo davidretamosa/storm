@@ -1,76 +1,76 @@
-# Laboratorio de carga con Docker Compose
+# Load lab with Docker Compose
 
-La versión más sencilla del laboratorio: todo corre en el propio ordenador con Docker Compose.
-JMeter lanza peticiones contra una app de prueba, InfluxDB guarda los resultados, Prometheus y
-cAdvisor miden la CPU y la memoria, y Grafana lo enseña todo.
+The simplest version of the lab: everything runs on your own computer with Docker Compose.
+JMeter sends requests to a test app, InfluxDB stores the results, Prometheus and
+cAdvisor measure CPU and memory, and Grafana shows it all.
 
 ```
-JMeter ──peticiones HTTP──▶ app
-  └──métricas de la prueba──▶ InfluxDB ──┐
-cAdvisor ──▶ Prometheus ─────────────────┴──▶ Grafana
+JMeter ──HTTP requests──▶ app
+  └──test metrics──▶ InfluxDB ──┐
+cAdvisor ──▶ Prometheus ────────┴──▶ Grafana
 ```
 
-Es también la **base del laboratorio de Kubernetes** (`../k8s`): reutiliza de aquí la app,
-la imagen de JMeter, el `plan.jmx` y la configuración de Grafana.
+It is also the **base of the Kubernetes lab** (`../k8s`): it reuses the app,
+the JMeter image, the `plan.jmx` and the Grafana configuration from here.
 
-## Requisitos
+## Requirements
 
-Docker Desktop abierto y en marcha.
+Docker Desktop open and running.
 
-## Uso
+## Usage
 
-Desde esta carpeta (`src/3-execution/lab-jmeter`):
+From this folder (`src/3-execution/lab-jmeter`):
 
 ```bash
-docker compose up -d --build          # levanta app, InfluxDB, Prometheus, cAdvisor y Grafana
-docker compose run --rm jmeter        # lanza la prueba (20 usuarios, 100 vueltas cada uno)
-docker compose stop                   # lo apaga sin borrar nada (docker compose start para volver)
+docker compose up -d --build          # starts the app, InfluxDB, Prometheus, cAdvisor and Grafana
+docker compose run --rm jmeter        # runs the test (20 users, 100 loops each)
+docker compose stop                   # stops it without deleting anything (docker compose start to resume)
 ```
 
-| Servicio   | URL |
+| Service    | URL |
 |------------|-----|
 | App        | http://localhost:8080/hello |
 | Grafana    | http://localhost:3000/d/lab-jmeter/lab-jmeter (admin / admin) |
 | Prometheus | http://localhost:9090 |
 | cAdvisor   | http://localhost:8081 |
 
-Los resultados de la última prueba quedan en `resultados/resultados.jtl` (se sobrescriben en
-cada prueba).
+The results of the last test are kept in `resultados/resultados.jtl` (overwritten on
+every test).
 
-### Cambiar la carga
+### Changing the load
 
-El `plan.jmx` acepta las mismas propiedades que el laboratorio de Kubernetes. Por ejemplo,
-80 usuarios durante 2 minutos:
+`plan.jmx` accepts the same properties as the Kubernetes lab. For example,
+80 users for 2 minutes:
 
 ```bash
 docker compose run --rm jmeter -n -t /test/plan.jmx -l /resultados/resultados.jtl -f -Jvusers=80 -Jrampup=10 -Jduration=120 -Jloops=-1
 ```
 
-| Propiedad | Qué es | Por defecto |
+| Property | What it is | Default |
 |---|---|---|
-| `vusers` | usuarios simultáneos | 20 |
-| `rampup` | segundos para llegar a todos los usuarios | 30 |
-| `duration` | duración máxima en segundos | 86400 (sin límite práctico) |
-| `loops` | vueltas por usuario (`-1` = sin límite, hasta `duration`) | 100 |
-| `host`, `port` | app objetivo | `app`, `8080` |
+| `vusers` | concurrent users | 20 |
+| `rampup` | seconds to reach all users | 30 |
+| `duration` | maximum duration in seconds | 86400 (no practical limit) |
+| `loops` | loops per user (`-1` = unlimited, until `duration`) | 100 |
+| `host`, `port` | target app | `app`, `8080` |
 
-## Qué hay en cada carpeta
+## What is in each folder
 
-| Carpeta / fichero | Qué es |
+| Folder / file | What it is |
 |---|---|
-| `app/` | App de prueba: `App.java` con dos endpoints (`/hello` responde al momento, `/slow` tarda 300 ms) y su `app.jar` |
-| `jmeter/` | Imagen de JMeter 5.6.3 y el plan de prueba `plan.jmx` |
-| `prometheus/` | Configuración de Prometheus (lee cAdvisor) |
-| `grafana/provisioning/` | Datasources y dashboard "Lab JMeter", cargados al arrancar Grafana |
-| `docker-compose.yml` | Todos los servicios; JMeter solo arranca con `docker compose run` |
+| `app/` | Test app: `App.java` with two endpoints (`/hello` answers immediately, `/slow` takes 300 ms) and its `app.jar` |
+| `jmeter/` | JMeter 5.6.3 image and the `plan.jmx` test plan |
+| `prometheus/` | Prometheus configuration (reads cAdvisor) |
+| `grafana/provisioning/` | Datasources and the "Lab JMeter" dashboard, loaded when Grafana starts |
+| `docker-compose.yml` | All the services; JMeter only starts with `docker compose run` |
 
-## Limitaciones conocidas
+## Known limitations
 
-- **CPU y memoria de Docker entero, no de cada contenedor**: con Docker Desktop, cAdvisor
-  v0.49.1 no distingue contenedores. El laboratorio de Kubernetes sí da los datos por pod.
-- **Puerto 8081 (cAdvisor)**: si otro programa lo usa, cAdvisor no arranca. Se puede cambiar solo
-  en tu equipo con un `docker-compose.override.yml` junto al `docker-compose.yml` (no lo subas a git):
+- **CPU and memory of Docker as a whole, not per container**: with Docker Desktop, cAdvisor
+  v0.49.1 cannot tell containers apart. The Kubernetes lab does give per-pod data.
+- **Port 8081 (cAdvisor)**: if another program uses it, cAdvisor does not start. You can change it only
+  on your machine with a `docker-compose.override.yml` next to `docker-compose.yml` (do not commit it):
   `services: { cadvisor: { ports: !override ["8088:8080"] } }`.
-- **Sin veredicto ni histórico de pruebas**: para criterios de aprobado, escenarios y resultados
-  guardados por prueba, usa el laboratorio de Kubernetes (`../k8s`).
-- **Contraseñas por defecto** (Grafana admin/admin, InfluxDB sin contraseña): solo para uso local.
+- **No verdict or test history**: for pass criteria, scenarios and results
+  saved per test, use the Kubernetes lab (`../k8s`).
+- **Default passwords** (Grafana admin/admin, InfluxDB without a password): local use only.

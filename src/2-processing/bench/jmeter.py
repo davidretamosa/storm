@@ -1,4 +1,4 @@
-"""Llança JMeter (mode -n, sense GUI) i llegeix el .jtl."""
+"""Launches JMeter (-n mode, without GUI) and reads the .jtl."""
 import os
 import subprocess
 from pathlib import Path
@@ -7,7 +7,7 @@ import pandas as pd
 
 DEFAULT_JMETER = Path.home() / "jmeter/apache-jmeter-5.6.3/bin/jmeter"
 
-# El .jtl en CSV amb el que cal per a les mètriques (allThreads = fils actius de tota la prova)
+# The .jtl as CSV with what the metrics need (allThreads = active threads of the whole test)
 JTL_PROPERTIES = {
     "jmeter.save.saveservice.output_format": "csv",
     "jmeter.save.saveservice.timestamp_format": "ms",
@@ -25,7 +25,7 @@ def jmeter_binary():
 
 
 def run(plan, jtl, log, properties=None, jmeter=None):
-    """jmeter -n -t plan -l jtl -j log -J<clau>=<valor>... ; torna el codi de sortida i la sortida."""
+    """jmeter -n -t plan -l jtl -j log -J<key>=<value>... ; returns the exit code and the output."""
     command = [str(jmeter or jmeter_binary()), "-n", "-t", str(plan), "-l", str(jtl), "-j", str(log)]
     command += [f"-J{key}={value}" for key, value in (properties or {}).items()]
     command += [f"-J{key}={value}" for key, value in JTL_PROPERTIES.items()]

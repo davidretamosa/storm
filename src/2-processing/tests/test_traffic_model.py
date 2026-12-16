@@ -23,7 +23,7 @@ def test_markov_without_sessions():
 
     model = build_markov_model(df)
 
-    # Sin sesiones, se utilizan las frecuencias globales.
+    # Without sessions, the global frequencies are used.
     assert model["start"] == {
         "GET /a": 0.75,
         "GET /b": 0.25,
@@ -31,8 +31,8 @@ def test_markov_without_sessions():
 
     assert model["states"] == ["GET /a", "GET /b"]
 
-    # Las transiciones son estimadas, no observadas.
-    # Se utiliza una probabilidad de END constante del 10%.
+    # The transitions are estimated, not observed.
+    # A constant END probability of 10% is used.
     for state in model["states"]:
         assert model["transitions"][state] == pytest.approx({
             "GET /a": 0.675,
@@ -42,7 +42,7 @@ def test_markov_without_sessions():
 
 def test_model_has_start_and_end(log_file):
     model = build_markov_model(parse_logs(log_file))
-    # Las dos sesiones empiezan por users y terminan en transfers
+    # Both sessions start with users and end in transfers
     assert model["start"] == {"GET /api/users/{id}": 1.0}
     assert model["transitions"]["POST /api/transfers"] == {END: 1.0}
     assert model["states"] == ["GET /api/accounts/{id}", "GET /api/users/{id}", "POST /api/transfers"]
@@ -65,8 +65,8 @@ def test_model_prunes_and_renormalizes():
 def test_think_times_per_transition(log_file):
     think = build_think_times(parse_logs(log_file), samples=5)
 
-    # Los timestamps corresponden al final de las peticiones.
-    # La pausa descuenta la duración de la petición siguiente.
+    # The timestamps correspond to the end of the requests.
+    # The pause subtracts the duration of the next request.
 
     assert think["GET /api/users/{id}"]["GET /api/accounts/{id}"] == [1988] * 5
 
@@ -87,7 +87,7 @@ def test_think_times_are_capped():
 
 def test_scaling(log_file):
     profile = predict_traffic_scale(parse_logs(log_file))
-    # sesiones a (09:00:01-05) y b (09:00:02-04) coinciden en el tiempo: pico = 2
+    # sessions a (09:00:01-05) and b (09:00:02-04) overlap in time: peak = 2
     assert profile == {"vusers": 2, "ramp_up_seconds": 60, "duration_seconds": 300}
 
 
@@ -96,7 +96,7 @@ def test_peak_concurrency_not_total_sessions():
     from traffic_model.scaling import peak_concurrent_sessions
 
     times = pd.to_datetime
-    # 3 sesiones una detrás de otra (nunca coinciden) + 2 que coinciden entre ellas
+    # 3 sessions one after another (they never overlap) + 2 that overlap with each other
     df = pd.DataFrame({
         "session_id": ["a", "a", "b", "b", "c", "c", "d", "d", "e", "e"],
         "timestamp": times([
@@ -104,11 +104,11 @@ def test_peak_concurrency_not_total_sessions():
             "2026-10-01T10:00:00", "2026-10-01T10:01:00",   # b
             "2026-10-01T11:00:00", "2026-10-01T11:01:00",   # c
             "2026-10-01T12:00:00", "2026-10-01T12:05:00",   # d  ┐ abiertas
-            "2026-10-01T12:01:00", "2026-10-01T12:02:00",   # e  ┘ a la vez
+            "2026-10-01T12:01:00", "2026-10-01T12:02:00",   # e  ┘ at the same time
         ]),
     })
-    assert peak_concurrent_sessions(df) == 2               # 5 sesiones en total, pero como mucho 2 a la vez
-    assert predict_traffic_scale(df)["vusers"] == 2        # el pico real
+    assert peak_concurrent_sessions(df) == 2               # 5 sessions in total, but at most 2 at the same time
+    assert predict_traffic_scale(df)["vusers"] == 2        # the real peak
 
 
 def test_single_request_sessions_count():
@@ -435,7 +435,7 @@ def test_status_transitions_min_probability():
         "GET /api/b": 1.0
     }
 
-    # Sin umbral se conservan las probabilidades originales
+    # Without a threshold the original probabilities are kept
     model = build_markov_model(df, min_probability=0.0)
 
     assert model["status_transitions"]["GET /api/a"]["200"] == {
@@ -508,13 +508,13 @@ def test_default_pauses_for_status_transitions():
         default_pause_ms=[1000, 2000]
     )
 
-    # Conservar las pausas aprendidas.
+    # Keep the learned pauses.
     assert result["GET /api/a"]["GET /api/b"] == [750]
 
-    # Añadir pausas a las transiciones condicionadas.
+    # Add pauses to the conditioned transitions.
     assert result["GET /api/a"]["GET /api/c"] == [1000, 2000]
 
-    # No añadir pausas para finalizar sesiones.
+    # Do not add pauses to end sessions.
     assert "END" not in result["GET /api/a"]
 
 def test_think_time_infinite_duration():
@@ -536,5 +536,5 @@ def test_think_time_infinite_duration():
 
     result = build_think_times(df, samples=1)
 
-    # Una duración infinita no debe eliminar la pausa.
+    # An infinite duration must not remove the pause.
     assert result["GET /api/a"]["GET /api/b"] == [2000]

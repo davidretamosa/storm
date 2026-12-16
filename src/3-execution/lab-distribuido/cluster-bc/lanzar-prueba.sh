@@ -1,28 +1,28 @@
 #!/bin/sh
-# Lanza una prueba de carga (Job de JMeter) y muestra su salida en directo.
-# Uso, en pcb desde lab-distribuido/cluster-bc:
-#   ./lanzar-prueba.sh [escenario] [externo] [--workers N] [--host IP] [--puerto N]
-#   escenario: humo (por defecto), normal, pico, estres... (escenarios/*.properties)
-#   objetivo:  externo  (el único) la app de PC A, fuera de este clúster, con el plan de
-#                       2-processing (./cargar-plan.sh); JMeter recibe host y port
-#   --host IP     dónde está la app (por defecto 192.168.10.1, PC A)
-#   --puerto N    su puerto (por defecto 30081, el NodePort de la bankapp en PC A)
-#   --workers N  prueba distribuida: Kubernetes arranca N workers de JMeter (jmeter-workers.yaml),
-#                la carga se reparte entre ellos y al terminar se vuelven a apagar.
-#                Sin la opción, un solo pod de JMeter genera toda la carga (como siempre).
-#                Los recursos de cada worker se eligen con ./desplegar.sh --worker-ram/--worker-cpu;
-#                antes de arrancar se comprueba que caben N (./nodos.sh) y se muestra en qué nodo va cada uno.
-#   --mode M     ramp (por defecto): el escenario de escenarios/*.properties
-#                steps: carga por escalones (Step Load, ../../scenario_generator). El escenario es el
-#                perfil (gentle, standard, fast o custom) y la configuración sale de
-#                steps-output/steps.properties (la escribe el menú: python3 -m scenario_generator.menu)
+# Launches a load test (JMeter Job) and shows its output live.
+# Usage, on pcb from lab-distribuido/cluster-bc:
+#   ./lanzar-prueba.sh [scenario] [externo] [--workers N] [--host IP] [--puerto N]
+#   scenario: humo (smoke, default), normal, pico, estres... (escenarios/*.properties)
+#   target:    externo  (the only one) the PC A app, outside this cluster, with the
+#                       2-processing plan (./cargar-plan.sh); JMeter receives host and port
+#   --host IP     where the app is (default 192.168.10.1, PC A)
+#   --puerto N    its port (default 30081, the bankapp NodePort on PC A)
+#   --workers N  distributed test: Kubernetes starts N JMeter workers (jmeter-workers.yaml),
+#                the load is split among them and they are shut down again at the end.
+#                Without the option, a single JMeter pod generates all the load (as always).
+#                Each worker's resources are chosen with ./desplegar.sh --worker-ram/--worker-cpu;
+#                before starting it checks that N fit (./nodos.sh) and shows which node each one runs on.
+#   --mode M     ramp (default): the scenario from escenarios/*.properties
+#                steps: step load (Step Load, ../../scenario_generator). The scenario is the
+#                profile (gentle, standard, fast or custom) and the configuration comes from
+#                steps-output/steps.properties (written by the menu: python3 -m scenario_generator.menu)
 set -e
 cd "$(dirname "$0")"
-# En Git Bash (Windows) evita que rutas como pod:/resultados se conviertan a rutas de Windows
+# In Git Bash (Windows) stops paths like pod:/resultados from being converted to Windows paths
 export MSYS_NO_PATHCONV=1
 NS=lab-jmeter
 
-# Argumentos: escenario y objetivo por posición; --workers N en cualquier sitio
+# Arguments: scenario and target by position; --workers N anywhere
 NUM_WORKERS=0
 LOAD_MODE=ramp
 HOST=192.168.10.1
@@ -46,11 +46,11 @@ case "$NUM_WORKERS" in
   ''|*[!0-9]*) echo "--workers needs a number (0 = no workers)"; exit 1 ;;
 esac
 
-# Generador de escalones (Step Load): en el repo está en src/3-execution/scenario_generator,
-# dos carpetas por encima de esta. En pcb hay que copiarlo igual: junto a lab-distribuido.
+# Step generator (Step Load): in the repo it is in src/3-execution/scenario_generator,
+# two folders above this one. On pcb it must be copied the same way: next to lab-distribuido.
 GENERADOR_DIR="$(cd ../.. && pwd)"
 STEP_CONFIG="steps-output/steps.properties"
-# Servicio de parada (parada.yaml): NodePort 30082 del nodo controller (pcb)
+# Stop service (parada.yaml): NodePort 30082 of the controller node (pcb)
 export STORM_PARADA_URL="${STORM_PARADA_URL:-http://192.168.10.2:30082}"
 
 case "$LOAD_MODE" in
@@ -72,8 +72,8 @@ case "$LOAD_MODE" in
   *) echo "Unknown mode '$LOAD_MODE': use ramp or steps"; exit 1 ;;
 esac
 
-# Plan (ConfigMap) y criterios de aprobado. La app no está en este clúster: está en PC A
-# (host y puerto de arriba), así que no se busca su Service como en k8s/.
+# Plan (ConfigMap) and pass criteria. The app is not in this cluster: it is on PC A
+# (host and port above), so its Service is not looked up as in k8s/.
 case "$OBJETIVO" in
   externo) PLAN=jmeter-plan-storm; CRITERIOS=objetivo
            if ! kubectl -n "$NS" get configmap jmeter-plan-storm >/dev/null 2>&1; then
@@ -82,7 +82,7 @@ case "$OBJETIVO" in
            fi ;;
   *)       echo "Unknown target '$OBJETIVO': the distributed lab only has externo"; exit 1 ;;
 esac
-# ¿Responde la app de PC A? Si no, la prueba solo daría errores
+# Does the PC A app respond? If not, the test would only give errors
 if command -v curl >/dev/null; then
   CODIGO=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://$HOST:$PUERTO/actuator/health/readiness" || true)
   if [ "$CODIGO" != 200 ]; then
@@ -93,12 +93,12 @@ if command -v curl >/dev/null; then
 fi
 echo "PC A app: http://$HOST:$PUERTO (responding)"
 
-# Criterios de aprobado (MAX_ERRORES_PCT y MAX_P95_MS)
+# Pass criteria (MAX_ERRORES_PCT and MAX_P95_MS)
 . "criterios/$CRITERIOS.properties"
 
-# Escalones: los criterios salen de steps.properties, el Job usa escenarios/normal.properties solo
-# para las propiedades auxiliares (los usuarios los pone el plan generado) y antes de la prueba
-# se configura la autoparada del servicio de parada con esos mismos límites.
+# Steps: the criteria come from steps.properties, the Job uses escenarios/normal.properties only
+# for the auxiliary properties (the users are set by the generated plan) and before the test
+# the stop service's autostop is configured with those same limits.
 JOB_ESCENARIO="$ESCENARIO"
 if [ "$LOAD_MODE" = steps ]; then
   JOB_ESCENARIO=normal
@@ -111,17 +111,17 @@ if [ "$LOAD_MODE" = steps ]; then
   }
 fi
 
-# Cada prueba guarda sus resultados en su propia carpeta
+# Each test saves its results in its own folder
 ID="$ESCENARIO-$OBJETIVO-$(date +%Y%m%d-%H%M%S)"
 
-# Prueba distribuida: se piden N workers a Kubernetes y se espera a que estén listos
+# Distributed test: N workers are requested from Kubernetes and we wait until they are ready
 WORKERS=""
 if [ "$NUM_WORKERS" -gt 0 ]; then
   if ! kubectl -n "$NS" get deploy jmeter-worker >/dev/null 2>&1; then
     echo "The workers are not deployed: ./desplegar.sh"
     exit 1
   fi
-  # No tiene sentido tener más workers que usuarios (cada worker lleva al menos uno)
+  # It makes no sense to have more workers than users (each worker gets at least one)
   if [ "$LOAD_MODE" = steps ]; then
     VUSERS=$(sed -n 's/^max_virtual_users=//p' "$STEP_CONFIG" | tr -d '\r ')
   else
@@ -132,9 +132,9 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     NUM_WORKERS=$VUSERS
   fi
   ID="$ESCENARIO-$OBJETIVO-${NUM_WORKERS}workers-$(date +%Y%m%d-%H%M%S)"
-  # ¿Caben N workers del tamaño configurado (desplegar.sh --worker-ram/--worker-cpu)?
-  # En cada nodo de inyección caben tantos como permita lo libre (./nodos.sh). Si ya hay workers
-  # arrancados (una prueba anterior a medias), sus reservas cuentan como ocupadas: no se comprueba.
+  # Do N workers of the configured size fit (desplegar.sh --worker-ram/--worker-cpu)?
+  # Each injection node fits as many as its free resources allow (./nodos.sh). If workers are already
+  # running (an earlier test left halfway), their reservations count as used: it is not checked.
   if [ "$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.replicas}')" = 0 ]; then
     RESERVA=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}')
     CABEN=$(./nodos.sh --datos | awk -v reserva="$RESERVA" '
@@ -165,7 +165,7 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
   echo "Where each worker runs:"
   kubectl -n "$NS" get pods -l app=jmeter-worker --field-selector=status.phase=Running \
     -o custom-columns='  WORKER:.metadata.name,NODE:.spec.nodeName,CPU:.spec.containers[0].resources.requests.cpu,RAM:.spec.containers[0].resources.requests.memory'
-  # IPs de los workers listos, según el Service jmeter-worker (no incluye los que se están apagando)
+  # IPs of the ready workers, from the jmeter-worker Service (excludes those shutting down)
   for i in $(seq 1 30); do
     WORKERS=$(kubectl -n "$NS" get endpointslices -l kubernetes.io/service-name=jmeter-worker \
       -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}' | sort -u | paste -sd, -)
@@ -173,7 +173,7 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
     sleep 2
   done
   echo "Workers ready: $WORKERS"
-  # Si no han aparecido todos los pedidos, se para: el reparto de la carga cuenta con N
+  # If not all the requested ones have appeared, it stops: the load split counts on N
   LISTOS=$(printf '%s' "$WORKERS" | tr ',' '\n' | grep -c . || true)
   if [ "$LISTOS" -ne "$NUM_WORKERS" ]; then
     echo "Only $LISTOS of $NUM_WORKERS workers are ready: test cancelled."
@@ -182,8 +182,8 @@ if [ "$NUM_WORKERS" -gt 0 ]; then
   fi
 fi
 
-# Escalones: se genera el plan por escalones a partir del plan cargado (jmeter-plan-storm) y se
-# publica como otro ConfigMap (storm-step-plan), que es el que monta el Job.
+# Steps: the step plan is generated from the loaded plan (jmeter-plan-storm) and
+# published as another ConfigMap (storm-step-plan), which is the one the Job mounts.
 if [ "$LOAD_MODE" = steps ]; then
   STEP_BASE=$(mktemp /tmp/storm-base-XXXXXX)
   STEP_JMX=$(mktemp /tmp/storm-steps-XXXXXX)
@@ -193,9 +193,9 @@ if [ "$LOAD_MODE" = steps ]; then
   [ "$STEP_WORKERS" -eq 0 ] && STEP_WORKERS=1
   PYTHONPATH="$GENERADOR_DIR" python3 -m scenario_generator.generate_step_jmx \
     --plan "$STEP_BASE" --config "$STEP_CONFIG" --output "$STEP_JMX" --workers "$STEP_WORKERS"
-  # El plan por escalones lleva una copia de las peticiones por escalón y crece mucho (una prueba
-  # de 1 h con escalones de 60 s pasa de 5 MB): va comprimido, porque un ConfigMap admite como
-  # mucho 1 MiB. Se borra y se crea (no apply: apply guarda una copia en una anotación de 256 KB).
+  # The step plan carries a copy of the requests per step and grows a lot (a 1 h test
+  # with 60 s steps goes over 5 MB): it is compressed, because a ConfigMap accepts at
+  # most 1 MiB. It is deleted and created (not apply: apply keeps a copy in a 256 KB annotation).
   gzip -9 -c "$STEP_JMX" > "$STEP_JMX.gz"
   TAMANO=$(wc -c < "$STEP_JMX.gz")
   if [ "$TAMANO" -gt 750000 ]; then
@@ -207,18 +207,18 @@ if [ "$LOAD_MODE" = steps ]; then
   fi
   kubectl -n "$NS" delete configmap storm-step-plan --ignore-not-found >/dev/null
   kubectl -n "$NS" create configmap storm-step-plan --from-file=plan.jmx.gz="$STEP_JMX.gz" >/dev/null
-  # Por si ejecutar-y-evaluar.sh ha cambiado desde el último ./desplegar.sh
+  # In case ejecutar-y-evaluar.sh has changed since the last ./desplegar.sh
   kubectl -n "$NS" create configmap jmeter-scripts --from-file=ejecutar-y-evaluar.sh \
     --from-file=backend-listener.xml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   rm -f "$STEP_BASE" "$STEP_JMX" "$STEP_JMX.gz"
   PLAN=storm-step-plan
 fi
 
-# El master usa la misma imagen que los workers (la que puso desplegar.sh, con su ETIQUETA)
+# The master uses the same image as the workers (the one desplegar.sh set, with its ETIQUETA)
 IMAGEN=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
 POLITICA=$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}' 2>/dev/null || true)
 
-# Un Job no se puede volver a ejecutar: se borra el anterior y se crea otro
+# A Job cannot be run again: the previous one is deleted and a new one is created
 kubectl -n "$NS" delete job jmeter --ignore-not-found
 sed -e "s/__LOAD_MODE__/$LOAD_MODE/g" -e "s/__ESCENARIO__/$JOB_ESCENARIO/g" -e "s/__PLAN__/$PLAN/g" -e "s/__HOST__/$HOST/g" -e "s/__ID__/$ID/g" \
     -e "s/__PUERTO__/$PUERTO/g" \
@@ -236,24 +236,24 @@ fi
 IP_CONTROLLER=$(kubectl get nodes -l rol=controller -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 echo "Dashboard: http://$IP_CONTROLLER:30000/d/lab-jmeter-k8s"
 kubectl -n "$NS" wait --for=condition=ready pod -l job-name=jmeter --timeout=120s >/dev/null 2>&1 || true
-# Si la prueba se para a la fuerza (se borra el Job) los logs se cortan con error:
-# se sigue igual para copiar lo que haya dado tiempo a guardar
+# If the test is stopped by force (the Job is deleted) the logs are cut off with an error:
+# we carry on anyway to copy whatever there was time to save
 kubectl -n "$NS" logs -f job/jmeter || true
 
-# logs -f termina cuando acaba el pod; se espera a que el Job tenga su estado final
+# logs -f ends when the pod ends; we wait for the Job to reach its final state
 for i in $(seq 1 30); do
   ESTADO=$(kubectl -n "$NS" get job jmeter -o jsonpath='{.status.succeeded}/{.status.failed}' 2>/dev/null || echo borrado)
   [ "$ESTADO" != "/" ] && break
   sleep 1
 done
 
-# Los workers solo hacen falta durante la prueba: se vuelven a 0 para liberar memoria
+# Workers are only needed during the test: they are scaled back to 0 to free memory
 if [ "$NUM_WORKERS" -gt 0 ]; then
   kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
   echo "Workers stopped."
 fi
 
-# Copia los resultados del disco del clúster al equipo (desde el pod auxiliar "resultados")
+# Copies the results from the cluster's disk to this machine (from the helper pod "resultados")
 mkdir -p resultados
 POD=$(kubectl -n "$NS" get pod -l app=resultados -o jsonpath='{.items[0].metadata.name}')
 if kubectl -n "$NS" cp "$POD:/resultados/$ID" "resultados/$ID" >/dev/null 2>&1; then
@@ -262,8 +262,8 @@ else
   echo "Could not copy the results (they are still on the cluster's jmeter-resultados volume)"
 fi
 
-# Prueba parada antes de tiempo (a mano, con el botón rojo o por una alerta):
-# quien la para deja abortada.txt y el veredicto no cuenta
+# Test stopped early (by hand, with the red button or by an alert):
+# whoever stops it leaves abortada.txt and the verdict does not count
 if [ -f "resultados/$ID/abortada.txt" ]; then
   echo "Test '$ESCENARIO' against $OBJETIVO: ABORTED (stopped: $(cat "resultados/$ID/abortada.txt"))."
   [ "$ESTADO" = borrado ] && echo "No HTML report: it can be generated from the .jtl (jmeter -g resultados.jtl -o informe)."

@@ -1,23 +1,23 @@
-"""Lector universal: el único punto por el que la capa (main.py) lee los logs.
+"""Universal reader: the only point through which the layer (main.py) reads the logs.
 
-CONTRATO (lo que puede dar por hecho quien use el DataFrame que devuelve read_logs):
+CONTRACT (what whoever uses the DataFrame returned by read_logs can take for granted):
 
-- Lleva SIEMPRE todas las columnas de parse_logs (log_parser/parser.py, COLUMNS), con los
-  mismos nombres, tipos y orden que devuelve parse_logs: timestamp (datetime UTC), timestamp_kind,
+- It ALWAYS carries all the columns of parse_logs (log_parser/parser.py, COLUMNS), with the
+  same names, types and order that parse_logs returns: timestamp (UTC datetime), timestamp_kind,
   request_id, session_id, user_id, method, endpoint, path, query, headers (dict), status,
-  duration_ms, request_size_bytes, response_size_bytes y body.
-- Y, además, al final y en este orden, dos columnas más:
-    * client_ip  : str con la IP del cliente, o None si el log no la trae.
-    * user_agent : str con el User-Agent del cliente, o None si el log no lo trae.
-  Nunca son NaN ni cadena vacía: o un str no vacío, o None.
-- Las filas, su orden y el resto de valores son exactamente los de parse_logs: read_logs no
-  quita, añade ni reordena peticiones. Si parse_logs da un DataFrame vacío, read_logs también
-  (con las columnas del contrato).
+  duration_ms, request_size_bytes, response_size_bytes and body.
+- And, also, at the end and in this order, two more columns:
+    * client_ip  : str with the client IP, or None if the log does not carry it.
+    * user_agent : str with the client User-Agent, or None if the log does not carry it.
+  They are never NaN or an empty string: either a non-empty str, or None.
+- The rows, their order and the rest of the values are exactly those of parse_logs: read_logs does not
+  remove, add or reorder requests. If parse_logs gives an empty DataFrame, so does read_logs
+  (with the contract columns).
 
-De dónde salen client_ip y user_agent con el formato JSON del equipo y con OpenTelemetry:
-- user_agent: de la cabecera "user-agent" (headers ya normalizadas por headers.py).
-- client_ip : parse_logs no la conserva, así que con estos formatos de momento es None.
-  Los lectores nuevos (access log, CSV, mapa de campos) la rellenan cuando el log la trae.
+Where client_ip and user_agent come from with the team's JSON format and with OpenTelemetry:
+- user_agent: from the "user-agent" header (headers already normalised by headers.py).
+- client_ip : parse_logs does not keep it, so with these formats it is None for now.
+  The new readers (access log, CSV, field map) fill it in when the log carries it.
 """
 from pathlib import Path
 
@@ -26,18 +26,18 @@ import pandas as pd
 from log_parser.parser import COLUMNS, parse_logs
 
 class LecturaError(Exception):
-    """El log no se puede leer (no existe, es un directorio, no es texto): mensaje para personas."""
+    """The log cannot be read (it does not exist, it is a directory, it is not text): message for people."""
 
 
-# Columnas que añade el contrato a las de parse_logs, en este orden.
+# Columns the contract adds to those of parse_logs, in this order.
 EXTRA_COLUMNS = ["client_ip", "user_agent"]
 
-# Todas las columnas del DataFrame que devuelve read_logs, en orden.
+# All the columns of the DataFrame read_logs returns, in order.
 CONTRACT_COLUMNS = list(COLUMNS.values()) + EXTRA_COLUMNS
 
 
 def _clean_text(value):
-    """str no vacío -> el str sin espacios alrededor; cualquier otra cosa (None, NaN, '') -> None."""
+    """non-empty str -> the str without surrounding spaces; anything else (None, NaN, '') -> None."""
     if isinstance(value, str):
         value = value.strip()
         if value:
@@ -46,7 +46,7 @@ def _clean_text(value):
 
 
 def _user_agent_from_headers(headers):
-    """La primera cabecera "user-agent" de las headers normalizadas, o None."""
+    """The first "user-agent" header of the normalised headers, or None."""
     if not isinstance(headers, dict):
         return None
     values = headers.get("user-agent")
@@ -60,10 +60,10 @@ def _user_agent_from_headers(headers):
 
 
 def ensure_contract(df):
-    """Devuelve una copia de df con todas las columnas del contrato, en orden.
+    """Returns a copy of df with all the contract columns, in order.
 
-    Si df ya trae client_ip o user_agent se respetan (limpias: str no vacío o None).
-    Si no trae user_agent, se saca de la cabecera "user-agent".
+    If df already carries client_ip or user_agent they are kept (cleaned: non-empty str or None).
+    If it does not carry user_agent, it is taken from the "user-agent" header.
     """
     df = df.copy()
     for column in COLUMNS.values():
@@ -83,23 +83,23 @@ def ensure_contract(df):
         agents = [agent if agent is not None else _user_agent_from_headers(headers)
                   for agent, headers in zip(agents, df["headers"])]
 
-    # dtype object para que None siga siendo None (y no NaN).
+    # dtype object so that None stays None (and not NaN).
     df["client_ip"] = pd.Series(ips, index=df.index, dtype=object)
     df["user_agent"] = pd.Series(agents, index=df.index, dtype=object)
     return df[CONTRACT_COLUMNS]
 
 
 def read_logs(log_file_path, universal=False, mapa_path=None):
-    """Lee el log y devuelve el DataFrame del contrato (ver el docstring del módulo)."""
+    """Reads the log and returns the contract DataFrame (see the module docstring)."""
     return read_logs_report(log_file_path, universal, mapa_path)[0]
 
 
-# --- Lectura con informe (el diagnóstico de main.py, T-L) ---
+# --- Reading with a report (main.py's diagnostics, T-L) ---
 
-# Por debajo de tantas peticiones el plan es poco representativo: se avisa
+# Below this many requests the plan is not very representative: a warning is given
 FEW_REQUESTS = 50
 
-# Campo del diagnóstico -> columna del DataFrame
+# Diagnostics field -> DataFrame column
 FOUND_FIELDS = {"sesion": "session_id", "usuario": "user_id", "ip": "client_ip", "user_agent": "user_agent",
                 "duracion": "duration_ms", "estado": "status", "body": "body"}
 
@@ -110,37 +110,37 @@ def _count_lines(path):
 
 
 def _present(series):
-    """Cuántos valores de la columna están: ni None, ni NaN, ni cadena vacía."""
+    """How many values of the column are present: not None, not NaN, not an empty string."""
     return int(sum(1 for value in series
                    if value is not None and not (isinstance(value, float) and value != value)
                    and not (isinstance(value, str) and not value.strip())))
 
 
 def found_fields(df):
-    """{"sesion": n, "usuario": n, ...}: en cuántas peticiones aparece cada campo."""
+    """{"sesion": n, "usuario": n, ...}: in how many requests each field appears."""
     return {name: (_present(df[column]) if column in df.columns else 0) for name, column in FOUND_FIELDS.items()}
 
 
 def read_logs_report(log_file_path, universal=False, mapa_path=None):
-    """Lee el log -> (DataFrame del contrato, lectura).
+    """Reads the log -> (contract DataFrame, lectura).
 
-    Sin universal (y sin mapa) se lee como hoy, con parse_logs. Con universal=True, el lector sale del
-    formato detectado (detect.py): access log -> access_log.py, CSV -> csv_log.py, y un formato
-    desconocido (o un CSV de columnas raras) con el mapa de mapa_path -> mapeo.py. El formato del equipo
-    y OTel se siguen leyendo con parse_logs.
+    Without universal (and without a map) it is read as today, with parse_logs. With universal=True, the reader comes from the
+    detected format (detect.py): access log -> access_log.py, CSV -> csv_log.py, and an unknown
+    format (or a CSV with odd columns) with the map in mapa_path -> mapeo.py. The team's format
+    and OTel are still read with parse_logs.
 
     lectura: fichero, formato, detalle, lector, lector_universal, mapa, lineas, peticiones, descartadas,
-    unidad_duracion, campos y esperado (lo que se puede leer). Lanza mapeo.MapaError si el mapa no vale.
+    unidad_duracion, campos and esperado (what can be read). Raises mapeo.MapaError if the map is not valid.
     """
     from log_parser.detect import EXPECTED, detect_format
 
     path = Path(log_file_path)
     if not path.is_file():
-        raise LecturaError(f"ERROR: {log_file_path} no existe o no es un fichero.")
+        raise LecturaError(f"ERROR: {log_file_path} does not exist or is not a file.")
     try:
         detected = detect_format(log_file_path)
     except (OSError, UnicodeDecodeError) as error:
-        raise LecturaError(f"ERROR: no se puede leer {log_file_path}: {error}") from None
+        raise LecturaError(f"ERROR: cannot read {log_file_path}: {error}") from None
     lectura = {"fichero": str(log_file_path), "formato": detected["formato"], "detalle": detected["detalle"],
                "lector": "parse_logs", "lector_universal": bool(universal or mapa_path),
                "mapa": str(mapa_path) if mapa_path else None, "unidad_duracion": None}
@@ -152,12 +152,12 @@ def read_logs_report(log_file_path, universal=False, mapa_path=None):
 
         mapa = load_mapa(mapa_path) if mapa_path else None
         if mapa is not None and not (detected["lector"] in (None, "csv", "access_log") or mapa.get("formato")):
-            lectura["mapa_ignorado"] = (f"el formato detectado ({detected['detalle']}) se lee sin mapa; "
-                                        "para usar el mapa, añade «formato: json» o «formato: csv»")
+            lectura["mapa_ignorado"] = (f"the detected format ({detected['detalle']}) is read without a map; "
+                                        "to use the map, add «formato: json» or «formato: csv»")
         if (mapa is not None and detected["lector"] == "access_log" and not mapa.get("formato")
                 and set(mapa) - {"unidad_duracion"}):
-            lectura["mapa_ignorado"] = ("en un access log solo se usa unidad_duracion; para leerlo con los "
-                                        "campos del mapa, añade «formato: csv» o «formato: json»")
+            lectura["mapa_ignorado"] = ("in an access log only unidad_duracion is used; to read it with the "
+                                        "map fields, add «formato: csv» or «formato: json»")
         if mapa is not None and (detected["lector"] in (None, "csv") or mapa.get("formato")):
             df, info = read_with_mapa(log_file_path, mapa, "json" if detected["formato"].startswith("json") else None)
             lectura["lector"] = "mapa"
@@ -178,11 +178,11 @@ def read_logs_report(log_file_path, universal=False, mapa_path=None):
         try:
             df = ensure_contract(parse_logs(log_file_path))
         except UnicodeDecodeError as error:
-            raise LecturaError(f"ERROR: {log_file_path} no es texto UTF-8 ({error}). "
-                               "No se ha escrito ningún plan.") from None
+            raise LecturaError(f"ERROR: {log_file_path} is not UTF-8 text ({error}). "
+                               "No plan has been written.") from None
         lines = _count_lines(log_file_path)
         info = {"lineas": lines,
-                # una línea OTLP lleva muchas peticiones: ahí no se pueden contar las descartadas
+                # an OTLP line carries many requests: there the discarded ones cannot be counted
                 "descartadas": None if detected["formato"] == "otlp" else max(0, lines - len(df))}
 
     lectura.update({"lineas": info["lineas"], "peticiones": int(len(df)), "descartadas": info["descartadas"],
@@ -191,133 +191,133 @@ def read_logs_report(log_file_path, universal=False, mapa_path=None):
 
 
 def empty_error(lectura):
-    """El mensaje (en castellano) cuando no se ha leído ninguna petición."""
-    text = (f"ERROR: no se ha leído ninguna petición de {lectura['fichero']}.\n"
-            f"  Formato detectado: {lectura['detalle']}.\n"
-            f"  Líneas no vacías: {lectura['lineas']}; descartadas: {lectura['descartadas']}.\n"
-            f"  Se esperaba: {lectura['esperado']}.\n")
+    """The message when no request has been read."""
+    text = (f"ERROR: no request has been read from {lectura['fichero']}.\n"
+            f"  Detected format: {lectura['detalle']}.\n"
+            f"  Non-empty lines: {lectura['lineas']}; discarded: {lectura['descartadas']}.\n"
+            f"  Expected: {lectura['esperado']}.\n")
     if lectura.get("faltan"):
-        text += f"  Faltan columnas obligatorias: {lectura['faltan']}; descríbelas con --mapa-campos.\n"
+        text += f"  Required columns missing: {lectura['faltan']}; describe them with --mapa-campos.\n"
     if not lectura["lector_universal"] and lectura["formato"] in ("access_log", "csv"):
-        text += "  Este formato se lee con --lector-universal.\n"
+        text += "  This format is read with --lector-universal.\n"
     elif lectura["formato"] in ("desconocido", "json_desconocido"):
-        text += "  Describe los campos con --mapa-campos <fichero> (ejemplo: samples/mapa_campos_ejemplo.yaml).\n"
-    text += "  No se ha escrito ningún plan."
+        text += "  Describe the fields with --mapa-campos <file> (example: samples/mapa_campos_ejemplo.yaml).\n"
+    text += "  No plan has been written."
     return text
 
 
 def few_warning(lectura):
-    """El aviso si se han leído pocas peticiones (o None)."""
+    """The warning if few requests have been read (or None)."""
     if 0 < lectura["peticiones"] < FEW_REQUESTS:
-        return (f"AVISO: solo {lectura['peticiones']} peticiones leídas de {lectura['fichero']} "
-                f"(menos de {FEW_REQUESTS}): el plan será poco representativo.")
+        return (f"WARNING: only {lectura['peticiones']} requests read from {lectura['fichero']} "
+                f"(fewer than {FEW_REQUESTS}): the plan will not be very representative.")
     return None
 
 
 def describe_reading(lectura):
-    """Las líneas del diagnóstico de lectura para la salida de main.py."""
+    """The reading diagnostics lines for main.py's output."""
     found = ", ".join(f"{name} {count}" for name, count in lectura["campos"].items())
-    lines = [f"Diagnóstico: formato {lectura['detalle']}; lector {lectura['lector']}"
+    lines = [f"Diagnostics: format {lectura['detalle']}; reader {lectura['lector']}"
              f"{' (--lector-universal)' if lectura['lector_universal'] else ''}.",
-             f"  {lectura['lineas']} líneas, {lectura['peticiones']} peticiones leídas, "
-             f"{lectura['descartadas'] if lectura['descartadas'] is not None else '?'} descartadas.",
-             f"  Campos encontrados (peticiones que los traen): {found}."]
+             f"  {lectura['lineas']} lines, {lectura['peticiones']} requests read, "
+             f"{lectura['descartadas'] if lectura['descartadas'] is not None else '?'} discarded.",
+             f"  Fields found (requests that carry them): {found}."]
     if lectura.get("unidad_duracion"):
-        guessed = (" (adivinada: si no es esa, fíjala con «unidad_duracion: ms|s|us» en --mapa-campos)"
+        guessed = (" (guessed: if it is not that one, set it with «unidad_duracion: ms|s|us» in --mapa-campos)"
                    if lectura.get("unidad_adivinada") else "")
-        lines.append(f"  Duración leída en {lectura['unidad_duracion']}, pasada a ms{guessed}.")
+        lines.append(f"  Duration read in {lectura['unidad_duracion']}, converted to ms{guessed}.")
     if lectura.get("mapa_ignorado"):
-        lines.append(f"  AVISO: mapa de campos no usado: {lectura['mapa_ignorado']}.")
+        lines.append(f"  WARNING: field map not used: {lectura['mapa_ignorado']}.")
     return lines
 
 
 def no_states_error(lectura):
-    """El mensaje cuando hay peticiones pero ningún estado que modelar (p. ej. todas son de sesión)."""
-    return (f"ERROR: de {lectura['fichero']} se han leído {lectura['peticiones']} peticiones, pero no queda "
-            "ninguna para modelar (0 estados en la cadena de Markov): con --session, todas eran del inicio "
-            "de sesión. No se ha escrito ningún plan.")
+    """The message when there are requests but no state to model (e.g. all of them are session ones)."""
+    return (f"ERROR: {lectura['peticiones']} requests were read from {lectura['fichero']}, but none is "
+            "left to model (0 states in the Markov chain): with --session, they were all login "
+            "requests. No plan has been written.")
 
 
 def improvement(applied, changes, reason):
-    """Una entrada del diagnóstico de mejoras."""
+    """An entry of the improvements diagnostics."""
     return {"aplicada": bool(applied), "cambia_el_plan": bool(changes), "motivo": reason}
 
 
 def describe_improvements(mejoras):
-    """La línea del diagnóstico de mejoras: «grupos: no, el log no tiene sesiones; ...»."""
+    """The improvements diagnostics line: "groups: no, the log has no sessions; ..." (the keys of `mejoras` stay as in the .ai.json)."""
     parts = []
     for name, entry in mejoras.items():
-        state = "sí" if entry["aplicada"] else "no"
-        effect = "" if not entry["aplicada"] else (", cambia el plan" if entry["cambia_el_plan"] else ", sin efecto")
-        parts.append(f"{name}: {state}{effect} ({entry['motivo']})")
-    return "Diagnóstico de mejoras: " + "; ".join(parts) + "."
+        state = "yes" if entry["aplicada"] else "no"
+        effect = "" if not entry["aplicada"] else (", changes the plan" if entry["cambia_el_plan"] else ", no effect")
+        parts.append(f"{ {'grupos': 'groups'}.get(name, name)}: {state}{effect} ({entry['motivo']})")
+    return "Improvements diagnostics: " + "; ".join(parts) + "."
 
 
 def improvements_report(opts, df_logs, endpoints, groups_report, visit_groups, body_rules, dto_replaced, curve,
                         path_params):
-    """{"grupos": ..., "bodies": ..., "habitual": ...}: si cada mejora se ha aplicado, si ha cambiado el plan
-    y por qué (lo que IA-30 pide para la línea «Capa de IA», sin cambiar esa línea).
+    """{"grupos": ..., "bodies": ..., "habitual": ...}: whether each improvement has been applied, whether it has changed the plan
+    and why (what IA-30 asks for the "AI layer" line, without changing that line).
 
-    «Cambia el plan» se mide con lo que main.py ya tiene, contra lo que habría salido sin la mejora:
-    grupos -> hay más de un grupo; bodies -> hay reglas, bodies del DTO o el filtro 2xx cambia algún body;
-    habitual -> hay curva horaria o el filtro 2xx cambia algún {id} de las rutas.
+    "Changes the plan" is measured with what main.py already has, against what would have come out without the improvement:
+    groups -> there is more than one group; bodies -> there are rules, DTO bodies or the 2xx filter changes some body;
+    habitual -> there is an hourly curve or the 2xx filter changes some path {id}.
     """
     from traffic_model.payloads import build_body_models, build_path_params
 
     def off_reason(flag):
-        return "apagada con --sin-ia" if opts.sin_ia else f"apagada con --no-{flag.replace('_', '-')}"
+        return "turned off with --sin-ia" if opts.sin_ia else f"turned off with --no-{flag.replace('_', '-')}"
 
     has_logs = df_logs is not None and len(df_logs) > 0
 
-    # Grupos de visita
+    # Visit groups
     if not opts.visit_groups:
         grupos = improvement(False, False, off_reason("visit_groups"))
     elif visit_groups:
-        grupos = improvement(True, True, f"{len(visit_groups)} grupos de visita")
+        grupos = improvement(True, True, f"{len(visit_groups)} visit groups")
     else:
-        reason = (groups_report or {}).get("one_group") or "sale un solo grupo"
-        grupos = improvement(True, False, reason if has_logs else "sin --logs no hay sesiones que agrupar")
+        reason = (groups_report or {}).get("one_group") or "a single group comes out"
+        grupos = improvement(True, False, reason if has_logs else "without --logs there are no sessions to group")
 
-    # Bodies realistas
+    # Realistic bodies
     if not opts.realistic_bodies:
         reason = off_reason("realistic_bodies")
         if not opts.logs and not opts.sin_ia:
-            reason = "apagada: con el .jar solo empeora el plan"
+            reason = "off: with the .jar alone it makes the plan worse"
         bodies = improvement(False, False, reason)
     else:
         filtered = has_logs and (build_body_models(df_logs, endpoints, only_2xx=True)
                                  != build_body_models(df_logs, endpoints, only_2xx=False))
         changes = bool(body_rules) or bool(dto_replaced) or filtered
         if changes:
-            reason = (f"reglas en {len(body_rules or {})} peticiones, {len(dto_replaced or [])} bodies del DTO"
-                      f"{', filtro 2xx' if filtered else ''}")
+            reason = (f"rules in {len(body_rules or {})} requests, {len(dto_replaced or [])} bodies from the DTO"
+                      f"{', 2xx filter' if filtered else ''}")
         elif has_logs and not df_logs["body"].map(lambda b: isinstance(b, dict) and bool(b)).any():
-            reason = "el log no tiene bodies"
+            reason = "the log has no bodies"
         else:
-            reason = "no hay nada que corregir en los bodies"
+            reason = "there is nothing to fix in the bodies"
         bodies = improvement(True, changes, reason)
 
-    # Tráfico habitual
+    # Usual traffic
     if not opts.habitual_traffic:
         habitual = improvement(False, False, off_reason("habitual_traffic"))
     else:
         filtered = has_logs and path_params != build_path_params(df_logs, only_2xx=False)
         changes = curve is not None or filtered
         if curve is not None:
-            reason = f"curva horaria de {len(curve['values'])} franjas (se enciende con -Jcurva_horaria=1)"
+            reason = f"hourly curve of {len(curve['values'])} slots (turned on with -Jcurva_horaria=1)"
         elif has_logs:
-            reason = "sin curva: el log no tiene sesiones"
+            reason = "no curve: the log has no sessions"
         else:
-            reason = "sin curva: no hay --logs"
+            reason = "no curve: there is no --logs"
         if filtered:
-            reason += "; {id} de las rutas solo de respuestas 2xx"
+            reason += "; path {id}s only from 2xx responses"
         habitual = improvement(True, changes, reason)
 
     return {"grupos": grupos, "bodies": bodies, "habitual": habitual}
 
 
 def add_to_side_file(side_file, diagnostico):
-    """Añade "diagnostico" al <plan>.jmx.ai.json que ya ha escrito --habitual-traffic."""
+    """Adds "diagnostico" to the <plan>.jmx.ai.json that --habitual-traffic has already written."""
     import json
     from pathlib import Path
 

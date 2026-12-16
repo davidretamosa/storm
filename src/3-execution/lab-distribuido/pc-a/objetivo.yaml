@@ -1,10 +1,10 @@
-# La aplicación objetivo: la app que STORM pone a prueba, sea cual sea.
-# No se aplica tal cual: desplegar.sh rellena los huecos según la app que le den
-# (una imagen de cualquier lenguaje o un .jar):
-#   __IMAGEN__    imagen de la app             __POLITICA__  cuándo descargarla
-#   __PUERTO__    puerto en el que escucha     __SONDA__     cómo saber que está lista
-#   __REPLICAS__  cuántas réplicas (pods)      __CPU__       CPU de cada réplica (límite)
-# Se llama siempre "objetivo". JMeter (clúster 1) la ataca desde fuera por el NodePort:
+# The target application: the app STORM tests, whatever it is.
+# It is not applied as is: desplegar.sh fills in the gaps for the app it is given
+# (an image in any language or a .jar):
+#   __IMAGEN__    app image                    __POLITICA__  when to pull it
+#   __PUERTO__    port it listens on           __SONDA__     how to know it is ready
+#   __REPLICAS__  how many replicas (pods)     __CPU__       CPU of each replica (limit)
+# It is always called "objetivo". JMeter (cluster 1) hits it from outside through the NodePort:
 # host=192.168.10.1 port=30081.
 apiVersion: apps/v1
 kind: Deployment
@@ -27,20 +27,20 @@ spec:
           imagePullPolicy: __POLITICA__
           ports:
             - containerPort: __PUERTO__
-          # Por defecto basta con que el puerto acepte conexiones (vale para cualquier app);
-          # con --salud se usa una ruta HTTP (p. ej. /actuator/health/readiness en Spring Boot).
-          # Margen amplio, como en app.yaml: con poco margen, bajo carga Kubernetes sacaba la
-          # app del Service por tardar en responder y provocaba errores que no eran suyos.
+          # By default it is enough for the port to accept connections (works for any app);
+          # with --salud an HTTP path is used (e.g. /actuator/health/readiness in Spring Boot).
+          # Wide margin, as in app.yaml: with a small margin, under load Kubernetes took the
+          # app out of the Service for being slow to respond and caused errors that were not its own.
           readinessProbe:
             __SONDA__
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
-          # Recursos de CADA réplica (en total: réplicas × esto). La CPU la elige desplegar.sh
-          # (--cpu, por defecto 1): se reserva y es también el máximo, como en producción, donde
-          # cada réplica tiene su límite. La bankapp llegó a ~1-1,4 GB en las pruebas pico y
-          # estrés: 2 GiB da margen a una app mediana. Para apps más grandes, cambiar aquí.
+          # Resources of EACH replica (in total: replicas × this). The CPU is chosen by desplegar.sh
+          # (--cpu, default 1): it is reserved and is also the maximum, as in production, where
+          # each replica has its limit. The bankapp reached ~1-1.4 GB in the peak and
+          # stress tests: 2 GiB gives margin to a medium-sized app. For bigger apps, change it here.
           resources:
             requests:
               cpu: __CPU__

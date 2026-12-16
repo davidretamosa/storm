@@ -1,6 +1,6 @@
-"""Tests del flag --realistic-bodies (capa de IA, cadena T-3).
+"""Tests of the --realistic-bodies flag (AI layer, T-3 chain).
 
-Cada subparte de la cadena añade aquí su sección.
+Each subpart of the chain adds its section here.
 """
 import copy
 import hashlib
@@ -36,7 +36,7 @@ WITHDRAW = "POST /api/accounts/{id}/withdraw"
 
 
 def frame(rows):
-    """DataFrame con las columnas de parse_logs; cada fila es un dict con las columnas que hagan falta."""
+    """DataFrame with the parse_logs columns; each row is a dict with the columns needed."""
     return pd.DataFrame(rows, columns=list(COLUMNS.values()))
 
 
@@ -45,17 +45,17 @@ def row(status, body, method="POST", endpoint="/api/transfers"):
 
 
 # ---------------------------------------------------------------------------
-# Sección 1 · 2xx (T-3.1): el modelo de los bodies sale solo de las peticiones 2xx
+# Section 1 · 2xx (T-3.1): the bodies model comes only from 2xx requests
 # ---------------------------------------------------------------------------
 
-# El filtro compartido con el T-1.2: tiene que ser este texto, byte a byte
-STATUS_FILTER_TEXT = '''"""Filtro de peticiones por código de respuesta HTTP."""
+# The filter shared with T-1.2: it has to be this text, byte for byte
+STATUS_FILTER_TEXT = '''"""Filter of requests by HTTP response code."""
 
 
 def successful_rows(df):
-    """Filas que la aplicación aceptó (2xx) y filas sin código de respuesta.
+    """Rows the application accepted (2xx) and rows without a response code.
 
-    Si el log no tiene la columna `status`, o la tiene vacía, lo devuelve tal cual.
+    If the log does not have the `status` column, or has it empty, it returns it as is.
     """
     if df is None or df.empty or "status" not in df.columns or df["status"].isna().all():
         return df
@@ -87,13 +87,13 @@ def test_status_filter_is_the_shared_file():
 
 
 def test_only_2xx_narrows_the_numeric_range():
-    # Control positivo: en access_sample.log, 3 de los 9 retiros son 400 y llevan los importes grandes
+    # Positive control: in access_sample.log, 3 of the 9 withdrawals are 400 and carry the big amounts
     bodies = build_body_models(parse_logs(LOG), only_2xx=True)
     assert bodies[WITHDRAW]["amount"]["max"] == 188.05
 
 
 def test_without_only_2xx_the_range_is_the_team_one():
-    # Control negativo: sin el parámetro, el modelo de siempre (todas las filas)
+    # Negative control: without the parameter, the usual model (all the rows)
     df = parse_logs(LOG)
     default = build_body_models(df)
     off = build_body_models(df, only_2xx=False)
@@ -112,7 +112,7 @@ def test_a_request_with_only_failed_bodies_keeps_its_model():
 
 
 def test_empty_successes_and_failed_bodies_keep_the_full_model():
-    # Las 2xx solo llevan {}: el modelo es el de todas las filas, no {}
+    # The 2xx only carry {}: the model is that of all the rows, not {}
     df = frame([row(201, {}), row(201, {}), row(400, {"amount": 5000}), row(400, {"amount": 7000})])
     with_flag = build_body_models(df, only_2xx=True)
     assert with_flag == build_body_models(df)
@@ -125,7 +125,7 @@ def test_the_set_of_requests_with_body_does_not_change():
     on = build_body_models(df, endpoints, only_2xx=True)
     off = build_body_models(df, endpoints, only_2xx=False)
     assert set(on) == set(off)
-    # Sin el .jar también: el DTO no puede tapar una petición que se haya perdido por el filtro
+    # Without the .jar too: the DTO cannot cover a request that has been lost through the filter
     assert set(build_body_models(df, only_2xx=True)) == set(build_body_models(df))
 
 
@@ -142,25 +142,25 @@ def test_presence_comes_from_the_2xx_bodies():
 
 
 def test_reference_log_does_not_change():
-    # En el log de referencia todas las peticiones son 2xx: por eso el banco no puede enseñar esta subparte
+    # In the reference log all the requests are 2xx: that is why the bench cannot show this subpart
     log = Path(__file__).parents[1] / "bench/data/bankapp_vall_pic_3h.jsonl"
     df = parse_logs(str(log))
     assert build_body_models(df, only_2xx=True) == build_body_models(df)
 
 
 def markov_script(plan):
-    """El script del JSR223PostProcessor «Elegir siguiente petición (Markov)», ya sin escapes XML."""
+    """The script of the JSR223PostProcessor «Pick next request (Markov)», already without XML escapes."""
     tree = ET.parse(plan)
     for node in tree.iter("JSR223PostProcessor"):
-        if node.get("testname") == "Elegir siguiente petición (Markov)":
+        if node.get("testname") == "Pick next request (Markov)":
             for prop in node.iter("stringProp"):
                 if prop.get("name") == "script":
                     return prop.text
-    raise AssertionError("no está el script de Markov en el plan")
+    raise AssertionError("the Markov script is not in the plan")
 
 
 def generate(args, output):
-    """`python main.py <args> --output <output>` en un subproceso con PYTHONHASHSEED=0 (como bench/tests)."""
+    """`python main.py <args> --output <output>` in a subprocess with PYTHONHASHSEED=0 (like bench/tests)."""
     env = {**os.environ, "PYTHONHASHSEED": "0"}
     command = [sys.executable, "main.py", *args, "--output", str(output)]
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
@@ -171,14 +171,14 @@ def generate(args, output):
 def test_main_with_the_flag_uses_the_2xx_model(tmp_path):
     off = markov_script(generate(["--logs", LOG, "--sin-ia"], tmp_path / "off.jmx"))
     on = markov_script(generate(["--logs", LOG, "--sin-ia", "--realistic-bodies"], tmp_path / "on.jmx"))
-    # El modelo va en compacto (separators=(",", ":")), como lo escribe generator.py
+    # The model goes compact (separators=(",", ":")), as generator.py writes it
     assert '"max":4917.51' in off
     assert '"max":188.05' in on
     assert "4917.51" not in on
 
 
 # ---------------------------------------------------------------------------
-# Sección 2 · DTO (T-3.2): las peticiones sin campos en los logs salen del DTO del .jar
+# Section 2 · DTO (T-3.2): the requests without fields in the logs come from the .jar's DTO
 # ---------------------------------------------------------------------------
 
 FIXTURE_JAR = ROOT / "tests" / "data" / "bodies_fixture.jar"
@@ -186,7 +186,7 @@ SIGNUP = "POST /signup"
 SIGNUP_ENDPOINT = {"method": "POST", "endpoint": "/signup",
                    "body": {"type": "com.example.SignupForm", "fields": {"handle": "String"}}}
 
-# Los términos de la app del banco que no pueden salir en los módulos nuevos, y las excepciones exactas
+# The terms of the bank app that cannot appear in the new modules, and the exact exceptions
 APP_TERMS = ("account", "transfer", "iban", "deposit", "withdraw", "bankapp", "balance", "saldo",
              "cuenta", "ingreso", "amount", "concept", "email", "user")
 ALLOWED = ("@Email", '"Email"', "EMAIL_PREFIX", "EMAIL_SUFFIX", "vusers")
@@ -198,15 +198,15 @@ def classes():
 
 
 def field_annotations(classes, class_name, field_name):
-    """{nombre corto: valores} de las anotaciones de un campo."""
+    """{short name: values} of the annotations of a field."""
     for field in classes[class_name]["fields"]:
         if field["name"] == field_name:
             return {a["type"].split(".")[-1]: a["values"] for a in field["annotations"]}
-    raise AssertionError(f"no está el campo {field_name}")
+    raise AssertionError(f"the field {field_name} is not there")
 
 
 def made(simple_name, **values):
-    """Una anotación de validación hecha a mano, como las que lee class_file.py."""
+    """A hand-made validation annotation, like the ones class_file.py reads."""
     return {"type": "jakarta.validation.constraints." + simple_name, "values": values}
 
 
@@ -215,7 +215,7 @@ def text_of(fields, name):
 
 
 def app_terms(paths):
-    """[(archivo, línea, término)] de los términos de la app del banco que salen en `paths`."""
+    """[(file, line, term)] of the bank app terms that appear in `paths`."""
     found = []
     for path in paths:
         for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
@@ -235,12 +235,12 @@ def test_read_class_keeps_field_annotations(classes):
 
 
 def test_long_and_double_annotation_values_are_read(classes):
-    # @Min y @Max guardan un long: antes class_file.py lo leía como None
+    # @Min and @Max store a long: class_file.py used to read it as None
     annotations = field_annotations(classes, "com.example.SignupForm", "rooms")
     assert annotations["Min"] == {"value": 2}
     assert annotations["Max"] == {"value": 9}
-    # El .jar de prueba no lleva ningún double ni float: un constant pool hecho a mano con los tres
-    pool_bytes = (struct.pack(">H", 6)                       # 5 posiciones (Long y Double ocupan dos)
+    # The test .jar carries no double or float: a hand-made constant pool with the three
+    pool_bytes = (struct.pack(">H", 6)                       # 5 positions (Long and Double take two)
                   + struct.pack(">Bf", 4, 1.5)               # 1: Float
                   + struct.pack(">Bq", 5, -9000000000)       # 2-3: Long
                   + struct.pack(">Bd", 6, 0.5))              # 4-5: Double
@@ -251,7 +251,7 @@ def test_long_and_double_annotation_values_are_read(classes):
 
 
 def test_parse_jar_bodies_do_not_carry_annotations():
-    # La salida de parse_jar no cambia: los campos de un body siguen siendo nombre -> tipo
+    # The output of parse_jar does not change: the fields of a body are still name -> type
     bodies = [e["body"] for e in parse_jar(JAR) if e["body"]]
     assert bodies
     for body in bodies:
@@ -259,7 +259,7 @@ def test_parse_jar_bodies_do_not_carry_annotations():
 
 
 def test_dto_body_respects_the_validations(classes):
-    # Control positivo: cada validación del DTO de prueba se respeta
+    # Positive control: each validation of the test DTO is respected
     fields, unique = dto_body(classes, "com.example.SignupForm", unique_names(classes))
     assert "id" not in fields and "KIND" not in fields and "tags" not in fields
     assert text_of(fields, "handle") == "storm-handle"
@@ -286,25 +286,25 @@ def test_number_range_moves_when_the_default_does_not_fit():
     assert bounds(made("DecimalMax", value="0.5")) == [0.5, 0.5]                         # (b)
     assert bounds(made("Positive"), made("DecimalMax", value="0.5")) == [0.01, 0.5]      # (c)
     assert bounds(made("DecimalMin", value="10"), made("DecimalMax", value="5")) == [10, 10]  # (d)
-    # (c) con el mínimo anotado por encima del rango por defecto, y los dos límites de @Min/@Max
+    # (c) with the annotated minimum above the default range, and both limits of @Min/@Max
     assert bounds(made("Min", value=500), made("Max", value=1000)) == [500, 1000]
     assert bounds(made("DecimalMin", value="20"), made("Min", value=30)) == [30, 100]
     assert bounds(made("PositiveOrZero"), made("DecimalMax", value="-1")) == [0, 0]       # (d)
     assert bounds({"type": "javax.validation.constraints.DecimalMax", "values": {"value": "50"}}) == [1, 50]
-    # Los límites se redondean hacia dentro: nunca un valor que la validación rechaza
+    # The limits are rounded inwards: never a value the validation rejects
     assert bounds(made("DecimalMax", value="99.999")) == [1, 99.99]
     assert bounds(made("DecimalMin", value="500.001")) == [500.01, 599]
     whole = {**model, "decimals": 0}
     assert number_range(whole, [made("DecimalMax", value="9.5")])["max"] == 9
     assert number_range(whole, [made("DecimalMin", value="2.5")])["min"] == 3
     assert number_range(whole, [made("DecimalMax", value="10", inclusive=0)])["max"] == 9
-    assert bounds(made("DecimalMax", value="0.57")) == [0.57, 0.57]                      # sin ruido binario
+    assert bounds(made("DecimalMax", value="0.57")) == [0.57, 0.57]                      # without binary noise
     assert bounds(made("DecimalMin", value="0.000000001"), made("DecimalMax", value="5")) == [1, 5]
-    # Ningún valor con esos decimales cabe: con solo máximo, el máximo; con mínimo, el mínimo
+    # No value with those decimals fits: with only a maximum, the maximum; with a minimum, the minimum
     assert number_range(whole, [made("DecimalMax", value="0.5")])["max"] == 0
     assert number_range(whole, [made("DecimalMax", value="0.5")])["min"] == 0
     assert bounds(made("DecimalMin", value="0.001"), made("DecimalMax", value="0.009")) == [0.01, 0.01]
-    # Un valor que no es un número no dice nada
+    # A value that is not a number says nothing
     assert bounds(made("DecimalMin", value="NaN"), made("Min", value=5)) == [5, 100]
     assert bounds(made("DecimalMin", value="Infinity")) == [1, 100]
     assert bounds(made("DecimalMin", value="abc")) == [1, 100]
@@ -317,22 +317,22 @@ def test_email_respects_size():
     assert len(value) <= 16
     assert value.endswith("@example.com")
     assert form["max"] == 16
-    # Ni siquiera el sufijo cabe: se corta hasta el máximo
+    # Not even the suffix fits: it is cut down to the maximum
     assert len(text_model("contact", [made("Email"), made("Size", max=5)])[0]) == 5
-    # Con máximo se conserva middle y se acorta antes el prefijo (decidido por la central, noche)
+    # With a maximum, middle is kept and the prefix is shortened first (decided by the hub, night)
     assert fixed_value({"prefix": "storm.", "suffix": "@example.com", "max": 20}) == "stostorm@example.com"
-    # Con mínimo, se rellena con "x" justo después del prefijo
+    # With a minimum, it is padded with "x" right after the prefix
     assert fixed_value({"prefix": "storm.", "suffix": "@example.com", "min": 30}) == \
         "storm." + "x" * 7 + "storm@example.com"
 
 
 def test_unique_comes_from_the_entity(classes):
-    # Draft lleva @Column(unique = true) en "handle", pero no es una @Entity
+    # Draft has @Column(unique = true) on "handle", but it is not an @Entity
     assert unique_names(classes) == {"contact", "slogan", "nick"}
 
 
 def test_dto_never_makes_an_id_unique():
-    column = {"type": "javax.persistence.Column", "values": {"unique": 1}}      # también javax.*
+    column = {"type": "javax.persistence.Column", "values": {"unique": 1}}      # also javax.*
     entity = {"type": "javax.persistence.Entity", "values": {}}
     handmade = {
         "com.example.Item": {"name": "com.example.Item", "annotations": [entity],
@@ -353,7 +353,7 @@ def test_empty_log_bodies_are_built_from_the_dto(classes):
     df = frame([row(201, {}, endpoint="/signup") for _ in range(3)])
     bodies = build_body_models(df, only_2xx=True)
     assert bodies[SIGNUP] == {}
-    # La petición sale dos veces (manda la primera) y hay otra que no lleva body (no se le añade)
+    # The request appears twice (the first one rules) and there is another that carries no body (none is added)
     draft = {"method": "POST", "endpoint": "/signup", "body": {"type": "com.example.Draft", "fields": {}}}
     other = {"method": "POST", "endpoint": "/other", "body": {"type": "com.example.SignupForm", "fields": {}}}
     replaced, forms = add_dto_bodies(bodies, df, [SIGNUP_ENDPOINT, draft, other], classes)
@@ -361,7 +361,7 @@ def test_empty_log_bodies_are_built_from_the_dto(classes):
     assert text_of(bodies[SIGNUP], "handle") == "storm-handle"
     assert "contact" in bodies[SIGNUP]
     assert "POST /other" not in bodies
-    # Las formas son lo que reciben el T-3.3 y el T-3.4
+    # The shapes are what T-3.3 and T-3.4 receive
     assert forms[SIGNUP] == {"contact": {"prefix": "storm.", "suffix": "@example.com"},
                              "slogan": {"prefix": "storm-slogan-", "suffix": "", "min": 40},
                              "nick": {"prefix": "storm-nick-", "suffix": "", "max": 8}}
@@ -369,7 +369,7 @@ def test_empty_log_bodies_are_built_from_the_dto(classes):
 
 def test_jar_only_requests_get_the_dto_model(classes):
     bodies = build_body_models(None, [SIGNUP_ENDPOINT], only_2xx=True)
-    assert text_of(bodies[SIGNUP], "handle") == "test"        # el de add_bodies_from_dto
+    assert text_of(bodies[SIGNUP], "handle") == "test"        # the one from add_bodies_from_dto
     alpha = {"method": "POST", "endpoint": "/alpha", "body": {"type": "com.example.SignupForm",
                                                               "fields": {"handle": "String"}}}
     bodies = build_body_models(None, [SIGNUP_ENDPOINT, alpha], only_2xx=True)
@@ -379,7 +379,7 @@ def test_jar_only_requests_get_the_dto_model(classes):
 
 
 def test_the_dto_never_replaces_what_the_log_teaches(classes):
-    # Control negativo: si el log enseña campos, mandan los logs
+    # Negative control: if the log shows fields, the logs rule
     df = frame([row(201, {"handle": "abc"}, endpoint="/signup"), row(201, {}, endpoint="/signup")])
     bodies = build_body_models(df, only_2xx=True)
     before = copy.deepcopy(bodies)
@@ -402,7 +402,7 @@ def test_without_endpoints_or_classes_nothing_changes(classes):
         before = copy.deepcopy(bodies)
         assert add_dto_bodies(bodies, df, endpoints, jar_classes) == ([], {})
         assert bodies == before
-    # Un DTO sin ningún campo que se sepa generar tampoco cambia nada
+    # A DTO without any field that can be generated does not change anything either
     only_lists = {"com.example.Bag": {"name": "com.example.Bag", "annotations": [], "fields": [
         {"name": "tags", "type": "java.util.List", "static": False, "annotations": []},
         {"name": "id", "type": "java.lang.Long", "static": False,
@@ -426,14 +426,14 @@ def test_dto_values_are_synthetic(classes):
 
 
 def test_new_modules_know_nothing_of_the_bankapp():
-    # El T-3.3 y el T-3.4 añaden aquí sus archivos
+    # T-3.3 and T-3.4 add their files here
     paths = [ROOT / "traffic_model" / "dto_bodies.py", ROOT / "traffic_model" / "body_rules.py",
              ROOT / "jmx_generator" / "templates" / "body_fix.groovy"]
     assert app_terms(paths) == []
 
 
 def test_the_search_finds_what_it_looks_for(tmp_path):
-    # Control negativo del anterior: la búsqueda encuentra lo que busca y respeta las excepciones
+    # Negative control of the previous one: the search finds what it looks for and respects the exceptions
     upper = tmp_path / "upper.py"
     upper.write_text("ACCOUNT = 1\n", encoding="utf-8")
     lower = tmp_path / "lower.py"
@@ -448,10 +448,10 @@ GROOVY_LITERAL = re.compile(r"'''((?:\\.|[^\\'])*)'''")
 
 
 def plan_model(plan):
-    """El modelo (JSON) que va dentro del script de Markov del plan.
+    """The model (JSON) that goes inside the plan's Markov script.
 
-    jmx_generator/generator.py (_groovy) lo escribe como un literal '''...''' o, si es grande, como
-    ['''...''', '''...'''].join(''), con \\ y ' escapados en cada literal: aquí se deshace en las dos formas.
+    jmx_generator/generator.py (_groovy) writes it as a '''...''' literal or, if it is big, as
+    ['''...''', '''...'''].join(''), with \\ and ' escaped in each literal: here it is undone in both forms.
     """
     script = markov_script(plan)
     start = script.index("parseText(") + len("parseText(")
@@ -473,8 +473,8 @@ def test_main_with_the_flag_and_the_jar(tmp_path):
     generate(["--logs", LOG, "--jar", JAR, "--realistic-bodies"], tmp_path / "logs.jmx")
     assert on["bodies"]["POST /api/users"]["name"]["values"] == [["storm-name", 1.0]]
     assert off["bodies"]["POST /api/users"]["name"]["values"] == [["test", 1.0]]
-    # El body del DTO entra antes de la correlación: el log de referencia guarda las altas con {}, y con
-    # el flag el userId del DTO se liga a lo que crea la sesión
+    # The DTO body goes in before the correlation: the reference log stores the creations with {}, and with
+    # the flag the DTO's userId is linked to what the session creates
     reference = str(Path(__file__).parents[1] / "bench/data/bankapp_vall_pic_3h.jsonl")
     linked = plan_model(generate(["--logs", reference, "--session", "--jar", JAR, "--realistic-bodies"],
                                  tmp_path / "linked.jmx"))
@@ -482,20 +482,20 @@ def test_main_with_the_flag_and_the_jar(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Sección 3 · reglas (T-3.3): cuantiles, «distinto» y «único», aprendidos de las 2xx
+# Section 3 · rules (T-3.3): quantiles, "different" and "unique", learned from the 2xx
 # ---------------------------------------------------------------------------
 
 ITEMS = "POST /items"
-REFERENCE = Path(__file__).parents[1] / "bench/data/bankapp_vall_pic_3h.jsonl"   # solo lectura
+REFERENCE = Path(__file__).parents[1] / "bench/data/bankapp_vall_pic_3h.jsonl"   # read only
 
 
 def items(bodies, status=201):
-    """DataFrame con un POST /items por body."""
+    """DataFrame with one POST /items per body."""
     return frame([row(status, body, endpoint="/items") for body in bodies])
 
 
 def never_equal(count):
-    """`count` bodies con sourceId y targetId en {1, 2, 3}, nunca iguales (cada valor sale igual de a menudo)."""
+    """`count` bodies with sourceId and targetId in {1, 2, 3}, never equal (each value comes up equally often)."""
     pairs = [(1, 2), (2, 3), (3, 1), (2, 1), (3, 2), (1, 3)]
     return [{"sourceId": pairs[i % 6][0], "targetId": pairs[i % 6][1]} for i in range(count)]
 
@@ -508,11 +508,11 @@ def test_quantile_table_goes_from_min_to_max():
     assert table[0] == 1.5 and table[-1] == 9.25
     precise = [1 / 3, 2 / 7, 5 / 9, 0.123456789]
     assert quantile_table(precise) == [round(float(q), 6) for q in np.quantile(precise, np.linspace(0, 1, 21))]
-    assert quantile_table(precise)[10] == 0.309524            # mediana por interpolación lineal, 6 decimales
+    assert quantile_table(precise)[10] == 0.309524            # median by linear interpolation, 6 decimals
 
 
 def test_quantiles_come_only_from_successful_requests():
-    # Control positivo del filtro: los retiros con 400 de access_sample.log llevan los importes grandes
+    # Positive control of the filter: the withdrawals with 400 in access_sample.log carry the big amounts
     df = parse_logs(LOG)
     rules = learn_body_rules(df, build_body_models(df, only_2xx=True))
     table = rules[WITHDRAW]["numbers"]["amount"]["q"]
@@ -537,20 +537,20 @@ def test_different_is_learned_when_chance_would_make_them_equal():
     bodies = never_equal(30)
     assert expected_matches([b["sourceId"] for b in bodies], [b["targetId"] for b in bodies]) == pytest.approx(10)
     assert different_pairs(bodies) == [["sourceId", "targetId"]]
-    # Solo cuentan los bodies que llevan los dos campos con valor: dos null no son una coincidencia
+    # Only the bodies that carry both fields with a value count: two nulls are not a match
     padded = bodies + [{"sourceId": None, "targetId": None}, {"sourceId": 1}, {"targetId": 1}]
     assert different_pairs(padded) == [["sourceId", "targetId"]]
-    # true no es 1: no es una coincidencia
+    # true is not 1: it is not a match
     assert different_pairs(bodies + [{"sourceId": True, "targetId": 1}]) == [["sourceId", "targetId"]]
 
 
 def test_different_is_not_learned_when_they_sometimes_match():
-    # Control negativo: los mismos bodies, con 2 iguales
+    # Negative control: the same bodies, with 2 equal
     bodies = never_equal(30)
     bodies[0] = {"sourceId": 1, "targetId": 1}
-    bodies[1] = {"sourceId": 2, "targetId": 2.0}     # 2 y 2.0 cuentan como iguales
+    bodies[1] = {"sourceId": 2, "targetId": 2.0}     # 2 and 2.0 count as equal
     assert different_pairs(bodies) == []
-    # Una sola coincidencia basta, y 2 y 2.0 son iguales
+    # A single match is enough, and 2 and 2.0 are equal
     once = never_equal(30)
     once[1] = {"sourceId": 2, "targetId": 2.0}
     assert different_pairs(once) == []
@@ -560,7 +560,7 @@ def test_different_needs_enough_evidence():
     bodies = never_equal(6)
     assert expected_matches([b["sourceId"] for b in bodies], [b["targetId"] for b in bodies]) < 5
     assert different_pairs(bodies) == []
-    # El umbral es «al menos 5»: con 15 parejas uniformes en {1, 2, 3} se esperan 5, con 12 se esperan 4
+    # The threshold is "at least 5": with 15 uniform pairs in {1, 2, 3} 5 are expected, with 12, 4 are expected
     assert MIN_EXPECTED_MATCHES == 5
     cycle = [(1, 2), (2, 3), (3, 1)]
     five = [{"sourceId": cycle[i % 3][0], "targetId": cycle[i % 3][1]} for i in range(15)]
@@ -591,7 +591,7 @@ def test_unique_learns_the_form_without_copying_values():
     bodies = build_body_models(df)
     before = copy.deepcopy(bodies)
     rules = learn_body_rules(df, bodies)
-    assert bodies == before                                  # learn_body_rules no cambia el modelo
+    assert bodies == before                                  # learn_body_rules does not change the model
     assert rules[ITEMS]["unique"] == {"code": {"prefix": "ref-0", "suffix": ""}}
     text = json.dumps(rules)
     assert not [code for code in codes if code in text]
@@ -611,7 +611,7 @@ def test_unique_needs_enough_values_and_no_repeats():
     empty = bodies(20)
     empty[5] = {"code": ""}
     assert unique_fields(empty) == {}
-    # Se cuentan los valores del campo, no los bodies
+    # The values of the field are counted, not the bodies
     assert unique_fields(bodies(19) + [{"other": 1}] * 6) == {}
 
 
@@ -625,11 +625,11 @@ def test_text_form():
     assert text_form(["ref-001", "ref-002"]) == {"prefix": "ref-00", "suffix": ""}
     assert text_form(["${a}1", "${a}2"]) == {"prefix": "storm-", "suffix": ""}
     assert text_form(["a1${b}", "c2${b}"])["suffix"] == ""
-    # Con @ en los textos pero no en el sufijo común, el sufijo queda vacío
+    # With @ in the texts but not in the common suffix, the suffix is left empty
     assert text_form(["a@x.test9", "b@y.test9"]) == {"prefix": "storm-", "suffix": ""}
-    # El principio común es el de todos, aunque no vengan ordenados
+    # The common start is everybody's, even if they are not sorted
     assert text_form(["ref-002", "abc", "ref-001"])["prefix"] == "storm-"
-    # El sufijo no se solapa con el prefijo
+    # The suffix does not overlap with the prefix
     assert text_form(["ab", "abab"]) == {"prefix": "ab", "suffix": ""}
     assert text_form(["x${a}1", "x${a}2"])["prefix"] == "storm-"
 
@@ -641,11 +641,11 @@ def test_dto_unique_forms_join_the_rules():
     dto_unique = {"POST /signup": {"contact": form}, "POST /missing": {"contact": form}}
     rules = learn_body_rules(None, bodies, dto_unique)
     assert rules == {"POST /signup": {"numbers": {}, "different": [], "unique": {"contact": form}}}
-    # Sin log, y con un log sin ningún body de esa petición, lo mismo
+    # Without a log, and with a log without any body of that request, the same
     assert learn_body_rules(items(never_equal(2)), bodies, dto_unique)["POST /signup"] == rules["POST /signup"]
     rules["POST /signup"]["unique"]["contact"]["max"] = 5
-    assert form["max"] == 40                                 # las reglas llevan una copia de la forma
-    # Si el log ya enseña que un campo es único, manda la forma del log
+    assert form["max"] == 40                                 # the rules carry a copy of the shape
+    # If the log already shows that a field is unique, the log's shape rules
     codes = frame([row(201, {"code": f"ref-{i:02d}"}, endpoint="/signup") for i in range(20)])
     joined = learn_body_rules(codes, build_body_models(codes), {"POST /signup": {"code": form}})
     assert joined["POST /signup"]["unique"] == {"code": {"prefix": "ref-", "suffix": ""}}
@@ -660,7 +660,7 @@ def test_rules_with_jmeter_expressions_are_dropped():
     rules = learn_body_rules(df, build_body_models(df))
     assert ITEMS not in rules
     assert rules["POST /other"]["different"] == [["sourceId", "targetId"]]
-    # También con el ${ en un campo numérico o en un campo único, y en las formas del DTO (el filtro va al final)
+    # Also with the ${ in a numeric field or in a unique field, and in the DTO shapes (the filter goes at the end)
     tricky = frame([row(201, {"s${x}": i * 1.5}, endpoint="/numbers") for i in range(5)]
                    + [row(201, {"n${x}": f"t{i}"}, endpoint="/texts") for i in range(25)])
     assert learn_body_rules(tricky, build_body_models(tricky)) == {}
@@ -685,7 +685,7 @@ def test_rules_on_the_reference_log():
     bodies = build_body_models(df, only_2xx=True)
     before = copy.deepcopy(bodies)
     rules = learn_body_rules(df, bodies)
-    assert bodies == before                                  # learn_body_rules no cambia el modelo
+    assert bodies == before                                  # learn_body_rules does not change the model
 
     transfers = rules["POST /api/transfers"]
     assert {tuple(sorted(pair)) for pair in transfers["different"]} == {("fromAccountId", "toAccountId")}
@@ -703,7 +703,7 @@ def test_rules_on_the_reference_log():
 
 
 def write_log(path, bodies, endpoint="/items"):
-    """Un log JSON Lines con un POST 201 por body, en 5 sesiones."""
+    """A JSON Lines log with one POST 201 per body, in 5 sessions."""
     lines = []
     for i, body in enumerate(bodies):
         lines.append(json.dumps({"timestamp": f"2026-10-01T09:{i // 60:02d}:{i % 60:02d}.000Z",
@@ -725,7 +725,7 @@ def test_unique_log_values_do_not_reach_the_plan(tmp_path):
 
 
 def run_main(args, output):
-    """La salida estándar de `python main.py <args> --output <output>` (PYTHONHASHSEED=0)."""
+    """The standard output of `python main.py <args> --output <output>` (PYTHONHASHSEED=0)."""
     env = {**os.environ, "PYTHONHASHSEED": "0"}
     command = [sys.executable, "main.py", *args, "--output", str(output)]
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
@@ -736,36 +736,36 @@ def run_main(args, output):
 def test_main_prints_the_rules_only_with_the_flag(tmp_path):
     on = run_main(["--logs", LOG, "--realistic-bodies"], tmp_path / "on.jmx")
     off = run_main(["--logs", LOG, "--sin-ia"], tmp_path / "off.jmx")
-    assert "Bodies realistas: reglas en" in on
-    assert "Bodies realistas: reglas en" not in off
-    # Dos peticiones: /items con cuantiles y un campo único; /pairs con cuantiles y dos campos distintos
+    assert "Realistic bodies: rules in" in on
+    assert "Realistic bodies: rules in" not in off
+    # Two requests: /items with quantiles and a unique field; /pairs with quantiles and two different fields
     unique = write_log(tmp_path / "unique.jsonl", [{"code": f"c{i}", "size": i} for i in range(25)])
     pairs = write_log(tmp_path / "pairs.jsonl", [{"sourceId": 1 + i % 2, "targetId": 2 - i % 2, "size": i}
                                                  for i in range(25)], endpoint="/pairs")
     log = tmp_path / "both.jsonl"
     log.write_text(unique.read_text(encoding="utf-8") + pairs.read_text(encoding="utf-8"), encoding="utf-8")
     counts = run_main(["--logs", str(log), "--realistic-bodies"], tmp_path / "both.jmx")
-    assert ("Bodies realistas: reglas en 2 peticiones (2 con cuantiles, 1 con campos distintos, "
-            "1 con campos únicos).") in counts
+    assert ("Realistic bodies: rules in 2 requests (2 with quantiles, 1 with different fields, "
+            "1 with unique fields).") in counts
 
 
 # ---------------------------------------------------------------------------
-# Sección 4 · JMeter (T-3.4): el PreProcessor que corrige el body justo antes de enviarlo
+# Section 4 · JMeter (T-3.4): the PreProcessor that fixes the body right before sending it
 # ---------------------------------------------------------------------------
 
-from bench import jmeter as bench_jmeter               # noqa: E402  (cada sección trae lo suyo)
+from bench import jmeter as bench_jmeter               # noqa: E402  (each section brings its own)
 from bench import jmx as bench_jmx                     # noqa: E402
 from bench.bankapp import free_port                    # noqa: E402
 from bench.run import _wait_for_port                   # noqa: E402
 from jmx_generator.generator import TEMPLATES_DIR, _body_fix_script, generate_jmx   # noqa: E402
 
-FIX_NAME = "STORM-IA: corregir el body"
+FIX_NAME = "STORM-AI: fix the body"
 FIX_TEMPLATE = TEMPLATES_DIR / "body_fix.groovy"
 JMETER_HOME = bench_jmeter.jmeter_binary().resolve().parents[1]
 GROOVY = sorted((JMETER_HOME / "lib").glob("groovy-3*.jar"))
 needs_groovy = pytest.mark.skipif(not GROOVY or shutil.which("java") is None,
-                                  reason="no está el Groovy de JMeter o no hay java")
-needs_jmeter = pytest.mark.skipif(not bench_jmeter.jmeter_binary().exists(), reason="no está JMeter")
+                                  reason="JMeter's Groovy is not there or there is no java")
+needs_jmeter = pytest.mark.skipif(not bench_jmeter.jmeter_binary().exists(), reason="JMeter is not there")
 
 FIX_RULES = {ITEMS: {"numbers": {"size": {"q": quantile_table(list(range(1, 101))), "decimals": 2}},
                      "different": [["sourceId", "targetId"]],
@@ -774,7 +774,7 @@ WEIGHTS = [[1, 0.4], [2, 0.3], [3, 0.3]]
 
 
 def fix_model(correlated=None):
-    """El stormModel que lee el script: los valores de sourceId/targetId y, si hace falta, su correlación."""
+    """The stormModel the script reads: the sourceId/targetId values and, if needed, their correlation."""
     model = {"bodies": {ITEMS: {"sourceId": {"type": "choice", "values": WEIGHTS},
                                 "targetId": {"type": "choice", "values": WEIGHTS}}},
              "correlation": {}}
@@ -784,7 +784,7 @@ def fix_model(correlated=None):
 
 
 def render_plan(path, **extra):
-    """generate_jmx con un modelo mínimo de una petición con body; devuelve los bytes del plan."""
+    """generate_jmx with a minimal model of one request with a body; returns the bytes of the plan."""
     generate_jmx({"states": [ITEMS], "start": {ITEMS: 1.0}, "transitions": {ITEMS: {"END": 1.0}}},
                  {}, {"vusers": 1, "ramp_up_seconds": 1, "duration_seconds": 10}, str(path),
                  bodies={ITEMS: {"size": {"type": "number", "min": 1, "max": 9, "decimals": 0, "presence": 1.0}}},
@@ -797,15 +797,15 @@ def fix_nodes(plan):
 
 
 def fix_script(plan):
-    """El script del PreProcessor «STORM-IA: corregir el body» del plan, ya sin escapes XML."""
+    """The script of the plan's «STORM-AI: fix the body» PreProcessor, already without XML escapes."""
     for prop in fix_nodes(plan)[0].iter("stringProp"):
         if prop.get("name") == "script":
             return prop.text
-    raise AssertionError("el PreProcessor no tiene script")
+    raise AssertionError("the PreProcessor has no script")
 
 
 def embedded_rules(script):
-    """Las reglas tal como van entre ''' y ''' en el script (sin deshacer el escape de Groovy)."""
+    """The rules as they go between ''' and ''' in the script (without undoing the Groovy escape)."""
     start = script.index("'''") + 3
     return script[start:script.index("'''", start)]
 
@@ -820,7 +820,7 @@ def test_without_rules_there_is_no_preprocessor(tmp_path):
 
 
 def test_the_preprocessor_is_the_first_child_of_the_while(tmp_path):
-    # Control positivo del anterior: con reglas, el bloque sí está, y en su sitio
+    # Positive control of the previous one: with rules, the block is there, and in its place
     plan = tmp_path / "con.jmx"
     render_plan(plan, body_rules=FIX_RULES)
     root = ET.parse(plan).getroot()
@@ -829,8 +829,8 @@ def test_the_preprocessor_is_the_first_child_of_the_while(tmp_path):
     first, tree, headers = children[:3]
     assert first.tag == "JSR223PreProcessor" and first.get("testname") == FIX_NAME
     assert tree.tag == "hashTree" and len(tree) == 0
-    assert headers.tag == "JSR223PreProcessor" and headers.get("testname") == "Preparar cabeceras HTTP"
-    # Fuera del While (el login, el inicio de sesión) no hay ningún otro
+    assert headers.tag == "JSR223PreProcessor" and headers.get("testname") == "Prepare HTTP headers"
+    # Outside the While (the login, the session start) there is no other one
     assert sum(1 for node in root.iter() if node.get("testname") == FIX_NAME) == 1
 
 
@@ -841,7 +841,7 @@ def test_the_rules_travel_inside_the_script(tmp_path):
     render_plan(plan, body_rules=rules)
     script = fix_script(plan)
     text = embedded_rules(script)
-    # Sin \ ni ''' en las reglas, el escape no cambia nada salvo las \ del JSON (las dobla)
+    # Without \ or ''' in the rules, the escape changes nothing except the \ of the JSON (it doubles them)
     assert json.loads(text.replace("\\\\", "\\")) == rules
     assert json.loads(embedded_rules(_body_fix_script(FIX_RULES))) == FIX_RULES
     assert script == _body_fix_script(rules)
@@ -864,7 +864,7 @@ def test_main_with_the_flag_on_the_reference_log(tmp_path):
     rules = json.loads(embedded_rules(fix_script(on)).replace("\\\\", "\\"))
     assert rules["POST /api/transfers"]["different"] == [["fromAccountId", "toAccountId"]]
     assert len(rules) == 3
-    # Control negativo: sin el flag no hay PreProcessor
+    # Negative control: without the flag there is no PreProcessor
     assert fix_nodes(off) == []
     assert FIX_NAME not in off.read_text(encoding="utf-8")
 
@@ -883,14 +883,14 @@ def test_plan_with_the_flag_is_reproducible(tmp_path):
 
 
 def test_markov_common_still_fixes_body_ids_the_same_way():
-    # Si la condición con la que markov_common.groovy pone los ids en el body cambia, este test avisa:
-    # body_fix.groovy repite esa misma condición para saber qué campos no tiene que tocar
+    # If the condition with which markov_common.groovy puts the ids in the body changes, this test warns:
+    # body_fix.groovy repeats that same condition to know which fields it must not touch
     common = (TEMPLATES_DIR / "markov_common.groovy").read_text(encoding="utf-8")
     assert "correlation.body_resources?.get(state)" in common
     assert "deletedIds[link.value]" in common
     assert "body.containsKey(link.key)" in common
-    # Y la de las referencias niadas ("pet": {"id": …}), T-B7b: siempre las pone (el id de la sesión o uno
-    # disponible); si no hay ninguno, pickNested devuelve null y la petición se salta antes de llegar a body_fix
+    # And that of the nested references ("pet": {"id": …}), T-B7b: it always sets them (the session's id or an
+    # available one); if there is none, pickNested returns null and the request is skipped before reaching body_fix
     assert "correlation.nested_body_resources?.get(state)" in common
     assert "def pickNested = { String state ->" in common
     assert "if (!available) {\n                return null" in common
@@ -903,7 +903,7 @@ def test_markov_common_still_fixes_body_ids_the_same_way():
     assert "nestedLinks.each { field, link ->\n            fixed << field" in fix
 
 
-# El banco de Groovy: hace de JMeter (vars, props y log) con el Groovy 3 de JMeter
+# The Groovy bench: it plays JMeter (vars, props and log) with JMeter's Groovy 3
 HARNESS = r"""
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -951,7 +951,7 @@ class Vars {
     Object getObject(String k) { m[k] }
     void putObject(String k, Object v) { m[k] = v }
 }
-def props = new Properties()            // como en JMeter: unas props para todos los hilos
+def props = new Properties()            // as in JMeter: one props for all the threads
 def log = new Expando()
 log.error = { String message, Throwable t = null -> System.err.println("ERROR " + message) }
 def input = new JsonSlurper().parse(new File(args[1]))
@@ -961,7 +961,7 @@ def bodyJson = JsonOutput.toJson(input.body)
 int threads = input.threads as int
 int calls = input.calls as int
 def results = Collections.synchronizedList([])
-// Cada hilo con sus vars y su script, compilados antes de arrancar los hilos
+// Each thread with its vars and its script, compiled before starting the threads
 def workers = (1..threads).collect {
     def vars = new Vars()
     [vars, new GroovyShell(new Binding([vars: vars, props: props, log: log])).parse(text)]
@@ -988,7 +988,7 @@ println JsonOutput.toJson(results)
 
 
 def groovy(tmp_path, harness, script, data):
-    """Corre `harness` con el Groovy de JMeter; devuelve (stdout en JSON, stderr)."""
+    """Runs `harness` with JMeter's Groovy; returns (stdout as JSON, stderr)."""
     (tmp_path / "harness.groovy").write_text(harness, encoding="utf-8")
     (tmp_path / "fix.groovy").write_text(script, encoding="utf-8")
     (tmp_path / "input.json").write_text(json.dumps(data), encoding="utf-8")
@@ -1000,9 +1000,9 @@ def groovy(tmp_path, harness, script, data):
 
 
 def run_fix(tmp_path, cases, rules=FIX_RULES, model=None, raw=False):
-    """[body de salida] de cada caso (dict si es JSON de objeto, texto si no), las reglas leídas y el stderr.
+    """[output body] of each case (dict if it is an object JSON, text otherwise), the rules read and the stderr.
 
-    Con raw=True, el texto de stormBody tal cual, byte a byte.
+    With raw=True, the text of stormBody as is, byte for byte.
     """
     out, err = groovy(tmp_path, HARNESS, _body_fix_script(rules),
                       {"model": model if model is not None else fix_model(), "cases": cases})
@@ -1029,17 +1029,17 @@ def test_groovy_numbers_follow_the_quantiles(tmp_path):
     assert len(sizes) == 400 and "ERROR" not in err
     assert min(sizes) >= 1 and max(sizes) <= 100
     assert all(round(size, 2) == size for size in sizes)
-    assert len(set(sizes)) > 300                    # se sortea de nuevo, no se copia el 0 de entrada
-    assert 35 < sorted(sizes)[200] < 65             # la mediana de 1..100 es 50,5
-    assert sum(1 for size in sizes if size >= 99.99) <= 3   # sin acumular valores en el máximo
-    assert sum(1 for size in sizes if size > 95.1) >= 5      # el último tramo (p95-p100) también sale
-    # Redondeo: decimals 0 con Math.round (2,6 -> 3) y decimals 1 con HALF_UP (2,25 -> 2,3)
+    assert len(set(sizes)) > 300                    # it is drawn again, the input 0 is not copied
+    assert 35 < sorted(sizes)[200] < 65             # the median of 1..100 is 50.5
+    assert sum(1 for size in sizes if size >= 99.99) <= 3   # without piling values up at the maximum
+    assert sum(1 for size in sizes if size > 95.1) >= 5      # the last stretch (p95-p100) also comes up
+    # Rounding: decimals 0 with Math.round (2.6 -> 3) and decimals 1 with HALF_UP (2.25 -> 2.3)
     rounding = {ITEMS: {"numbers": {"size": {"q": [2.6] * 21, "decimals": 0},
                                     "rate": {"q": [2.25] * 21, "decimals": 1}},
                         "different": [], "unique": {}}}
     rounded, _, _ = run_fix(tmp_path, [case({"size": 0, "rate": 0})] * 10, rules=rounding)
     assert all(body == {"size": 3, "rate": 2.3} for body in rounded)
-    # Un número que ha fijado la correlación no se toca
+    # A number the correlation has fixed is not touched
     fixed_rules = {ITEMS: {"numbers": {"sourceId": {"q": quantile_table([5, 6, 7]), "decimals": 0}},
                            "different": [], "unique": {}}}
     kept, _, _ = run_fix(tmp_path, [case({"sourceId": 1}, ids={"/sources": 1})] * 20, rules=fixed_rules,
@@ -1053,14 +1053,14 @@ def test_groovy_numbers_follow_the_quantiles(tmp_path):
 
 @needs_groovy
 def test_groovy_numbers_follow_a_skewed_shape(tmp_path):
-    values = [1 + i * 0.09 for i in range(95)] + [200, 400, 600, 800, 1000]   # el 95 % por debajo de 10
+    values = [1 + i * 0.09 for i in range(95)] + [200, 400, 600, 800, 1000]   # 95 % below 10
     rules = {ITEMS: {"numbers": {"size": {"q": quantile_table(values), "decimals": 2}},
                      "different": [], "unique": {}}}
     bodies, _, _ = run_fix(tmp_path, [case({"size": 0})] * 400, rules=rules)
     sizes = [body["size"] for body in bodies]
     assert sum(1 for size in sizes if size < 10) >= 0.8 * len(sizes)
     assert min(sizes) >= 1 and max(sizes) <= 1000
-    # Con un intervalo plano entre el mínimo y el máximo saldría alrededor de un 1 %
+    # With a flat interval between the minimum and the maximum it would be around 1 %
 
 
 @needs_groovy
@@ -1069,16 +1069,16 @@ def test_groovy_different_redraws_the_free_field(tmp_path):
     bodies, _, err = run_fix(tmp_path, cases)
     assert "ERROR" not in err
     assert all(body["sourceId"] != body["targetId"] for body in bodies)
-    # Sin correlación se vuelve a sortear el segundo; el primero se queda
+    # Without correlation the second one is drawn again; the first one stays
     assert [body["sourceId"] for body in bodies] == [c["body"]["sourceId"] for c in cases]
     assert {body["targetId"] for body in bodies} == {1, 2, 3}
-    # Los que ya eran distintos no se tocan
-    # Se comparan como texto: "1" y 1 coinciden
+    # Those that were already different are not touched
+    # They are compared as text: "1" and 1 match
     mixed, _, _ = run_fix(tmp_path, [case({"sourceId": "1", "targetId": 1})] * 30)
     assert all(body["sourceId"] == "1" and body["targetId"] in (2, 3) for body in mixed)
     kept, _, _ = run_fix(tmp_path, [case({"sourceId": 1, "targetId": 2})] * 20)
     assert all(body == {"sourceId": 1, "targetId": 2} for body in kept)
-    # Con los pesos del modelo: si el 2 pesa 0,8 y el 3 0,1, sin el 1 salen ~8 de cada 9 doses
+    # With the model weights: if 2 weighs 0.8 and 3 0.1, without 1 about 8 out of 9 come out as 2
     weighted = fix_model()
     weighted["bodies"][ITEMS]["targetId"]["values"] = [[1, 0.1], [2, 0.8], [3, 0.1]]
     drawn, _, _ = run_fix(tmp_path, [case({"sourceId": 1, "targetId": 1})] * 300, model=weighted)
@@ -1100,7 +1100,7 @@ def test_groovy_different_keeps_the_correlated_field_when_it_is_second(tmp_path)
     cases = [case({"sourceId": 1, "targetId": 1}, ids={"/targets": 1})] * 100
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
     assert all(body["targetId"] == 1 and body["sourceId"] in (2, 3) for body in bodies)
-    # Sin id de ese recurso en la sesión (aunque haya otros), el campo no está fijado
+    # Without an id of that resource in the session (even if there are others), the field is not fixed
     other = [case({"sourceId": 1, "targetId": 1}, ids={"/sources": 1})] * 100
     free, _, _ = run_fix(tmp_path, other, model=model)
     assert all(body["sourceId"] == 1 and body["targetId"] in (2, 3) for body in free)
@@ -1117,8 +1117,8 @@ def test_groovy_different_leaves_two_correlated_fields_alone(tmp_path):
 
 @needs_groovy
 def test_groovy_a_deleted_correlated_id_is_not_fixed(tmp_path):
-    # Como el test de «keeps the correlated field», con el id de la sesión entre los eliminados. Para que
-    # se vea, el campo correlacionado es el segundo: si contara como fijado se sortearía el primero
+    # Like the «keeps the correlated field» test, with the session's id among the deleted ones. So that
+    # it shows, the correlated field is the second one: if it counted as fixed the first one would be drawn
     model = fix_model({"targetId": "/targets"})
     fixed = [case({"sourceId": 1, "targetId": 1}, ids={"/targets": 1}, deleted={"/targets": ["9"]})] * 100
     free = [case({"sourceId": 1, "targetId": 1}, ids={"/targets": 1}, deleted={"/targets": ["1"]})] * 100
@@ -1135,7 +1135,7 @@ def test_groovy_unique_values_never_repeat(tmp_path):
     assert len(set(contacts)) == 200
     assert all(c.startswith("storm.") and c.endswith("@example.com") and c != "storm.@example.com"
                for c in contacts)
-    # El testigo lleva la ejecución: otra JVM (otras props, el contador vuelve a 1) da otros valores
+    # The token carries the run: another JVM (other props, the counter goes back to 1) gives other values
     again, _, _ = run_fix(tmp_path, [case({"contact": "x"})] * 200)
     assert not set(contacts) & {body["contact"] for body in again}
 
@@ -1164,25 +1164,25 @@ def test_groovy_unique_respects_the_length(tmp_path):
     assert all(body["contact"].endswith("@example.com") for body in bodies)
     notes = [body["note"] for body in bodies]
     assert all(len(v) == 40 and v.startswith("n-x") and v.endswith("-z") for v in notes)
-    # En el modo normal el relleno es solo "x" (el "-" final es solo del modo «solo contador»)
+    # In normal mode the padding is only "x" (the final "-" is only for the "counter only" mode)
     assert all(not v[len("n-"):].lstrip("x").startswith("-") for v in notes)
     assert len(set(notes)) == 200
-    # Cuando solo cabe el contador, sin trozos del prefijo: 1.000 llamadas, 1.000 valores (antes "sto" + "1"
-    # y "st" + "o1" daban lo mismo en la llamada 865)
+    # When only the counter fits, without pieces of the prefix: 1,000 calls, 1,000 values (before, "sto" + "1"
+    # and "st" + "o1" gave the same at call 865)
     tiny = {ITEMS: {"numbers": {}, "different": [],
                     "unique": {"contact": {"prefix": "storm.", "suffix": "@example.com", "max": 16}}}}
     many, _, _ = run_fix(tmp_path, [case({"contact": "b"})] * 1000, rules=tiny)
     contacts = [body["contact"] for body in many]
     assert len(set(contacts)) == 1000 and all(len(c) <= 16 and c.endswith("@example.com") for c in contacts)
-    # Con min y max en el modo «solo contador», el relleno acaba en "-": 1.500 llamadas, 1.500 valores (con
-    # solo "x", "xxx" + "1" y "xx" + "x1" daban lo mismo en la llamada 1.189)
+    # With min and max in "counter only" mode, the padding ends in "-": 1,500 calls, 1,500 values (with
+    # only "x", "xxx" + "1" and "xx" + "x1" gave the same at call 1,189)
     sized = {ITEMS: {"numbers": {}, "different": [],
                      "unique": {"code": {"prefix": "storm-username-", "suffix": "", "min": 4, "max": 8}}}}
     padded, _, _ = run_fix(tmp_path, [case({"code": "a"})] * 1500, rules=sized)
     codes = [body["code"] for body in padded]
     assert len(set(codes)) == 1500 and all(4 <= len(c) <= 8 for c in codes)
     assert codes[0] == "xx-1"
-    # Si ni el contador y el sufijo caben, se corta por el final: la longitud se respeta igual
+    # If not even the counter and the suffix fit, it is cut at the end: the length is respected all the same
     tight = {ITEMS: {"numbers": {}, "different": [],
                      "unique": {"code": {"prefix": "p-", "suffix": "@example.com", "max": 8}}}}
     short, _, _ = run_fix(tmp_path, [case({"code": "a"})] * 50, rules=tight)
@@ -1200,9 +1200,9 @@ def test_groovy_unique_leaves_a_correlated_field_alone(tmp_path):
 
 @needs_groovy
 def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
-    """#7 (T-B7, T-B7b): un campo niado que tiene recurso creador ("contact": {"id": 5}) no se toca nunca:
-    markov_common.groovy siempre le pone un id (el de la sesión o uno disponible) o salta la petición.
-    Da igual qué ids tenga la sesión (ninguno, el eliminado o el de otro recurso)."""
+    """#7 (T-B7, T-B7b): a nested field that has a creating resource ("contact": {"id": 5}) is never touched:
+    markov_common.groovy always sets an id (the session's or an available one) or skips the request.
+    It does not matter which ids the session has (none, the deleted one or another resource's)."""
     model = fix_model()
     model["correlation"]["nested_body_resources"] = {ITEMS: {"contact": {"key": "id", "resources": ["/contacts"]}}}
     nested = {"contact": {"id": 5}}
@@ -1214,7 +1214,7 @@ def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
     cases = [case(nested, ids={"/contacts": 5})] * 20 + [case(nested, ids={"/agents": 3})] * 20 + [case(nested)] * 20
     bodies, _, _ = run_fix(tmp_path, cases, model=model)
     assert all(body["contact"] == {"id": 5} for body in bodies)
-    # Prueba en negativo: el mismo campo sin referencia niada (sin creador) las reglas lo reescriben
+    # Negative test: the same field without a nested reference (without a creator) is rewritten by the rules
     model["correlation"]["nested_body_resources"] = {}
     bodies, _, _ = run_fix(tmp_path, [case(nested)] * 20, model=model)
     assert all(str(body["contact"]).startswith("storm.") for body in bodies)
@@ -1224,11 +1224,11 @@ def test_groovy_unique_leaves_a_nested_correlated_field_alone(tmp_path):
 def test_groovy_leaves_the_body_intact_when_something_fails(tmp_path):
     broken = {ITEMS: {"numbers": {"size": {"q": "x", "decimals": 2}}, "different": [],
                       "unique": {"contact": {"prefix": "storm.", "suffix": "@example.com"}}}}
-    raw = '{"size": 3,   "contact": "a"}'          # con espacios: si se volviera a escribir, cambiaría
+    raw = '{"size": 3,   "contact": "a"}'          # with spaces: if it were written again, it would change
     bodies, _, err = run_fix(tmp_path, [{"state": ITEMS, "raw": raw}], rules=broken, raw=True)
     assert bodies == [raw]
     assert "ERROR STORM-IA bodies: POST /items" in err
-    # También si falla más tarde, cuando los números ya han cambiado el body: en «único» o en «distinto»
+    # Also if it fails later, when the numbers have already changed the body: in "unique" or in "different"
     late_unique = {ITEMS: {"numbers": FIX_RULES[ITEMS]["numbers"], "different": [],
                            "unique": {"contact": {"prefix": "storm.", "suffix": "", "max": "zz"}}}}
     late_pair = {ITEMS: {"numbers": FIX_RULES[ITEMS]["numbers"], "different": [5], "unique": {}}}
@@ -1268,8 +1268,8 @@ def test_groovy_reads_rules_with_quotes_and_backslashes(tmp_path):
 
 
 def items_log(path, sessions=12):
-    """Log sintético genérico: sesiones de 5 POST /items 201 separados 200 ms, con sourceId y targetId en
-    {1, 2, 3} y nunca iguales, un code distinto en cada línea y un size sesgado."""
+    """Generic synthetic log: sessions of 5 POST /items 201 200 ms apart, with sourceId and targetId in
+    {1, 2, 3} and never equal, a different code on each line and a skewed size."""
     pairs = never_equal(sessions * 5)
     lines = []
     for i, pair in enumerate(pairs):
@@ -1286,7 +1286,7 @@ def items_log(path, sessions=12):
 
 
 def jmeter_against_echo(tmp_path, log, flag):
-    """Pla de main.py (con el flag o sin) y JMeter real contra el servidor eco: (bodies recibidos, jmeter.log)."""
+    """main.py plan (with or without the flag) and real JMeter against the echo server: (received bodies, jmeter.log)."""
     port = free_port()
     name = "on" if flag else "off"
     plan = generate(["--logs", str(log), "--sin-ia", *(["--realistic-bodies"] if flag else []),
@@ -1321,9 +1321,9 @@ def test_real_jmeter_runs_the_preprocessor(tmp_path):
     assert not set(codes) & {body["code"] for body in sent}
     sizes = [body["size"] for body in sent]
     assert all(min(sizes) <= body["size"] <= max(sizes) for body in bodies)
-    # La forma del log (el 90 % por debajo de 6), no un intervalo plano hasta 254
+    # The shape of the log (90 % below 6), not a flat interval up to 254
     assert sum(1 for body in bodies if body["size"] < 10) >= 0.6 * len(bodies)
-    # Control: el mismo log sin el flag sí envía orígenes iguales a destinos (si no, el test no vería nada)
+    # Control: the same log without the flag does send sources equal to targets (otherwise, the test would see nothing)
     plain, _ = jmeter_against_echo(tmp_path, log, flag=False)
     assert len(plain) >= 30
     assert any(body["sourceId"] == body["targetId"] for body in plain)

@@ -1,14 +1,14 @@
-// Banco de los grupos de visita (T-2.4): ejecuta los scripts JSR223 de un plan como lo hace JMeter, sin JMeter.
-//   groovy visit_groups_walk.groovy <carpeta> <sesiones> <código> [<semilla>]
-// En la carpeta están pick.groovy (Elegir grupo de visita), start.groovy (Elegir primera petición) y
-// next.groovy (Elegir siguiente petición), sacados del plan. Los compila con el motor javax.script de Groovy
-// (el de JSR223: un literal demasiado largo falla igual que en JMeter) y hace N sesiones en un solo hilo que
-// no borra nunca las variables (same_user_on_next_iteration): selector de grupo -> primera petición ->
-// siguiente petición mientras la sesión siga. Todas las respuestas tienen el mismo código y el cuerpo
-// {"id": 7}. El azar es determinista (T-R, riesgo 5.2 del T-2.4): cada ThreadLocalRandom.current() de los
-// scripts se cambia por un java.util.Random con la semilla (0 si no se da), el mismo para los tres; así la
-// misma semilla da siempre las mismas visitas. Escribe una línea JSON por sesión en <carpeta>/walks.jsonl:
-//   {"group": número del grupo, "steps": [[estado, pausa_ms, índice], ...], "skipped": true si se omitió una petición}
+// Visit groups bench (T-2.4): runs the JSR223 scripts of a plan as JMeter does, without JMeter.
+//   groovy visit_groups_walk.groovy <folder> <sessions> <code> [<seed>]
+// The folder holds pick.groovy (Pick visit group), start.groovy (Pick first request) and
+// next.groovy (Pick next request), taken from the plan. It compiles them with Groovy's javax.script engine
+// (the JSR223 one: a literal that is too long fails just as in JMeter) and makes N sessions in a single thread that
+// never clears the variables (same_user_on_next_iteration): group picker -> first request ->
+// next request while the session goes on. All the answers have the same code and the body
+// {"id": 7}. Randomness is deterministic (T-R, risk 5.2 of T-2.4): each ThreadLocalRandom.current() of the
+// scripts is replaced by a java.util.Random with the seed (0 if none is given), the same one for all three; that way the
+// same seed always gives the same visits. It writes one JSON line per session in <folder>/walks.jsonl:
+//   {"group": group number, "steps": [[state, pause_ms, index], ...], "skipped": true if a request was skipped}
 import groovy.json.JsonOutput
 import javax.script.Compilable
 import javax.script.ScriptEngineManager
@@ -26,13 +26,13 @@ def engine = new ScriptEngineManager().getEngineByName("groovy")
 def compiled = [:]
 ["pick", "start", "next"].each { name ->
     def text = new File(dir, name + ".groovy").getText("UTF-8")
-    // Cada script elige al azar (el grupo, la petición, la pausa): sin ThreadLocalRandom no sería el del plan
+    // Each script picks at random (the group, the request, the pause): without ThreadLocalRandom it would not be the plan's
     if (!text.contains("ThreadLocalRandom.current()")) {
-        throw new IllegalStateException(name + ".groovy no usa ThreadLocalRandom.current(): el banco ya no fija el azar")
+        throw new IllegalStateException(name + ".groovy does not use ThreadLocalRandom.current(): the bench no longer fixes randomness")
     }
     text = text.replace("ThreadLocalRandom.current()", "stormTestRandom")
     if (name == "next") {
-        // Sin dormir: la pausa queda apuntada en stormPauseMs
+        // Without sleeping: the pause is recorded in stormPauseMs
         text = text.replace("Thread.sleep(pauseMs)", 'vars.put("stormPauseMs", String.valueOf(pauseMs))')
     }
     compiled[name] = ((Compilable) engine).compile(text)
@@ -50,7 +50,7 @@ def run = { name ->
     def bindings = engine.createBindings()
     bindings.put("vars", vars)
     bindings.put("props", props)
-    bindings.put("ctx", JMeterContextService.getContext())   // como en JMeter (hilo 0): next_request.groovy lo lee
+    bindings.put("ctx", JMeterContextService.getContext())   // as in JMeter (thread 0): next_request.groovy reads it
     bindings.put("prev", prev)
     bindings.put("log", log)
     bindings.put("stormTestRandom", random)
@@ -65,8 +65,8 @@ new File(dir, "walks.jsonl").withWriter("UTF-8") { out ->
         long pause = 0
         while (vars.get("stormState") != "END" && vars.get("stormSkipRequest") != "true") {
             steps << [vars.get("stormState"), pause, vars.get("stormIndex") as int]
-            // next_request.groovy solo duerme si la pausa es > 0: sin esto, un paso sin pausa
-            // heredaría la del paso anterior
+            // next_request.groovy only sleeps if the pause is > 0: without this, a step without a pause
+            // would inherit the one of the previous step
             vars.put("stormPauseMs", "0")
             run("next")
             pause = vars.get("stormPauseMs") as long

@@ -1,28 +1,28 @@
 #!/bin/sh
-# PC A del lab distribuido (Windows, Kubernetes de Docker Desktop): despliega la app que se
-# pone a prueba (la bankapp) y Prometheus. JMeter, InfluxDB y Grafana están en el clúster 1
-# (pcb y pcc, ../cluster-bc) y llegan aquí por la red del lab:
-#   bankapp     http://192.168.10.1:30081   (JMeter la ataca)
-#   Prometheus  http://192.168.10.1:30090   (datasource de Grafana)
-# Hay que abrir esos dos puertos en el firewall de Windows (ver README).
+# PC A of the distributed lab (Windows, Docker Desktop Kubernetes): deploys the app that is
+# being tested (the bankapp) and Prometheus. JMeter, InfluxDB and Grafana are in cluster 1
+# (pcb and pcc, ../cluster-bc) and reach here through the lab network:
+#   bankapp     http://192.168.10.1:30081   (JMeter hits it)
+#   Prometheus  http://192.168.10.1:30090   (Grafana datasource)
+# Those two ports must be opened in the Windows firewall (see README).
 #
-# Uso, en PC A (Git Bash) desde lab-distribuido/pc-a:
-#   ./desplegar.sh [--imagen <imagen>] [--puerto N] [--salud /ruta] [--cpu C] [--replicas N]
-#   sin opciones  la bankapp: ghcr.io/davidretamosa/storm-bankapp:<ETIQUETA>, puerto 8080,
-#                 lista cuando /actuator/health/readiness responde 200, 1 réplica de 1 CPU
-#   --imagen      otra app (cualquier lenguaje); --puerto y --salud, los suyos
-#   --cpu         CPU de CADA réplica (1, 0.5, 500m...): se reserva y es su máximo. Por defecto 1
-#   --replicas    cuántas réplicas fijas (pods) tiene la app. Por defecto 1
-#                 En total la app puede usar réplicas × CPU (y réplicas × 2 GiB de memoria,
-#                 el límite de objetivo.yaml): ../cluster-bc/dimensionar.sh lo lee de Prometheus.
-# Versión de la bankapp: ETIQUETA=sha-xxxxxxx ./desplegar.sh (por defecto sha-d1f458f = develop del 13/11/2026).
-# Para la demo sin internet: versión fija e imágenes ya descargadas (imagePullPolicy IfNotPresent).
+# Usage, on PC A (Git Bash) from lab-distribuido/pc-a:
+#   ./desplegar.sh [--imagen <image>] [--puerto N] [--salud /path] [--cpu C] [--replicas N]
+#   no options    the bankapp: ghcr.io/davidretamosa/storm-bankapp:<ETIQUETA>, port 8080,
+#                 ready when /actuator/health/readiness answers 200, 1 replica with 1 CPU
+#   --imagen      another app (any language); --puerto and --salud, its own
+#   --cpu         CPU of EACH replica (1, 0.5, 500m...): it is reserved and is its maximum. Default 1
+#   --replicas    how many fixed replicas (pods) the app has. Default 1
+#                 In total the app can use replicas × CPU (and replicas × 2 GiB of memory,
+#                 the objetivo.yaml limit): ../cluster-bc/dimensionar.sh reads it from Prometheus.
+# bankapp version: ETIQUETA=sha-xxxxxxx ./desplegar.sh (default sha-d1f458f = develop of 13/11/2026).
+# For the demo without internet: pinned version and images already pulled (imagePullPolicy IfNotPresent).
 #
-# Dentro de Kubernetes la app se llama "objetivo" (objetivo.yaml) en el namespace lab-jmeter:
-# el dashboard de Grafana busca la CPU y la memoria de los pods objetivo-* de ese namespace.
+# Inside Kubernetes the app is called "objetivo" (objetivo.yaml) in the lab-jmeter namespace:
+# the Grafana dashboard looks for the CPU and memory of the objetivo-* pods in that namespace.
 set -e
 cd "$(dirname "$0")"
-export MSYS_NO_PATHCONV=1   # Git Bash: no convertir rutas como /actuator/... a rutas de Windows
+export MSYS_NO_PATHCONV=1   # Git Bash: do not convert paths like /actuator/... to Windows paths
 NS=lab-jmeter
 ETIQUETA="${ETIQUETA:-sha-d1f458f}"
 
@@ -45,14 +45,14 @@ case "$SALUD" in ''|/*) ;; *) SALUD="/$SALUD" ;; esac
 case "${IMAGEN##*/}" in *:*) ;; *) IMAGEN="$IMAGEN:latest" ;; esac
 case "$IMAGEN" in *:latest) echo "Warning: $IMAGEN. For the demo, pin a version (ETIQUETA=sha-xxxxxxx)." ;; esac
 
-# Debe ser el Kubernetes de Docker Desktop de PC A, no el clúster 1
+# It must be PC A's Docker Desktop Kubernetes, not cluster 1
 CONTEXTO=$(kubectl config current-context)
 [ "$CONTEXTO" = docker-desktop ] || echo "Warning: the kubectl context is '$CONTEXTO', not docker-desktop."
 
 echo "1/3 Namespace, storage and Prometheus (NodePort 30090)..."
 kubectl apply -f 00-namespace.yaml -f almacenamiento.yaml -f prometheus.yaml >/dev/null
 
-# La comprobación de "lista": ruta HTTP si se ha dado, si no basta con que el puerto responda
+# The "ready" check: HTTP path if given, otherwise it is enough for the port to respond
 if [ -n "$SALUD" ]; then
   SONDA="httpGet: { path: \"$SALUD\", port: $PUERTO }"; LISTA="$SALUD responds"
 else
@@ -60,14 +60,14 @@ else
 fi
 echo "2/3 App: $IMAGEN (port $PUERTO, NodePort 30081, ready when $LISTA)"
 echo "    $REPLICAS replica(s) with $CPU CPU and up to 2 GiB each..."
-# ¿Caben las réplicas en la memoria de Docker Desktop? (cada una puede llegar a 2 GiB; Prometheus
-# y Kubernetes también ocupan): solo avisa, Kubernetes las arranca igual
+# Do the replicas fit in Docker Desktop's memory? (each one can reach 2 GiB; Prometheus
+# and Kubernetes also take up space): it only warns, Kubernetes starts them anyway
 MEM_NODO=$(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.memory}' |
   awk '{ n = $1 + 0; if ($1 ~ /Ki$/) n /= 1048576; else if ($1 ~ /Mi$/) n /= 1024; else if ($1 ~ /Gi$/) n += 0; else n /= 1073741824; printf "%.1f", n }')
 awk -v r="$REPLICAS" -v m="$MEM_NODO" 'BEGIN { if (r * 2 + 1 > m) printf "    Warning: %d replicas can reach %d GiB and Docker Desktop has %.1f GiB: under load some could run out of memory.\n", r, r * 2, m }'
 sed -e "s|__IMAGEN__|$IMAGEN|" -e "s|__POLITICA__|IfNotPresent|" -e "s|__PUERTO__|$PUERTO|g" \
     -e "s|__SONDA__|$SONDA|" -e "s|__REPLICAS__|$REPLICAS|" -e "s|__CPU__|$CPU|g" objetivo.yaml | kubectl apply -f - >/dev/null
-# Si ya existía con la misma imagen y etiqueta, se reinicia para empezar cada vez desde cero
+# If it already existed with the same image and tag, it is restarted to start from scratch every time
 kubectl -n "$NS" rollout restart deploy/objetivo >/dev/null
 
 echo "3/3 Waiting for the app and Prometheus to be ready..."

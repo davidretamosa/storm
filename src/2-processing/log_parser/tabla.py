@@ -1,9 +1,9 @@
-"""Piezas comunes de los lectores nuevos (access_log.py, csv_log.py, mapeo.py).
+"""Common pieces of the new readers (access_log.py, csv_log.py, mapeo.py).
 
-- to_frame(rows): filas (dicts) -> DataFrame con las columnas y los tipos de parse_logs, más client_ip y
-  user_agent (el contrato de universal.py), ordenado por tiempo como parse_logs.
-- template_path(path): /api/accounts/3 -> /api/accounts/{id}, para los logs que no traen el endpoint.
-- to_ms(values, unit): duraciones a milisegundos, adivinando la unidad si no se dice.
+- to_frame(rows): rows (dicts) -> DataFrame with the columns and types of parse_logs, plus client_ip and
+  user_agent (the contract of universal.py), sorted by time like parse_logs.
+- template_path(path): /api/accounts/3 -> /api/accounts/{id}, for the logs that do not carry the endpoint.
+- to_ms(values, unit): durations to milliseconds, guessing the unit if it is not given.
 """
 import re
 
@@ -13,7 +13,7 @@ from log_parser.parser import COLUMNS
 
 FRAME_COLUMNS = list(COLUMNS.values()) + ["client_ip", "user_agent"]
 
-# Un trozo de ruta que es un identificador: número, UUID, o hexadecimal/alfanumérico largo con dígitos
+# A piece of a path that is an identifier: number, UUID, or long hexadecimal/alphanumeric with digits
 _ID_SEGMENT = re.compile(
     r"^(\d+"
     r"|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -22,18 +22,18 @@ _ID_SEGMENT = re.compile(
 
 
 def template_path(path):
-    """La ruta sin la query y con los identificadores cambiados por {id}."""
+    """The path without the query and with the identifiers replaced by {id}."""
     path = path.split("?", 1)[0]
     parts = path.split("/")
     return "/".join("{id}" if part and _ID_SEGMENT.match(part) else part for part in parts)
 
 
 def to_ms(values, unit=None):
-    """Lista de duraciones (str o número, o None) -> lista de floats en ms (o None).
+    """List of durations (str or number, or None) -> list of floats in ms (or None).
 
-    unit: "ms", "s" o "us". Si es None se adivina: con decimales -> segundos (%T de Nginx/Apache);
-    enteros con mediana >= 1000 -> microsegundos (%D de Apache); si no, milisegundos (%D de Tomcat).
-    Devuelve (lista, unidad usada).
+    unit: "ms", "s" or "us". If it is None it is guessed: with decimals -> seconds (Nginx/Apache %T);
+    integers with a median >= 1000 -> microseconds (Apache %D); otherwise, milliseconds (Tomcat %D).
+    Returns (list, unit used).
     """
     numbers = []
     for value in values:
@@ -54,7 +54,7 @@ def to_ms(values, unit=None):
 
 
 def to_frame(rows):
-    """Como el final de parse_logs: tipos, timestamps inválidos fuera y orden estable por tiempo."""
+    """Like the end of parse_logs: types, invalid timestamps out and stable sort by time."""
     df = pd.DataFrame(rows, columns=FRAME_COLUMNS)
     if df.empty:
         return df
@@ -67,7 +67,7 @@ def to_frame(rows):
 
 
 def base_row():
-    """Una fila con todas las columnas a None y headers vacías (como las del JSON del equipo)."""
+    """A row with all the columns as None and empty headers (like the team's JSON ones)."""
     row = {column: None for column in FRAME_COLUMNS}
     row["headers"] = {}
     return row

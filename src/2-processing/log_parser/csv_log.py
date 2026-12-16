@@ -1,18 +1,18 @@
-"""CSV con cabecera (solo con --lector-universal).
+"""CSV with a header (only with --lector-universal).
 
-Las columnas se reconocen por sus nombres habituales (mapeo.ALIASES: timestamp/time/fecha, method/verb,
-path/url/uri, status, duration_ms/latency, session_id, user_id, ip, user_agent...). Si los nombres no
-se reconocen, se describen con --mapa-campos (mapeo.py) y se lee con ese mapa.
+The columns are recognised by their usual names (mapeo.ALIASES: timestamp/time/fecha, method/verb,
+path/url/uri, status, duration_ms/latency, session_id, user_id, ip, user_agent...). If the names are not
+recognised, they are described with --mapa-campos (mapeo.py) and read with that map.
 """
 from log_parser.mapeo import ALIASES, REQUIRED, guess_mapa, read_csv_records, rows_from_records
 from log_parser.tabla import to_frame
 
 
 def parse_csv(log_file_path, mapa=None):
-    """Lee el CSV -> (DataFrame del contrato, {"lineas", "descartadas", "unidad_duracion", "columnas"}).
+    """Reads the CSV -> (contract DataFrame, {"lineas", "descartadas", "unidad_duracion", "columnas"}).
 
-    Sin mapa, adivina las columnas por el nombre; si no encuentra las obligatorias, no lee ninguna
-    fila y lo dice en "faltan".
+    Without a map, it guesses the columns by name; if it does not find the required ones, it reads no
+    row and says so in "faltan".
     """
     separator = mapa.get("separador") if mapa else None
     records, columns = read_csv_records(log_file_path, separator)

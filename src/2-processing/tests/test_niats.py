@@ -1,8 +1,8 @@
-"""#7 (T-B7): los ids creados en la sesión también van a las referencias niadas del body ("pet": {"id": …}).
+"""#7 (T-B7): the ids created in the session also go to the nested references of the body ("pet": {"id": …}).
 
-La fixture tiene la forma de PetClinic, escrita a mano: se crea un dueño, después una mascota suya y después
-una visita, que lleva la mascota como objeto ("pet": {"id": 1}, el id fijo que pone payloads.py). Los tests
-de Groovy corren los scripts del plan con el Groovy de JMeter, sin lanzar JMeter (como test_origen.py).
+The fixture has the shape of PetClinic, written by hand: an owner is created, then a pet of theirs and then
+a visit, which carries the pet as an object ("pet": {"id": 1}, the fixed id payloads.py sets). The Groovy
+tests run the plan scripts with JMeter's Groovy, without launching JMeter (like test_origen.py).
 """
 import json
 import shutil
@@ -20,14 +20,14 @@ OWNERS = "POST /api/owners"
 PETS = "POST /api/owners/{ownerId}/pets"
 VISITS = "POST /api/visits"
 STATES = [OWNERS, PETS, VISITS]
-PET_RESOURCE = "/api/owners/{ownerId}/pets"     # el recurso que crea PETS (stormAvailableIds va por recurso)
+PET_RESOURCE = "/api/owners/{ownerId}/pets"     # the resource that creates PETS (stormAvailableIds goes by resource)
 
 
 def choice(value):
     return {"type": "choice", "values": [[value, 1.0]], "presence": 1.0}
 
 
-# Los bodies como los deja payloads.py: los objetos niados con su id fijo (1)
+# The bodies as payloads.py leaves them: the nested objects with their fixed id (1)
 BODIES = {
     OWNERS: {"firstName": choice("Ana"), "lastName": choice("Puig")},
     PETS: {"name": choice("Leo"), "birthDate": choice("2020-01-01"), "type": choice({"id": 1, "name": "cat"})},
@@ -39,20 +39,20 @@ def correlation_of(states=STATES, bodies=BODIES):
     return build_correlation({"states": states}, bodies)
 
 
-# --- El mapa de correlación ---
+# --- The correlation map ---
 
 def test_petclinic_visit_links_its_nested_pet_to_the_pet_creator():
     corr = correlation_of()
     assert corr["nested_body_resources"] == {
         VISITS: {"pet": {"key": "id", "resources": ["/api/owners/{ownerId}/pets"]}},
     }
-    # La ruta de la mascota sigue cogiendo el dueño, y nada niado pasa al mapa de primer nivel
+    # The pet's path still takes the owner, and nothing nested goes to the first-level map
     assert corr["path_resources"][PETS] == {"ownerId": "/api/owners"}
     assert corr["body_resources"] == {}
 
 
 def test_nested_object_without_a_creator_stays_unlinked():
-    """"type": {"id": 1} no lo crea ningún POST: se queda como lo hace payloads.py."""
+    """"type": {"id": 1} is not created by any POST: it stays as payloads.py makes it."""
     corr = correlation_of()
     assert "type" not in corr["nested_body_resources"].get(PETS, {})
 
@@ -63,7 +63,7 @@ def test_negative_without_the_pet_creator_nothing_is_nested():
 
 
 def test_negative_a_field_that_is_not_an_object_is_not_nested():
-    """"pet": "Leo" (texto) o un campo que a veces es objeto y a veces no: no es una referencia."""
+    """"pet": "Leo" (text) or a field that is sometimes an object and sometimes not: it is not a reference."""
     for spec in (choice("Leo"), {"type": "choice", "values": [[{"id": 1}, 0.5], ["Leo", 0.5]], "presence": 1.0},
                  {"type": "number", "min": 1, "max": 3, "decimals": 0, "presence": 1.0}):
         corr = correlation_of(STATES, {**BODIES, VISITS: {"pet": spec}})
@@ -71,7 +71,7 @@ def test_negative_a_field_that_is_not_an_object_is_not_nested():
 
 
 def test_top_level_id_fields_work_as_before():
-    """Los «…Id» del primer nivel siguen en body_resources, y no se repiten como niados."""
+    """The first-level "…Id" fields are still in body_resources, and they are not repeated as nested."""
     bodies = {**BODIES, VISITS: {"petId": choice(1), "owner": choice({"id": 1})}}
     corr = correlation_of(STATES, bodies)
     assert corr["body_resources"] == {VISITS: {"petId": "/api/owners/{ownerId}/pets"}}
@@ -79,13 +79,13 @@ def test_top_level_id_fields_work_as_before():
 
 
 def test_nested_key_is_the_inner_id_field():
-    """Si el objeto no lleva "id" pero sí un único «…Id», el id va en esa clave."""
+    """If the object does not carry "id" but does carry a single "…Id", the id goes in that key."""
     corr = correlation_of(STATES, {**BODIES, VISITS: {"pet": choice({"petId": 1, "name": "Leo"})}})
     assert corr["nested_body_resources"][VISITS]["pet"]["key"] == "petId"
 
 
 def test_two_creators_of_the_same_resource_are_both_linked():
-    """Verificador: con POST /api/pets y POST /api/owners/{ownerId}/pets, la visita no enlazaba nada."""
+    """Verifier: with POST /api/pets and POST /api/owners/{ownerId}/pets, the visit did not link anything."""
     states = [OWNERS, "POST /api/pets", PETS, VISITS]
     corr = build_correlation({"states": states}, BODIES)
     assert corr["nested_body_resources"][VISITS] == {
@@ -93,14 +93,14 @@ def test_two_creators_of_the_same_resource_are_both_linked():
 
 
 def test_only_the_exact_resource_name_is_nested():
-    """Verificador: "carpet" acababa en "pet" y se llevaba el id de la mascota; "lineItem", el de /api/items."""
+    """Verifier: "carpet" ended in "pet" and took the pet's id; "lineItem", that of /api/items."""
     states = ["POST /api/pets", "POST /api/items", "POST /api/rooms"]
     bodies = {"POST /api/rooms": {"carpet": choice({"id": 3, "color": "red"}), "lineItem": choice({"id": 1})}}
     assert build_correlation({"states": states}, bodies)["nested_body_resources"] == {}
 
 
 def test_an_object_without_an_id_is_not_a_reference():
-    """Verificador: "address": {"street", "city"} recibía un "id" nuevo; con dos «…Id» y ningún "id", tampoco."""
+    """Verifier: "address": {"street", "city"} got a new "id"; with two "…Id" and no "id", neither."""
     states = [OWNERS, "POST /api/addresses", "POST /api/rooms"]
     bodies = {OWNERS: {"address": choice({"street": "Main", "city": "BCN"})},
               "POST /api/rooms": {"owner": choice({"petId": 1, "ownerId": 2})}}
@@ -112,16 +112,16 @@ def test_a_post_does_not_reference_what_it_creates():
     assert PETS not in corr["nested_body_resources"]
 
 
-# --- Groovy de verdad, sin JMeter ---
+# --- Real Groovy, without JMeter ---
 
 JMETER = jmeter_binary()
 needs_groovy = pytest.mark.skipif(not JMETER.exists() or shutil.which("java") is None,
-                                  reason=f"no hay JMeter en {JMETER} (su Groovy) o no hay java")
-FIRST = "Elegir primera petición"
-NEXT = "Elegir siguiente petición (Markov)"
+                                  reason=f"no JMeter at {JMETER} (its Groovy) or no java")
+FIRST = "Pick first request"
+NEXT = "Pick next request (Markov)"
 
-# Hace de JMeter con «Elegir primera petición» y «Elegir siguiente petición»: N visitas en un hilo. Cada
-# petición «se envía» respondiendo 200 con el id que toca a su estado (args[2]); se guarda el body enviado.
+# Plays JMeter with «Pick first request» and «Pick next request»: N visits in one thread. Each
+# request "is sent" answering 200 with the id that belongs to its state (args[2]); the body sent is saved.
 WALK = r"""
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -134,7 +134,7 @@ int sessions = args[1] as int
 def responses = new JsonSlurper().parseText(args[2])
 def shell = new GroovyShell()
 def scripts = ["start", "next"].collectEntries { [(it): shell.parse(new File(dir, it + ".groovy").getText("UTF-8"))] }
-// args[5]: el hilo de cada visita (lista); cada hilo tiene sus variables y todos comparten props
+// args[5]: the thread of each visit (list); each thread has its variables and they all share props
 def threads = new JsonSlurper().parseText(args[5])
 def varsOf = [:]
 def vars = null
@@ -151,7 +151,7 @@ def run = { name ->
                                    ctx: JMeterContextService.getContext()]))
     script.run()
 }
-// Estado global de la prueba antes de la primera visita (ids creados por otros hilos): args[3]
+// Global state of the test before the first visit (ids created by other threads): args[3]
 def available = new JsonSlurper().parseText(args[3])
 def deleted = new JsonSlurper().parseText(args[4])
 [[available, "stormAvailableIds"], [deleted, "stormDeletedIds"]].each { pair ->
@@ -215,24 +215,24 @@ CHAIN = {"states": STATES, "start": {OWNERS: 1.0},
 
 @needs_groovy
 def test_visit_carries_the_pet_created_in_the_session(tmp_path):
-    """Dueño 7, mascota 12: POST /api/visits lleva "pet": {"id": 12}. El resto del body, como lo hace la Nerea."""
+    """Owner 7, pet 12: POST /api/visits carries "pet": {"id": 12}. The rest of the body, as Nerea does it."""
     for w in walk(tmp_path, CHAIN, BODIES):
         assert [step["state"] for step in w["steps"]] == STATES
         pets, visit = w["steps"][1], w["steps"][2]
         assert pets["ownerId"] == "7"
-        assert json.loads(pets["body"])["type"] == {"id": 1, "name": "cat"}     # sin creador: no se toca
+        assert json.loads(pets["body"])["type"] == {"id": 1, "name": "cat"}     # without a creator: not touched
         assert json.loads(visit["body"]) == {"date": "2026-12-04", "description": "revisión", "pet": {"id": 12}}
 
 
 @needs_groovy
 def test_nested_field_is_created_when_the_body_lacks_it(tmp_path):
-    """Si el body sale sin el campo (presence < 1), se crea como {"id": 12}."""
+    """If the body comes out without the field (presence < 1), it is created as {"id": 12}."""
     bodies = {**BODIES, VISITS: {**BODIES[VISITS], "pet": {**choice({"id": 1}), "presence": 0.0}}}
     for w in walk(tmp_path, CHAIN, bodies, sessions=20):
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
 
 
-# Una petición que no crea nada (no es el POST de un hijo): su referencia niada puede tomar un id disponible
+# A request that creates nothing (it is not a child's POST): its nested reference may take an available id
 PUT_VISIT = "PUT /api/visits"
 WITH_PUT = {"states": [*STATES, PUT_VISIT], "start": {PUT_VISIT: 1.0}, "transitions": {PUT_VISIT: {END: 1.0}}}
 PUT_BODIES = {**BODIES, PUT_VISIT: BODIES[VISITS]}
@@ -240,8 +240,8 @@ PUT_BODIES = {**BODIES, PUT_VISIT: BODIES[VISITS]}
 
 @needs_groovy
 def test_without_a_pet_in_the_session_a_put_takes_an_available_one(tmp_path):
-    """T-B7b: la sesión no tiene mascota, pero otro hilo ha creado la 33 (stormAvailableIds): el PUT lleva
-    "pet": {"id": 33}, como número, y no el id fijo de payloads.py."""
+    """T-B7b: the session has no pet, but another thread has created 33 (stormAvailableIds): the PUT carries
+    "pet": {"id": 33}, as a number, and not the fixed id of payloads.py."""
     walks = walk(tmp_path, WITH_PUT, PUT_BODIES, sessions=20, available={PET_RESOURCE: ["33"]})
     for w in walks:
         assert [step["state"] for step in w["steps"]] == [PUT_VISIT]
@@ -251,8 +251,8 @@ def test_without_a_pet_in_the_session_a_put_takes_an_available_one(tmp_path):
 
 @needs_groovy
 def test_a_post_that_creates_a_child_never_takes_another_threads_parent(tmp_path):
-    """T-B7b (addenda 1): POST /api/visits crea una visita, hija de la mascota. Sin mascota de la sesión, no
-    toma la 33 de otro hilo: la petición se salta y la visita se acaba sin enviar nada."""
+    """T-B7b (addenda 1): POST /api/visits creates a visit, child of the pet. Without a pet of the session, it does not
+    take 33 from another thread: the request is skipped and the visit ends without sending anything."""
     model = {**CHAIN, "start": {VISITS: 1.0}}
     walks = walk(tmp_path, model, BODIES, sessions=5, available={PET_RESOURCE: ["33"]})
     assert all(w["steps"] == [] for w in walks)
@@ -260,15 +260,15 @@ def test_a_post_that_creates_a_child_never_takes_another_threads_parent(tmp_path
 
 @needs_groovy
 def test_the_session_pet_wins_over_an_available_one(tmp_path):
-    """T-B7b: con la mascota 33 de otro hilo disponible, una sesión que crea la 12 la sigue usando."""
+    """T-B7b: with pet 33 of another thread available, a session that creates 12 keeps using it."""
     for w in walk(tmp_path, CHAIN, BODIES, sessions=20, available={PET_RESOURCE: ["33"]}):
         assert json.loads(w["steps"][2]["body"])["pet"] == {"id": 12}
 
 
 @needs_groovy
 def test_a_deleted_available_pet_is_not_used(tmp_path):
-    """T-B7b: de las disponibles, nunca la eliminada (33). Con los dos creadores de mascotas, las disponibles
-    de los dos cuentan: salen la 34 y la 40, y nunca la 33 (en un PUT, que no crea nada)."""
+    """T-B7b: of the available ones, never the deleted one (33). With the two pet creators, the available ones
+    of both count: 34 and 40 come out, and never 33 (in a PUT, which creates nothing)."""
     both = {"states": ["POST /api/pets", *STATES, PUT_VISIT], "start": {PUT_VISIT: 1.0},
             "transitions": {PUT_VISIT: {END: 1.0}}}
     bodies = {**PUT_BODIES, "POST /api/pets": BODIES[PETS]}
@@ -280,21 +280,21 @@ def test_a_deleted_available_pet_is_not_used(tmp_path):
 
 @needs_groovy
 def test_negative_without_any_pet_the_visit_is_skipped_not_the_session(tmp_path):
-    """T-B7b: ni la sesión ni otro hilo tienen mascota: la visita no se envía nunca (ni con el id fijo 1);
-    se salta la petición y la visita sigue con otra (el comportamiento del T-B6)."""
+    """T-B7b: neither the session nor another thread has a pet: the visit is never sent (not even with the fixed id 1);
+    the request is skipped and the visit goes on with another one (the T-B6 behaviour)."""
     model = {**CHAIN, "start": {OWNERS: 0.5, VISITS: 0.5}, "transitions": {OWNERS: {END: 1.0}, VISITS: {END: 1.0}}}
     walks = walk(tmp_path, model, BODIES, sessions=50)
     for w in walks:
         assert [step["state"] for step in w["steps"]] == [OWNERS]
-    # Solo la visita como inicio: se salta MAX_SKIPPED veces y se acaba la visita sin enviar nada
+    # Only the visit as the start: it is skipped MAX_SKIPPED times and the visit ends without sending anything
     walks = walk(tmp_path, {**model, "start": {VISITS: 1.0}}, BODIES, sessions=5)
     assert all(w["steps"] == [] for w in walks)
 
 
 @needs_groovy
 def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
-    """Verificador (T-B7) y T-B7b: otro hilo borra la mascota 12 mientras se espera antes de la visita, y no
-    hay otra disponible. La visita no se envía: ni con el id eliminado ni con el id fijo 1 de payloads.py."""
+    """Verifier (T-B7) and T-B7b: another thread deletes pet 12 while waiting before the visit, and there is
+    no other available. The visit is not sent: neither with the deleted id nor with the fixed id 1 of payloads.py."""
     deleted = ('deletedIds.computeIfAbsent("/api/owners/{ownerId}/pets") '
                '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("12")')
     walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={PETS: {VISITS: [1]}}, during_pause=deleted)
@@ -304,7 +304,7 @@ def test_negative_a_deleted_pet_is_not_put_in_the_visit(tmp_path):
 
 @needs_groovy
 def test_with_two_pet_creators_the_visit_takes_the_one_the_session_made(tmp_path):
-    """Dos creadores de mascotas: la visita lleva la que ha creado la sesión, por un camino o por el otro."""
+    """Two pet creators: the visit carries the one the session has created, by one path or the other."""
     both = [OWNERS, "POST /api/pets", PETS, VISITS]
     model = {"states": both, "start": {OWNERS: 1.0},
              "transitions": {OWNERS: {"POST /api/pets": 0.5, PETS: 0.5}, "POST /api/pets": {VISITS: 1.0},
@@ -327,10 +327,10 @@ DELETE_EVENT = "DELETE /api/events/deleteevent/{event_id}"
 
 @needs_groovy
 def test_thread_b_cannot_add_an_attendee_to_the_event_of_thread_a(tmp_path):
-    """T-B7b (addenda 1): dos hilos con props compartidas. El hilo A crea el event 5 y el B el 6. Un attendee
-    (hijo del event) solo va al event de su propia sesión: el B nunca lo pone en el 5 del A (que está en
-    stormAvailableIds), y una visita que empieza por addattendee sin event propio se salta.
-    Así el DELETE del event del A no se encuentra hijos de otro hilo (el 500 de la FK en Event)."""
+    """T-B7b (addenda 1): two threads with shared props. Thread A creates event 5 and B creates 6. An attendee
+    (child of the event) only goes to the event of its own session: B never puts it on A's 5 (which is in
+    stormAvailableIds), and a visit that starts with addattendee without its own event is skipped.
+    That way A's event DELETE does not find children of another thread (the FK 500 in Event)."""
     model = {"states": [ADD_EVENT, ADD_ATTENDEE, DELETE_EVENT], "start": {ADD_EVENT: 0.5, ADD_ATTENDEE: 0.5},
              "transitions": {ADD_EVENT: {ADD_ATTENDEE: 0.5, END: 0.5}, ADD_ATTENDEE: {END: 1.0}}}
     bodies = {ADD_EVENT: {"name": choice("fira")}, ADD_ATTENDEE: {"name": choice("Ana")}}
@@ -351,8 +351,8 @@ def test_thread_b_cannot_add_an_attendee_to_the_event_of_thread_a(tmp_path):
 
 @needs_groovy
 def test_negative_other_params_still_take_available_ids(tmp_path):
-    """T-B7b: la regla solo vale para el padre en el POST que crea al hijo. Un GET del event sin event propio
-    sigue tomando el id disponible de otro hilo (el 5), como antes."""
+    """T-B7b: the rule only applies to the parent in the POST that creates the child. A GET of the event without its own event
+    still takes the available id of another thread (5), as before."""
     get_event = "GET /api/events/getevent/{event_id}"
     model = {"states": [ADD_EVENT, get_event], "start": {get_event: 1.0}, "transitions": {get_event: {END: 1.0}}}
     walks = walk(tmp_path, model, {ADD_EVENT: {"name": choice("fira")}}, sessions=10,
@@ -363,8 +363,8 @@ def test_negative_other_params_still_take_available_ids(tmp_path):
 
 @needs_groovy
 def test_negative_a_deleted_own_parent_is_not_used(tmp_path):
-    """T-B7b (verificador, mutante MG): la sesión ha creado el dueño 7, pero otro hilo lo borra mientras se
-    espera antes de la mascota. POST /api/owners/{ownerId}/pets no va contra el 7 eliminado: se salta."""
+    """T-B7b (verifier, mutant MG): the session has created owner 7, but another thread deletes it while waiting
+    before the pet. POST /api/owners/{ownerId}/pets does not go against the deleted 7: it is skipped."""
     deleted = ('deletedIds.computeIfAbsent("/api/owners") '
                '{ java.util.concurrent.ConcurrentHashMap.newKeySet() }.add("7")')
     walks = walk(tmp_path, CHAIN, BODIES, sessions=10, think_times={OWNERS: {PETS: [1]}}, during_pause=deleted)
@@ -377,9 +377,9 @@ DELETE_OWNER = "DELETE /api/owners/{ownerId}"
 
 @needs_groovy
 def test_a_parent_from_the_logs_can_take_a_child_and_no_delete_removes_it(tmp_path):
-    """T-B7b (addenda 2): sin dueño de la sesión, POST /api/owners/{ownerId}/pets toma el dueño 7 de los logs
-    (ya estaba en la app), aunque haya el 33 de otro hilo disponible. Y el DELETE del dueño 7 no se hace nunca:
-    no lo ha creado la sesión (T-B5)."""
+    """T-B7b (addenda 2): without an owner of the session, POST /api/owners/{ownerId}/pets takes owner 7 from the logs
+    (it was already in the app), even if 33 of another thread is available. And the DELETE of owner 7 is never made:
+    the session has not created it (T-B5)."""
     model = {"states": [OWNERS, PETS, DELETE_OWNER], "start": {PETS: 1.0},
              "transitions": {PETS: {DELETE_OWNER: 1.0}, DELETE_OWNER: {END: 1.0}}}
     learned = {PETS: {"ownerId": [["7", 1.0]]}, DELETE_OWNER: {"ownerId": [["7", 1.0]]}}
@@ -390,8 +390,8 @@ def test_a_parent_from_the_logs_can_take_a_child_and_no_delete_removes_it(tmp_pa
 
 @needs_groovy
 def test_negative_without_logs_nor_session_the_child_post_is_skipped(tmp_path):
-    """T-B7b (addenda 2), en negativo: sin dueño de la sesión ni de los logs, el 33 de otro hilo no vale:
-    el POST del hijo se salta."""
+    """T-B7b (addenda 2), in negative: without an owner of the session or of the logs, 33 of another thread is not valid:
+    the child's POST is skipped."""
     model = {"states": [OWNERS, PETS], "start": {PETS: 1.0}, "transitions": {PETS: {END: 1.0}}}
     walks = walk(tmp_path, model, BODIES, sessions=5, available={"/api/owners": ["33"]})
     assert all(w["steps"] == [] for w in walks)

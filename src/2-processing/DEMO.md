@@ -1,14 +1,14 @@
-# Guía de la demo de processing (presentación a la empresa)
+# Processing demo guide (presentation to the company)
 
-Cómo preparar y hacer la demo del orquestador de IA. Dura **unos 10 minutos** y **no depende de ningún otro grupo**: usa los datos de prueba de `samples/` y un servidor de prueba que hace de "app del banco".
+How to prepare and give the AI orchestrator demo. It takes **about 10 minutes** and **does not depend on any other group**: it uses the test data in `samples/` and a test server that acts as the "bank app".
 
-> ⚠️ **Dejadlo claro en la presentación:** el log, el `.jar` y el servidor son **de prueba**. La app real (`1-input`) todavía no está terminada; cuando lo esté, se cambian los archivos de entrada y el código es el mismo.
+> ⚠️ **Make it clear in the presentation:** the log, the `.jar` and the server are **test** ones. The real app (`1-input`) is not finished yet; when it is, the input files are swapped and the code is the same.
 
 ---
 
-## 1. Preparación (hacerlo antes del día, una sola vez)
+## 1. Preparation (do it before the day, only once)
 
-### 1.1 Python y el proyecto
+### 1.1 Python and the project
 
 ```bash
 cd src/2-processing
@@ -17,117 +17,117 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pytest
 ```
 
-Los tests tienen que pasar todos.
+All the tests must pass.
 
 ### 1.2 JMeter
 
-1. Comprobar que tenéis Java 17 o superior: `java -version`.
-2. Descargar **Apache JMeter 5.6.3** (*Binaries*, el `.zip`) de https://jmeter.apache.org/download_jmeter.cgi
-3. Descomprimirlo en una ruta corta, por ejemplo `C:\jmeter\apache-jmeter-5.6.3`.
-4. Comprobar que arranca: doble clic en `C:\jmeter\apache-jmeter-5.6.3\bin\jmeter.bat`.
+1. Check that you have Java 17 or later: `java -version`.
+2. Download **Apache JMeter 5.6.3** (*Binaries*, the `.zip`) from https://jmeter.apache.org/download_jmeter.cgi
+3. Unzip it into a short path, for example `C:\jmeter\apache-jmeter-5.6.3`.
+4. Check that it starts: double-click `C:\jmeter\apache-jmeter-5.6.3\bin\jmeter.bat`.
 
-### 1.3 Ensayo completo
+### 1.3 Full rehearsal
 
-Haced la demo entera (sección 3) al menos una vez el día antes, **en el ordenador que vayáis a usar**.
-
----
-
-## 2. Checklist el día de la demo
-
-- [ ] `git pull --rebase` en `feature/processing`.
-- [ ] Dos terminales abiertas en `src/2-processing` (Git Bash o PowerShell), con letra grande.
-- [ ] JMeter abierto (interfaz gráfica), para enseñar el plan.
-- [ ] VS Code abierto con `samples/access_sample.log` y `traffic_model/markov.py`.
-- [ ] Borrar la carpeta `output/` para generar el plan en directo.
-- [ ] Puerto 8080 libre (que no haya otra app usándolo).
+Run the whole demo (section 3) at least once the day before, **on the computer you are going to use**.
 
 ---
 
-## 3. Guion de la demo
+## 2. Checklist on the day of the demo
 
-### Paso 1 — El problema (1 min, sin ordenador)
+- [ ] `git pull --rebase` on `feature/processing`.
+- [ ] Two terminals open in `src/2-processing` (Git Bash or PowerShell), with a large font.
+- [ ] JMeter open (graphical interface), to show the plan.
+- [ ] VS Code open with `samples/access_sample.log` and `traffic_model/markov.py`.
+- [ ] Delete the `output/` folder to generate the plan live.
+- [ ] Port 8080 free (no other app using it).
 
-> *"Para saber si una aplicación aguanta, hay que probarla con tráfico parecido al real. Escribir esas pruebas a mano es lento y no se parecen a cómo se comportan los usuarios de verdad. Nuestro orquestador **aprende de los logs** cómo navegan los usuarios y **genera automáticamente** el plan de JMeter."*
+---
 
-Enseñad el diagrama del `README.md` (logs + `.jar` → modelo → `.jmx`).
+## 3. Demo script
 
-### Paso 2 — Los datos de entrada (1 min)
+### Step 1 — The problem (1 min, no computer)
 
-Abrid `samples/access_sample.log` en VS Code y enseñad 3 líneas de la misma sesión:
+> *"To know whether an application can cope, you have to test it with traffic similar to the real one. Writing those tests by hand is slow and they do not resemble how real users behave. Our orchestrator **learns from the logs** how users browse and **automatically generates** the JMeter plan."*
 
-> *"Cada línea es una petición a la app del banco. Esta sesión mira su perfil, a los 6 segundos su cuenta y a los 17 hace una transferencia. Tenemos 95 peticiones de 30 sesiones; con la app real serán miles."*
+Show the diagram from the `README.md` (logs + `.jar` → model → `.jmx`).
 
-Mencionad también el `.jar` de prueba: *"Además leemos el `.jar` compilado de la aplicación para descubrir todos sus endpoints, sin ejecutarla."*
+### Step 2 — The input data (1 min)
 
-### Paso 3 — Generar el plan (2 min)
+Open `samples/access_sample.log` in VS Code and show 3 lines of the same session:
 
-En la terminal 1:
+> *"Each line is a request to the bank app. This session looks at its profile, 6 seconds later at its account and at 17 it makes a transfer. We have 95 requests from 30 sessions; with the real app there will be thousands."*
+
+Also mention the test `.jar`: *"We also read the application's compiled `.jar` to discover all its endpoints, without running it."*
+
+### Step 3 — Generate the plan (2 min)
+
+In terminal 1:
 
 ```bash
 .venv/Scripts/python.exe main.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar
 ```
 
-Salida esperada y qué decir de cada línea:
+Expected output and what to say about each line:
 
 ```
---- 1. LECTURA ---
-Logs: 95 peticiones, 30 sesiones.                   ← "hemos leído el log"
-.jar: 12 endpoints.                                 ← "la app tiene 12 endpoints"
-  - Nunca usado en los logs (se probará poco, por el .jar): DELETE /api/accounts/{id}
-                                                    ← "uno que nadie usa: gracias al .jar también se prueba, un poco"
---- 2. MODELADO DEL TRÁFICO ---
-12 estados en la cadena de Markov; 3 usuarios virtuales.
-                                                    ← "el modelo: qué hace cada usuario después de cada paso"
-6 peticiones con parámetros de ruta; 5 con cuerpo JSON.
-                                                    ← "también aprende los ids y los datos que envían"
---- 3. GENERACIÓN DEL ESCENARIO ---
-Plan generado: output/generated_scenario.jmx       ← "y genera el plan de JMeter"
+--- 1. READING ---
+Logs: 95 requests, 30 sessions.                     ← "we have read the log"
+.jar: 12 endpoints.                                 ← "the app has 12 endpoints"
+  - Never used in the logs (will be tested a little, from the .jar): DELETE /api/accounts/{id}
+                                                    ← "one nobody uses: thanks to the .jar it is tested too, a little"
+--- 2. TRAFFIC MODELLING ---
+12 states in the Markov chain; 3 virtual users.
+                                                    ← "the model: what each user does after each step"
+6 requests with path parameters; 5 with a JSON body.
+                                                    ← "it also learns the ids and the data they send"
+--- 3. SCENARIO GENERATION ---
+Plan generated: output/generated_scenario.jmx      ← "and it generates the JMeter plan"
 ```
 
-**Lo importante: logs y `.jar` combinados.** Generad también el plan **solo con el `.jar`** (una app "muerta", sin logs):
+**The key point: logs and `.jar` combined.** Also generate the plan **with the `.jar` only** (a "dead" app, without logs):
 
 ```bash
 .venv/Scripts/python.exe main.py --jar samples/demo-bankapp.jar
 ```
 
-> *"Sin logs también funciona: el `.jar` dice qué endpoints y qué bodies existen, y el plan recorre toda la API. Cuando hay logs, mandan los logs; el `.jar` solo completa lo que falta."*
+> *"It also works without logs: the `.jar` says which endpoints and which bodies exist, and the plan walks the whole API. When there are logs, the logs rule; the `.jar` only fills in what is missing."*
 
-Para el resto de la demo, volved a generar el plan combinado (el comando de arriba con `--logs` y `--jar`).
+For the rest of the demo, generate the combined plan again (the command above with `--logs` and `--jar`).
 
-Si da tiempo, enseñad en `markov.py` la línea de `pd.crosstab` y la función `mix`: *"crosstab cuenta qué petición sigue a cuál en los logs, y mix le suma lo que aporta el .jar y lo convierte en probabilidades: esa es la cadena de Markov"*. Por ejemplo: después de ver una cuenta, el 32 % mira los movimientos, el 25 % ingresa, el 21 % saca dinero, el 18 % transfiere y el 4 % se va.
+If there is time, show the `pd.crosstab` line and the `mix` function in `markov.py`: *"crosstab counts which request follows which in the logs, and mix adds what the .jar contributes and turns it into probabilities: that is the Markov chain"*. For example: after viewing an account, 32 % look at the movements, 25 % deposit, 21 % withdraw money, 18 % transfer and 4 % leave.
 
-### Paso 4 — El plan en JMeter (2 min)
+### Step 4 — The plan in JMeter (2 min)
 
-En JMeter: *File → Open* → `output/generated_scenario.jmx`. Desplegad el árbol:
+In JMeter: *File → Open* → `output/generated_scenario.jmx`. Expand the tree:
 
 ```
-STORM - plan generado
-├── Servidor objetivo            ← a qué servidor ataca (configurable)
-└── Usuarios virtuales
-    ├── Nueva sesión             ← elige cómo empieza cada visita
-    └── Mientras la sesión siga
-        ├── Pausa observada      ← espera lo que esperan los usuarios reales
-        ├── Elegir siguiente     ← "tira el dado" con las probabilidades aprendidas
-        └── Petición actual      ← las 11 peticiones de la API
+STORM - generated plan
+├── Target server                ← which server it hits (configurable)
+└── Virtual users
+    ├── New session              ← picks how each visit starts
+    └── While the session goes on
+        ├── Observed pause       ← waits as long as real users wait
+        ├── Pick next request    ← "rolls the die" with the learned probabilities
+        └── Current request      ← the API's 11 requests
 ```
 
-> *"No es una lista fija de peticiones: cada usuario virtual decide en cada momento qué hace, con las probabilidades aprendidas. Así cada sesión es distinta, como en la realidad."*
+> *"It is not a fixed list of requests: each virtual user decides at every moment what to do, with the learned probabilities. That way each session is different, as in reality."*
 
-### Paso 5 — Lanzarlo en directo (3 min)
+### Step 5 — Run it live (3 min)
 
-**Terminal 2** — el servidor de prueba (hace de app del banco y se para solo a los 70 s):
+**Terminal 2** — the test server (acts as the bank app and stops by itself after 70 s):
 
 ```bash
 .venv/Scripts/python.exe tools/demo_server.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar --stop-after 70
 ```
 
-**Terminal 1** — JMeter sin interfaz, 10 usuarios durante 60 segundos (cambiad `C:\jmeter\...` por vuestra ruta):
+**Terminal 1** — JMeter without GUI, 10 users for 60 seconds (replace `C:\jmeter\...` with your path):
 
 ```bash
 C:\jmeter\apache-jmeter-5.6.3\bin\jmeter.bat -n -t output/generated_scenario.jmx -Jvusers=10 -Jrampup=5 -Jduration=60
 ```
 
-En la terminal 2 se ven las peticiones llegando en directo (los valores cambian en cada ejecución):
+In terminal 2 you can see the requests arriving live (the values change on each run):
 
 ```
 [   5.1s] #1    POST   /api/users                       {"name": "Laura Martí", "email": "laura.7@mail.com"}
@@ -136,49 +136,49 @@ En la terminal 2 se ven las peticiones llegando en directo (los valores cambian 
 [  13.6s] #11   POST   /api/accounts/4/deposit          {"amount": 289.24}
 ```
 
-> *"Fijaos: los usuarios esperan entre petición y petición, los ids son de cuentas que existen y los importes son realistas."*
+> *"Notice: users wait between requests, the ids are of accounts that exist and the amounts are realistic."*
 
-A los 70 s el servidor se para y enseña **el resultado clave**:
+After 70 s the server stops and shows **the key result**:
 
 ```
-RESUMEN: 66 peticiones recibidas de JMeter
-Petición                                          % en el log   % recibido
+SUMMARY: 66 requests received from JMeter
+Request                                           % in the log   % received
 GET /api/accounts/{id}                                  29.5%        30.3%
 GET /api/accounts/{id}/transactions                     14.7%        13.6%
 GET /api/users/{id}                                     21.1%        25.8%
 ...
 ```
 
-> *"El tráfico que genera JMeter tiene las mismas proporciones que el tráfico real del log (el `DELETE`, que nadie usa, sale muy poco: lo añade el `.jar`). Con más usuarios y más tiempo, se parecen todavía más."*
+> *"The traffic JMeter generates has the same proportions as the real traffic in the log (the `DELETE`, which nobody uses, appears very rarely: the `.jar` adds it). With more users and more time, they get even closer."*
 
-### Paso 6 — Siguientes pasos (1 min)
+### Step 6 — Next steps (1 min)
 
-- Conectarlo con la app real de `1-input` y con el laboratorio de Kubernetes de `3-execution`.
-- Las decisiones pendientes de `GUIA.md` (sección 6): usar el `.jar` para probar también los endpoints que nadie usa, simular picos de carga, varios escenarios (normal, pico, estrés)…
-
----
-
-## 4. Si algo falla (plan B)
-
-| Problema | Solución |
-|---|---|
-| `main.py: error: unrecognized arguments: --jar` | No tenéis la última versión: `git pull --rebase` |
-| `ModuleNotFoundError: No module named 'pandas'` | Falta instalar: `.venv/Scripts/python.exe -m pip install -r requirements.txt` |
-| El servidor dice que el puerto 8080 está ocupado | Usad otro: `tools/demo_server.py --port 8090` y en JMeter añadid `-Jport=8090` |
-| `jmeter.bat` no se encuentra | Revisad la ruta donde descomprimisteis JMeter |
-| JMeter no arranca (error de Java) | Necesita Java 17 o superior: `java -version` |
-| No da tiempo / falla JMeter en directo | Saltad el paso 5: enseñad el plan en JMeter (paso 4) y contad el resultado con la tabla de esta guía |
+- Connect it to the real app in `1-input` and to the Kubernetes lab in `3-execution`.
+- The pending decisions in `GUIA.md` (section 6): use the `.jar` to also test the endpoints nobody uses, simulate load peaks, several scenarios (normal, peak, stress)…
 
 ---
 
-## 5. Preguntas que os pueden hacer
+## 4. If something fails (plan B)
 
-| Pregunta | Respuesta |
+| Problem | Solution |
 |---|---|
-| *¿Dónde está la IA?* | El modelo se **aprende de los datos**: una cadena de Markov de la navegación, más distribuciones de pausas y de datos. No hay reglas escritas a mano. (Ver decisión D8 de `GUIA.md` para mejoras con ML.) |
-| *¿Qué pasa con endpoints que nadie usa?* | El `jar_parser` los descubre y se prueban un poco: el `.jar` aporta unas pocas "observaciones inventadas" a la cadena de Markov. |
-| *¿Y si la app no tiene logs?* | Se genera el plan solo con el `.jar`: recorre todos los endpoints, con bodies a partir de los DTOs y pausas de 1–3 s. |
-| *¿Funciona con logs reales?* | Sí, con el formato JSON acordado con el grupo de input. Solo hay que cambiar el archivo de entrada. |
-| *¿Cuánta carga puede generar?* | La que se configure: `-Jvusers=...` y `-Jduration=...`. En Kubernetes se reparte entre varios JMeter (grupo de execution). |
-| *¿Por qué Markov y no una lista fija de peticiones?* | Una lista fija repite siempre lo mismo. Con Markov cada sesión es distinta, pero en conjunto respetan las proporciones reales (lo que muestra el resumen del paso 5). |
-| *¿Las pausas son reales?* | Sí: se guardan 20 valores de la distribución de pausas de cada transición y JMeter elige uno al azar. |
+| `main.py: error: unrecognized arguments: --jar` | You do not have the latest version: `git pull --rebase` |
+| `ModuleNotFoundError: No module named 'pandas'` | It needs installing: `.venv/Scripts/python.exe -m pip install -r requirements.txt` |
+| The server says port 8080 is in use | Use another one: `tools/demo_server.py --port 8090` and in JMeter add `-Jport=8090` |
+| `jmeter.bat` is not found | Check the path where you unzipped JMeter |
+| JMeter does not start (Java error) | It needs Java 17 or later: `java -version` |
+| No time / JMeter fails live | Skip step 5: show the plan in JMeter (step 4) and explain the result with the table in this guide |
+
+---
+
+## 5. Questions you may be asked
+
+| Question | Answer |
+|---|---|
+| *Where is the AI?* | The model is **learned from the data**: a Markov chain of the navigation, plus distributions of pauses and data. There are no hand-written rules. (See decision D8 in `GUIA.md` for ML improvements.) |
+| *What happens with endpoints nobody uses?* | The `jar_parser` discovers them and they are tested a little: the `.jar` contributes a few "made-up observations" to the Markov chain. |
+| *What if the app has no logs?* | The plan is generated with the `.jar` only: it walks all the endpoints, with bodies from the DTOs and 1–3 s pauses. |
+| *Does it work with real logs?* | Yes, with the JSON format agreed with the input group. Only the input file needs to change. |
+| *How much load can it generate?* | Whatever is configured: `-Jvusers=...` and `-Jduration=...`. On Kubernetes it is spread across several JMeter instances (execution group). |
+| *Why Markov and not a fixed list of requests?* | A fixed list always repeats the same thing. With Markov each session is different, but together they respect the real proportions (which the step 5 summary shows). |
+| *Are the pauses real?* | Yes: 20 values of the pause distribution of each transition are stored and JMeter picks one at random. |

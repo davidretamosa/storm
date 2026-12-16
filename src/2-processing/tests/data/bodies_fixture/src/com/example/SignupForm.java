@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
-// Un DTO genérico de prueba (no es de ninguna aplicación): un campo por cada anotación que lee dto_bodies.py
+// A generic test DTO (it belongs to no application): one field per annotation dto_bodies.py reads
 public class SignupForm {
     public static final String KIND = "signup";
 

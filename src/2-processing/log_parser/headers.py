@@ -1,4 +1,4 @@
-"""Normalización y filtrado de cabeceras HTTP."""
+"""Normalisation and filtering of HTTP headers."""
 
 import re
 
@@ -27,7 +27,7 @@ SENSITIVE_PATTERN = re.compile(
 
 
 def normalize_headers(headers):
-    """Normaliza las cabeceras y excluye valores no reproducibles."""
+    """Normalises the headers and excludes non-reproducible values."""
 
     if not isinstance(headers, dict):
         return {}

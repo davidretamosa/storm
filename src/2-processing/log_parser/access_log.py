@@ -1,16 +1,16 @@
-"""Access log de texto de Apache, Nginx o Tomcat (solo con --lector-universal).
+"""Text access log from Apache, Nginx or Tomcat (only with --lector-universal).
 
-Formatos que entiende, una petición por línea:
+Formats it understands, one request per line:
     common   : 10.0.0.1 - juan [28/Oct/2026:19:23:56 +0000] "GET /api/accounts/1 HTTP/1.1" 200 71
     combined : common + "referer" "user-agent"
-    y en los dos, opcionalmente, la duración al final: %D (micro o milisegundos) o %T (segundos).
-También: el vhost delante (vhost_combined de Apache: "example.com:80 10.0.0.1 ..."), campos entre
-comillas de más después del user-agent ("$http_x_forwarded_for" del formato main de Nginx), comillas
-escapadas (\\") dentro de los campos y la hora con fracciones de segundo ([28/Oct/2026:19:23:56.123 +0000]).
+    and in both, optionally, the duration at the end: %D (micro or milliseconds) or %T (seconds).
+Also: the vhost in front (Apache's vhost_combined: "example.com:80 10.0.0.1 ..."), extra quoted
+fields after the user-agent ("$http_x_forwarded_for" of Nginx's main format), escaped
+quotes (\\") inside the fields and the time with fractions of a second ([28/Oct/2026:19:23:56.123 +0000]).
 
-Lo que no trae el formato (sesión, body, endpoint) queda a None; el endpoint se saca de la ruta
-cambiando los identificadores por {id} (tabla.template_path). La IP va a client_ip y el
-user-agent a user_agent (el contrato de universal.py). El usuario (%u) va a user_id si no es "-".
+What the format does not carry (session, body, endpoint) is left as None; the endpoint is taken from the path
+replacing the identifiers with {id} (tabla.template_path). The IP goes to client_ip and the
+user-agent to user_agent (the contract of universal.py). The user (%u) goes to user_id if it is not "-".
 """
 import re
 from datetime import datetime
@@ -28,7 +28,7 @@ _LINE = re.compile(
 
 
 def match_line(line):
-    """Los campos de una línea de access log, o None si no lo es."""
+    """The fields of an access log line, or None if it is not one."""
     match = _LINE.match(line.strip())
     if match is None:
         return None
@@ -55,7 +55,7 @@ def _dash(value):
 
 
 def parse_access_log(log_file_path, duration_unit=None):
-    """Lee el access log -> (DataFrame del contrato, {"lineas", "descartadas", "unidad_duracion"})."""
+    """Reads the access log -> (contract DataFrame, {"lineas", "descartadas", "unidad_duracion"})."""
     rows, durations, lines, discarded = [], [], 0, 0
     with open(log_file_path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -70,7 +70,7 @@ def parse_access_log(log_file_path, duration_unit=None):
             row = base_row()
             path = fields["path"]
             row["timestamp"] = timestamp
-            # %t es la hora en que llega la petición (Apache, Tomcat)
+            # %t is the time the request arrives (Apache, Tomcat)
             row["timestamp_kind"] = "start"
             row["method"] = fields["method"].upper()
             row["path"], _, query = path.partition("?")

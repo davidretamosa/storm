@@ -1,4 +1,4 @@
-"""Fixtures dels tests del banc."""
+"""Fixtures of the bench tests."""
 import pytest
 
 from bench.tests.support import INPUTS, generate
@@ -6,13 +6,13 @@ from bench.tests.support import INPUTS, generate
 
 @pytest.fixture(scope="session")
 def reference_plans(tmp_path_factory):
-    """El .jmx de main.py amb --sin-ia (el de l'equip) per a cada entrada, generat un sol cop."""
+    """The main.py .jmx with --sin-ia (the team's) for each input, generated only once."""
     folder = tmp_path_factory.mktemp("main")
     return {name: generate(args, folder / f"{name}.jmx") for name, args in INPUTS.items()}
 
 
 @pytest.fixture(autouse=True)
 def without_outer_seed(monkeypatch):
-    """Sense PYTHONHASHSEED a l'entorn dels tests: si el banc o support.generate deixen de fixar la llavor
-    als subprocessos, els hashos han de fallar, encara que s'hagi llançat `PYTHONHASHSEED=0 pytest`."""
+    """Without PYTHONHASHSEED in the test environment: if the bench or support.generate stop fixing the seed
+    in the subprocesses, the hashes must fail, even if `PYTHONHASHSEED=0 pytest` has been launched."""
     monkeypatch.delenv("PYTHONHASHSEED", raising=False)

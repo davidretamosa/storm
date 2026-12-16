@@ -1,10 +1,10 @@
-// STORM-IA (tráfico habitual, T-1.4): curva horaria del log. Apagada salvo que se lance con
-// -Jcurva_horaria=1 (cualquier otro valor, o ninguno: apagada, y el plan hace el pico constante de siempre).
-// Encendida: el log entero se comprime en la duración de la prueba (duration) y, en cada franja, solo
-// trabajan tantos hilos como sesiones abiertas tenía el log, en proporción a la franja más llena (que
-// tiene todos los hilos: el pico sigue siendo vusers). Un hilo al que no le toca espera hasta la primera
-// franja en la que le toca, o acaba si ya no le toca ninguna. Una sesión empezada no se corta.
-// Devuelve la espera en ms.
+// STORM-AI (usual traffic, T-1.4): hourly curve of the log. Off unless launched with
+// -Jcurva_horaria=1 (any other value, or none: off, and the plan makes the usual constant peak).
+// On: the whole log is compressed into the test duration (duration) and, in each slot, only
+// as many threads work as sessions the log had open, in proportion to the busiest slot (which
+// has all the threads: the peak is still vusers). A thread whose turn it is not waits until the first
+// slot where it has a turn, or ends if it has none left. A started session is not cut.
+// Returns the wait in ms.
 import java.util.concurrent.ThreadLocalRandom
 import org.apache.jmeter.threads.JMeterContextService
 
@@ -15,7 +15,7 @@ double[] curve = [__CURVE_VALUES__] as double[]
 def group = ctx.getThreadGroup()
 long durationMs = group.getDuration() * 1000L
 if (durationMs <= 0) {
-    return 0L   // sin duración no hay a qué comprimir el log
+    return 0L   // without a duration there is nothing to compress the log into
 }
 int threads = group.getNumThreads()
 int me = ctx.getThreadNum()
@@ -30,7 +30,7 @@ for (int j = Math.max(0, (int) (elapsed / sliceMs)); j < curve.length; j++) {
         return Math.max(0L, (long) (j * sliceMs) - elapsed)
     }
 }
-// Ya no le toca: el hilo acaba aquí. Esperar al final no sirve: JMeter recorta la espera al final de la
-// prueba y el hilo aún empezaría una última sesión (todos a la vez).
+// It has no turn left: the thread ends here. Waiting until the end is no use: JMeter trims the wait at the end of the
+// test and the thread would still start one last session (all of them at once).
 ctx.getThread().stop()
 return 0L

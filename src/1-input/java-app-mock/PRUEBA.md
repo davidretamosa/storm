@@ -1,19 +1,19 @@
-# Plan de prueba
+# Test plan
 
-Guion de pruebas manuales para los endpoints implementados en `java-app-mock`. Las pruebas API requieren una sesión válida: `SessionFilter` exige `X-Session-Id` en todas las rutas `/api/**`, excepto `/api/sessions` y sus subrutas. Actuator no requiere sesión.
+Manual test script for the endpoints implemented in `java-app-mock`. API tests require a valid session: `SessionFilter` requires `X-Session-Id` on every `/api/**` route, except `/api/sessions` and its subroutes. Actuator does not require a session.
 
-## Preparación
+## Setup
 
-Desde PowerShell, en `src/1-input/java-app-mock`:
+From PowerShell, in `src/1-input/java-app-mock`:
 
 ```powershell
 .\mvnw.cmd clean test
 .\mvnw.cmd spring-boot:run
 ```
 
-La base H2 es en memoria. Al reiniciar la aplicación se vuelve a cargar el estado inicial de `data.sql`: usuarios 1-3, cuentas 1-3 y transacciones semilla. La cuenta 1 comienza con `1500.00`; la cuenta 2, con `850.50`. Los IDs nuevos empiezan en 100.
+The H2 database is in memory. Restarting the application reloads the initial state from `data.sql`: users 1-3, accounts 1-3 and seed transactions. Account 1 starts with `1500.00`; account 2, with `850.50`. New IDs start at 100.
 
-En otra terminal PowerShell, define esta función. Añade automáticamente la sesión cuando `$script:SessionId` tenga valor; permite enviar un cuerpo JSON y muestra también las respuestas de error:
+In another PowerShell terminal, define this function. It adds the session automatically when `$script:SessionId` has a value; it can send a JSON body and also shows error responses:
 
 ```powershell
 function Call($method, $url, $body = $null) {
@@ -41,103 +41,103 @@ $script:SessionId = $session.sessionId
 $session
 ```
 
-Debe obtenerse una sesión activa y conservar `$script:SessionId` durante las pruebas protegidas. El ejemplo usa el usuario semilla 1. Para comprobar visualmente el estado de H2: `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:bankdb`, usuario `sa`, contraseña vacía).
+You should get an active session and keep `$script:SessionId` during the protected tests. The example uses seed user 1. To check the H2 state visually: `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:bankdb`, user `sa`, empty password).
 
-## 1. Sesiones
+## 1. Sessions
 
-| # | Prueba | Comando | Resultado esperado |
+| # | Test | Command | Expected result |
 |---|---|---|---|
-| 1.1 | Crear sesión para usuario existente | Ya ejecutado en la preparación; repetir `Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/sessions" -ContentType "application/json" -Body '{"userId":1}'` | `201 Created`; `sessionId`, `userId`, `createdAt`, `expiresAt`, `active: true` |
-| 1.2 | Consultar sesión válida | `Call GET "/api/sessions/$script:SessionId"` | `200 OK`, sesión activa |
-| 1.3 | Crear sesión sin `userId` | `Call POST /api/sessions '{}'` | `400 Bad Request`, validación de `userId` |
-| 1.4 | Crear sesión con usuario inexistente | `Call POST /api/sessions '{"userId":999}'` | `404 Not Found` |
-| 1.5 | Consultar sesión inexistente | `Call GET /api/sessions/no-existe` | `404 Not Found` |
-| 1.6 | Cerrar sesión válida | Primero crear una sesión para el usuario 2 y guardarla en `$s2`; después `Call DELETE "/api/sessions/$($s2.sessionId)"` | `204 No Content` |
-| 1.7 | Consultar sesión cerrada | `Call GET "/api/sessions/$($s2.sessionId)"` | `400 Bad Request` (sesión cerrada o expirada) |
-| 1.8 | Cerrar sesión ya cerrada | `Call DELETE "/api/sessions/$($s2.sessionId)"` | `400 Bad Request` |
+| 1.1 | Create a session for an existing user | Already run in the setup; repeat `Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/sessions" -ContentType "application/json" -Body '{"userId":1}'` | `201 Created`; `sessionId`, `userId`, `createdAt`, `expiresAt`, `active: true` |
+| 1.2 | Get a valid session | `Call GET "/api/sessions/$script:SessionId"` | `200 OK`, active session |
+| 1.3 | Create a session without `userId` | `Call POST /api/sessions '{}'` | `400 Bad Request`, `userId` validation |
+| 1.4 | Create a session with a non-existent user | `Call POST /api/sessions '{"userId":999}'` | `404 Not Found` |
+| 1.5 | Get a non-existent session | `Call GET /api/sessions/no-existe` | `404 Not Found` |
+| 1.6 | Close a valid session | First create a session for user 2 and keep it in `$s2`; then `Call DELETE "/api/sessions/$($s2.sessionId)"` | `204 No Content` |
+| 1.7 | Get a closed session | `Call GET "/api/sessions/$($s2.sessionId)"` | `400 Bad Request` (session closed or expired) |
+| 1.8 | Close an already closed session | `Call DELETE "/api/sessions/$($s2.sessionId)"` | `400 Bad Request` |
 
-Preparación para los casos 1.6-1.8:
+Setup for cases 1.6-1.8:
 
 ```powershell
 $s2 = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/sessions" -ContentType "application/json" -Body '{"userId":2}'
 ```
 
-## 2. Usuarios
+## 2. Users
 
-| # | Prueba | Comando | Resultado esperado |
+| # | Test | Command | Expected result |
 |---|---|---|---|
-| 2.1 | Listar usuarios | `Call GET /api/users` | `200 OK`, 3 usuarios en estado inicial |
-| 2.2 | Consultar usuario existente | `Call GET /api/users/1` | `200 OK`, Laura Martínez y `laura@example.com` |
-| 2.3 | Consultar usuario inexistente | `Call GET /api/users/999` | `404 Not Found` |
-| 2.4 | Crear usuario válido | `Call POST /api/users '{"name":"Test User","email":"test@example.com"}'` | `201 Created`, ID generado desde 100 |
-| 2.5 | Repetir email | Repetir el comando 2.4 | `400 Bad Request` por email duplicado |
-| 2.6 | Crear sin nombre | `Call POST /api/users '{"email":"sin-nombre@example.com"}'` | `400 Bad Request`, error de validación de `name` |
-| 2.7 | Crear sin email | `Call POST /api/users '{"name":"Test User"}'` | `400 Bad Request`, error de validación de `email` |
-| 2.8 | Crear con email inválido | `Call POST /api/users '{"name":"Test User","email":"no-es-email"}'` | `400 Bad Request`, formato de email inválido |
-| 2.9 | Enviar JSON mal formado | `Call POST /api/users '{"name":'` | `400 Bad Request` |
+| 2.1 | List users | `Call GET /api/users` | `200 OK`, 3 users in the initial state |
+| 2.2 | Get an existing user | `Call GET /api/users/1` | `200 OK`, Laura Martínez and `laura@example.com` |
+| 2.3 | Get a non-existent user | `Call GET /api/users/999` | `404 Not Found` |
+| 2.4 | Create a valid user | `Call POST /api/users '{"name":"Test User","email":"test@example.com"}'` | `201 Created`, ID generated from 100 |
+| 2.5 | Repeat the email | Repeat command 2.4 | `400 Bad Request` for a duplicate email |
+| 2.6 | Create without a name | `Call POST /api/users '{"email":"sin-nombre@example.com"}'` | `400 Bad Request`, `name` validation error |
+| 2.7 | Create without an email | `Call POST /api/users '{"name":"Test User"}'` | `400 Bad Request`, `email` validation error |
+| 2.8 | Create with an invalid email | `Call POST /api/users '{"name":"Test User","email":"no-es-email"}'` | `400 Bad Request`, invalid email format |
+| 2.9 | Send malformed JSON | `Call POST /api/users '{"name":'` | `400 Bad Request` |
 
-## 3. Cuentas y movimientos
+## 3. Accounts and movements
 
-| # | Prueba | Comando | Resultado esperado |
+| # | Test | Command | Expected result |
 |---|---|---|---|
-| 3.1 | Listar cuentas | `Call GET /api/accounts` | `200 OK`, 3 cuentas iniciales |
-| 3.2 | Consultar cuenta existente | `Call GET /api/accounts/1` | `200 OK`, saldo `1500.00` |
-| 3.3 | Consultar cuenta inexistente | `Call GET /api/accounts/999` | `404 Not Found` |
-| 3.4 | Crear cuenta válida | `Call POST /api/accounts '{"userId":1}'` | `201 Created`, saldo `0`, IBAN e ID generados |
-| 3.5 | Crear cuenta sin `userId` | `Call POST /api/accounts '{}'` | `400 Bad Request`, validación de `userId` |
-| 3.6 | Crear cuenta para usuario inexistente | `Call POST /api/accounts '{"userId":999}'` | `404 Not Found` |
-| 3.7 | Depositar en cuenta 1 | `Call POST /api/accounts/1/deposit '{"amount":200,"concept":"Prueba"}'` | `200 OK`, saldo `1700.00` |
-| 3.8 | Depositar importe cero | `Call POST /api/accounts/1/deposit '{"amount":0}'` | `400 Bad Request`, importe mínimo `0.01` |
-| 3.9 | Depositar importe negativo | `Call POST /api/accounts/1/deposit '{"amount":-5}'` | `400 Bad Request` |
-| 3.10 | Depositar sin importe | `Call POST /api/accounts/1/deposit '{}'` | `400 Bad Request`, validación de `amount` |
-| 3.11 | Depositar en cuenta inexistente | `Call POST /api/accounts/999/deposit '{"amount":10}'` | `404 Not Found` |
-| 3.12 | Retirar de cuenta 1 | `Call POST /api/accounts/1/withdraw '{"amount":50,"concept":"Prueba"}'` | `200 OK`, saldo `1650.00` tras 3.7 |
-| 3.13 | Retirar más del saldo | `Call POST /api/accounts/1/withdraw '{"amount":99999}'` | `400 Bad Request`, saldo sin cambios |
-| 3.14 | Retirar importe cero o negativo | `Call POST /api/accounts/1/withdraw '{"amount":0}'` y repetir con `-1` | `400 Bad Request` en ambos casos |
-| 3.15 | Retirar sin importe | `Call POST /api/accounts/1/withdraw '{}'` | `400 Bad Request`, validación de `amount` |
-| 3.16 | Retirar de cuenta inexistente | `Call POST /api/accounts/999/withdraw '{"amount":1}'` | `404 Not Found` |
-| 3.17 | Consultar movimientos | `Call GET /api/accounts/1/transactions` | `200 OK`, respuesta paginada con movimientos de la cuenta |
-| 3.18 | Consultar página de tamaño 1 | `Call GET "/api/accounts/1/transactions?page=0&size=1"` | `200 OK`, `content` contiene como máximo 1 movimiento |
-| 3.19 | Historial de cuenta inexistente | `Call GET /api/accounts/999/transactions` | `404 Not Found` |
+| 3.1 | List accounts | `Call GET /api/accounts` | `200 OK`, 3 initial accounts |
+| 3.2 | Get an existing account | `Call GET /api/accounts/1` | `200 OK`, balance `1500.00` |
+| 3.3 | Get a non-existent account | `Call GET /api/accounts/999` | `404 Not Found` |
+| 3.4 | Create a valid account | `Call POST /api/accounts '{"userId":1}'` | `201 Created`, balance `0`, IBAN and ID generated |
+| 3.5 | Create an account without `userId` | `Call POST /api/accounts '{}'` | `400 Bad Request`, `userId` validation |
+| 3.6 | Create an account for a non-existent user | `Call POST /api/accounts '{"userId":999}'` | `404 Not Found` |
+| 3.7 | Deposit into account 1 | `Call POST /api/accounts/1/deposit '{"amount":200,"concept":"Prueba"}'` | `200 OK`, balance `1700.00` |
+| 3.8 | Deposit a zero amount | `Call POST /api/accounts/1/deposit '{"amount":0}'` | `400 Bad Request`, minimum amount `0.01` |
+| 3.9 | Deposit a negative amount | `Call POST /api/accounts/1/deposit '{"amount":-5}'` | `400 Bad Request` |
+| 3.10 | Deposit without an amount | `Call POST /api/accounts/1/deposit '{}'` | `400 Bad Request`, `amount` validation |
+| 3.11 | Deposit into a non-existent account | `Call POST /api/accounts/999/deposit '{"amount":10}'` | `404 Not Found` |
+| 3.12 | Withdraw from account 1 | `Call POST /api/accounts/1/withdraw '{"amount":50,"concept":"Prueba"}'` | `200 OK`, balance `1650.00` after 3.7 |
+| 3.13 | Withdraw more than the balance | `Call POST /api/accounts/1/withdraw '{"amount":99999}'` | `400 Bad Request`, balance unchanged |
+| 3.14 | Withdraw a zero or negative amount | `Call POST /api/accounts/1/withdraw '{"amount":0}'` and repeat with `-1` | `400 Bad Request` in both cases |
+| 3.15 | Withdraw without an amount | `Call POST /api/accounts/1/withdraw '{}'` | `400 Bad Request`, `amount` validation |
+| 3.16 | Withdraw from a non-existent account | `Call POST /api/accounts/999/withdraw '{"amount":1}'` | `404 Not Found` |
+| 3.17 | Get the movements | `Call GET /api/accounts/1/transactions` | `200 OK`, paginated response with the account's movements |
+| 3.18 | Get a page of size 1 | `Call GET "/api/accounts/1/transactions?page=0&size=1"` | `200 OK`, `content` contains at most 1 movement |
+| 3.19 | History of a non-existent account | `Call GET /api/accounts/999/transactions` | `404 Not Found` |
 
-Ejecuta 3.2 antes de los depósitos y retiradas para comprobar el saldo inicial. La cuenta 1 tiene dos movimientos semilla; después de 3.7 y 3.12 tendrá dos movimientos adicionales.
+Run 3.2 before the deposits and withdrawals to check the initial balance. Account 1 has two seed movements; after 3.7 and 3.12 it will have two more.
 
-## 4. Transferencias
+## 4. Transfers
 
-Para verificar saldos deterministas, reinicia la aplicación y vuelve a crear la sesión después de terminar las pruebas de cuentas. El estado vuelve a `1500.00` en cuenta 1 y `850.50` en cuenta 2.
+To check deterministic balances, restart the application and create the session again after finishing the account tests. The state goes back to `1500.00` in account 1 and `850.50` in account 2.
 
-| # | Prueba | Comando | Resultado esperado |
+| # | Test | Command | Expected result |
 |---|---|---|---|
-| 4.1 | Transferencia válida | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":100,"concept":"Prueba"}'` | `200 OK`, saldos finales `1400.00` y `950.50` |
-| 4.2 | Saldo insuficiente | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":99999}'` | `400 Bad Request`, ambos saldos sin cambios |
-| 4.3 | Cuenta de origen inexistente | `Call POST /api/transfers '{"fromAccountId":999,"toAccountId":2,"amount":10}'` | `404 Not Found` |
-| 4.4 | Cuenta de destino inexistente | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":999,"amount":10}'` | `404 Not Found`, cuenta 1 conserva el saldo |
-| 4.5 | Mismo origen y destino | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":1,"amount":10}'` | `400 Bad Request` |
-| 4.6 | Falta el importe | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2}'` | `400 Bad Request`, validación de `amount` |
-| 4.7 | Faltan los IDs | `Call POST /api/transfers '{"amount":10}'` | `400 Bad Request`, validación de origen y destino |
-| 4.8 | Importe cero | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":0}'` | `400 Bad Request` |
-| 4.9 | Importe negativo | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":-10}'` | `400 Bad Request` |
-| 4.10 | Concepto opcional | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":5}'` | `200 OK`; la transferencia se completa sin concepto |
+| 4.1 | Valid transfer | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":100,"concept":"Prueba"}'` | `200 OK`, final balances `1400.00` and `950.50` |
+| 4.2 | Insufficient balance | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":99999}'` | `400 Bad Request`, both balances unchanged |
+| 4.3 | Non-existent source account | `Call POST /api/transfers '{"fromAccountId":999,"toAccountId":2,"amount":10}'` | `404 Not Found` |
+| 4.4 | Non-existent destination account | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":999,"amount":10}'` | `404 Not Found`, account 1 keeps its balance |
+| 4.5 | Same source and destination | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":1,"amount":10}'` | `400 Bad Request` |
+| 4.6 | Missing amount | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2}'` | `400 Bad Request`, `amount` validation |
+| 4.7 | Missing IDs | `Call POST /api/transfers '{"amount":10}'` | `400 Bad Request`, source and destination validation |
+| 4.8 | Zero amount | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":0}'` | `400 Bad Request` |
+| 4.9 | Negative amount | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":-10}'` | `400 Bad Request` |
+| 4.10 | Optional concept | `Call POST /api/transfers '{"fromAccountId":1,"toAccountId":2,"amount":5}'` | `200 OK`; the transfer completes without a concept |
 
-Después de la transferencia 4.1, se deben registrar dos transacciones, una `TRANSFER_OUT` para la cuenta 1 y una `TRANSFER_IN` para la cuenta 2. Se puede comprobar en H2 con:
+After transfer 4.1, two transactions must be recorded, a `TRANSFER_OUT` for account 1 and a `TRANSFER_IN` for account 2. It can be checked in H2 with:
 
 ```sql
 SELECT id, type, amount, account_id FROM transactions ORDER BY id;
 ```
 
-## 5. Transacciones y Actuator
+## 5. Transactions and Actuator
 
-| # | Prueba | Comando | Resultado esperado |
+| # | Test | Command | Expected result |
 |---|---|---|---|
-| 5.1 | Consultar transacción existente | `Call GET /api/transactions/1` | `200 OK`, transacción semilla |
-| 5.2 | Consultar transacción inexistente | `Call GET /api/transactions/999` | `404 Not Found` |
-| 5.3 | ID de transacción no numérico | `Call GET /api/transactions/no-es-id` | `400 Bad Request` |
-| 5.4 | Salud de la app | `Call GET /actuator/health` | `200 OK`, estado `UP` |
-| 5.5 | Información de la app | `Call GET /actuator/info` | `200 OK` |
+| 5.1 | Get an existing transaction | `Call GET /api/transactions/1` | `200 OK`, seed transaction |
+| 5.2 | Get a non-existent transaction | `Call GET /api/transactions/999` | `404 Not Found` |
+| 5.3 | Non-numeric transaction ID | `Call GET /api/transactions/no-es-id` | `400 Bad Request` |
+| 5.4 | App health | `Call GET /actuator/health` | `200 OK`, status `UP` |
+| 5.5 | App information | `Call GET /actuator/info` | `200 OK` |
 
-## 6. Errores de sesión y rutas
+## 6. Session and route errors
 
-Estos casos verifican el filtro de sesión y se deben ejecutar después de guardar el ID de la sesión activa en `$activeSessionId`:
+These cases check the session filter and must be run after saving the active session ID in `$activeSessionId`:
 
 ```powershell
 $activeSessionId = $script:SessionId
@@ -150,15 +150,15 @@ Call GET /api/users
 $script:SessionId = $activeSessionId
 ```
 
-| # | Prueba | Resultado esperado |
+| # | Test | Expected result |
 |---|---|---|
-| 6.1 | Llamar a `/api/users` sin `X-Session-Id` | `400 Bad Request`; el filtro rechaza la petición antes del controlador |
-| 6.2 | Llamar a `/api/users` con ID de sesión desconocido | `400 Bad Request`; sesión inválida o expirada |
-| 6.3 | Reutilizar la sesión cerrada de 1.6 en una ruta protegida | `400 Bad Request` |
-| 6.4 | Solicitar una ruta inexistente, por ejemplo `Call GET /api/no-existe` con sesión válida | `404 Not Found` |
+| 6.1 | Call `/api/users` without `X-Session-Id` | `400 Bad Request`; the filter rejects the request before the controller |
+| 6.2 | Call `/api/users` with an unknown session ID | `400 Bad Request`; invalid or expired session |
+| 6.3 | Reuse the session closed in 1.6 on a protected route | `400 Bad Request` |
+| 6.4 | Request a non-existent route, for example `Call GET /api/no-existe` with a valid session | `404 Not Found` |
 
-El cuerpo de los errores del filtro puede variar según el contenedor Spring; comprobar principalmente el código HTTP. Los errores de validación manejados por la aplicación incluyen el campo `errors`; los recursos inexistentes devuelven `404`.
+The body of the filter's errors may vary depending on the Spring container; mainly check the HTTP code. Validation errors handled by the application include the `errors` field; non-existent resources return `404`.
 
-## Criterio de finalización
+## Completion criteria
 
-La prueba queda superada cuando cada caso devuelve el estado indicado, las operaciones rechazadas no alteran saldos y las operaciones correctas actualizan saldos y movimientos asociados. Para repetir el plan desde cero, detén y vuelve a iniciar la aplicación; al usar H2 en memoria se regeneran los datos semilla y dejan de ser válidas las sesiones anteriores.
+The test passes when every case returns the indicated status, rejected operations do not change balances and correct operations update balances and their movements. To repeat the plan from scratch, stop and start the application again; since it uses in-memory H2, the seed data is regenerated and previous sessions are no longer valid.

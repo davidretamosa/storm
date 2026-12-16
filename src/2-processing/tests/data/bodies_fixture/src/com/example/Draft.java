@@ -2,7 +2,7 @@ package com.example;
 
 import jakarta.persistence.Column;
 
-// No es una @Entity: su @Column(unique) no tiene que hacer único nada
+// It is not an @Entity: its @Column(unique) does not have to make anything unique
 public class Draft {
     @Column(unique = true)
     private String handle;

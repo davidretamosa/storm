@@ -1,4 +1,4 @@
-# Espacio propio para el laboratorio: todo se borra con
+# The lab's own namespace: everything is deleted with
 #   kubectl delete namespace lab-jmeter
 apiVersion: v1
 kind: Namespace

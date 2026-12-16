@@ -1,10 +1,10 @@
 import org.apache.jmeter.protocol.http.control.Header
 import org.apache.jmeter.protocol.http.control.HeaderManager
 
-// Recuperar las cabeceras seleccionadas para la petición
+// Get the headers selected for the request
 def headers = vars.getObject("stormHeaders") ?: [:]
 
-// Recuperar el gestor de cabeceras del sampler
+// Get the sampler's header manager
 def manager = sampler.getHeaderManager()
 
 if (manager == null) {
@@ -12,14 +12,14 @@ if (manager == null) {
     sampler.setHeaderManager(manager)
 }
 
-// Eliminar las cabeceras dinámicas de la ejecución anterior
+// Remove the dynamic headers of the previous run
 def previousHeaders = vars.getObject("stormPreviousHeaders") ?: []
 
 previousHeaders.each { name ->
     manager.removeHeaderNamed(name)
 }
 
-// Añadir las cabeceras seleccionadas
+// Add the selected headers
 headers.each { name, values ->
     manager.removeHeaderNamed(name)
 
@@ -31,7 +31,7 @@ headers.each { name, values ->
     }
 }
 
-// Guardar los nombres para la siguiente petición
+// Save the names for the next request
 vars.putObject(
     "stormPreviousHeaders",
     headers.keySet().toList()

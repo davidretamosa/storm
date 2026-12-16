@@ -1,15 +1,15 @@
-"""Banc de proves: la balança per pesar cada millora (A sense la millora, B amb, sobre el mateix log).
+"""Test bench: the scale to weigh each improvement (A without the improvement, B with it, on the same log).
 
-- echo_server.py: el servidor de prova de l'equip (tools/demo_server.py, sense modificar-lo) que, a més,
-  escriu el trànsit rebut en el format de log del projecte (es torna a llegir amb parse_logs);
-- jmeter.py:      llança JMeter en mode -n i en llegeix el .jtl;
-- jmx.py:         les ajudes per llegir i escriure el .jmx (per instrumentar-ne una còpia);
-- metrics.py:     fidelitat (log original contra trànsit generat) i acceptació (% de 2xx);
-- bankapp.py:     la bankapp d'origin/develop, treta amb git archive a l'espai temporal;
-- run.py:         R execucions (aparellades si es comparen dos plans) amb interval de confiança.
+- echo_server.py: the team's test server (tools/demo_server.py, unmodified) that, in addition,
+  writes the received traffic in the project's log format (it is read back with parse_logs);
+- jmeter.py:      launches JMeter in -n mode and reads its .jtl;
+- jmx.py:         the helpers to read and write the .jmx (to instrument a copy of it);
+- metrics.py:     fidelity (original log against generated traffic) and acceptance (% of 2xx);
+- bankapp.py:     the bankapp from origin/develop, extracted with git archive to the temporary space;
+- run.py:         R runs (paired if two plans are compared) with a confidence interval.
 
-Els plans es fan amb main.py. Les mètriques necessiten scipy, que és al requirements.txt
+The plans are made with main.py. The metrics need scipy, which is in requirements.txt
 (pip install -r requirements.txt).
 
-Ús, des de src/2-processing: python -m bench --help
+Usage, from src/2-processing: python -m bench --help
 """

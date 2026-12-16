@@ -1,4 +1,4 @@
-"""El contrato de log_parser/universal.py: columnas de parse_logs + client_ip y user_agent."""
+"""The contract of log_parser/universal.py: parse_logs columns + client_ip and user_agent."""
 import json
 
 import pandas as pd
@@ -24,7 +24,7 @@ def test_extra_columns_are_str_or_none(log_file):
     for column in ("client_ip", "user_agent"):
         assert df[column].dtype == object
         assert all(value is None or (isinstance(value, str) and value) for value in df[column])
-    # El JSON del equipo no trae IP: parse_logs no la conserva.
+    # The team's JSON carries no IP: parse_logs does not keep it.
     assert all(value is None for value in df["client_ip"])
 
 

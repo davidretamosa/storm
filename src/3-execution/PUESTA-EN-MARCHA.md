@@ -1,65 +1,65 @@
-# Puesta en marcha: STORM de punta a punta
+# Getting started: STORM end to end
 
-Guía para que cualquier grupo monte **las tres partes juntas en su propio PC** y lance una
-prueba de carga completa: compilar la bankapp, sacar su `.jar` y sus logs, generar el plan
-`.jmx` con el modelo de IA y ejecutarlo en el laboratorio, con veredicto y gráficas en Grafana.
+Guide for any group to set up **the three parts together on their own PC** and run a full
+load test: build the bankapp, get its `.jar` and its logs, generate the `.jmx` plan
+with the AI model and run it in the lab, with a verdict and charts in Grafana.
 
 ```
  1-input                       2-processing                     3-execution
  ───────                       ────────────                     ───────────
- bankapp (código) ──▶ imagen ──▶ .jar ──┐
-                                        ├──▶ main.py ──▶ plan.jmx ──▶ JMeter ──▶ bankapp
- logs/bankapp.jsonl ────────────────────┘   (modelo de IA)              │
-                                                                         └──▶ InfluxDB / Prometheus
-                                                                              ──▶ Grafana + veredicto
+ bankapp (code) ──▶ image ──▶ .jar ──┐
+                                     ├──▶ main.py ──▶ plan.jmx ──▶ JMeter ──▶ bankapp
+ logs/bankapp.jsonl ─────────────────┘   (AI model)                 │
+                                                                     └──▶ InfluxDB / Prometheus
+                                                                          ──▶ Grafana + verdict
 ```
 
-Todo se ejecuta en local, en el Kubernetes de Docker Desktop. Tiempo aproximado la primera vez:
-20-30 minutos (casi todo son descargas). Las siguientes veces, 5 minutos.
+Everything runs locally, on Docker Desktop's Kubernetes. Approximate time the first time:
+20-30 minutes (mostly downloads). After that, 5 minutes.
 
-La guía usa la **bankapp**, la app de ejemplo del proyecto, pero el laboratorio sirve para
-cualquier aplicación: al final se explica [cómo probar otra app](#con-otra-aplicación).
+The guide uses the **bankapp**, the project's example app, but the lab works with
+any application: the end explains [how to test another app](#with-another-application).
 
 ---
 
-## 0. Requisitos (una sola vez)
+## 0. Requirements (only once)
 
-| Qué | Para qué | Cómo comprobarlo |
+| What | What for | How to check it |
 |---|---|---|
-| **Docker Desktop** con **Kubernetes activado** (*Settings → Kubernetes → Enable Kubernetes*) | Compilar la bankapp y montar el laboratorio | `kubectl get nodes` muestra `docker-desktop   Ready` |
-| **Git for Windows** (incluye **Git Bash**) | Clonar el repositorio y lanzar los scripts `.sh` | `git --version` |
-| **Python 3.11 o superior** de [python.org](https://www.python.org/downloads/) (incluye el lanzador `py`) | Generar el plan con el modelo de IA | `py -3 --version` |
+| **Docker Desktop** with **Kubernetes enabled** (*Settings → Kubernetes → Enable Kubernetes*) | Build the bankapp and set up the lab | `kubectl get nodes` shows `docker-desktop   Ready` |
+| **Git for Windows** (includes **Git Bash**) | Clone the repository and run the `.sh` scripts | `git --version` |
+| **Python 3.11 or later** from [python.org](https://www.python.org/downloads/) (includes the `py` launcher) | Generate the plan with the AI model | `py -3 --version` |
 
-No hace falta instalar Java, Maven ni JMeter: todo eso va dentro de Docker.
+There is no need to install Java, Maven or JMeter: all of that runs inside Docker.
 
-> **Todos los comandos de esta guía se escriben en Git Bash**, salvo que se diga otra cosa.
-> Docker Desktop tiene que estar arrancado (icono de la ballena en verde).
+> **All the commands in this guide are typed in Git Bash**, unless stated otherwise.
+> Docker Desktop must be running (green whale icon).
 
-## 1. Clonar el repositorio
+## 1. Clone the repository
 
 ```bash
 git clone -b develop https://github.com/davidretamosa/storm.git
 cd storm
 ```
 
-A partir de aquí, todas las rutas son relativas a esta carpeta `storm`.
+From here on, all paths are relative to this `storm` folder.
 
-## 2. Compilar la bankapp (1-input)
+## 2. Build the bankapp (1-input)
 
 ```bash
 src/3-execution/bankapp/construir-imagen.sh
 ```
 
-Compila el código de `src/1-input/java-app-mock` (rama `origin/develop`) dentro de Docker y crea
-la imagen `bankapp`. La primera vez tarda unos minutos porque Maven descarga las dependencias.
-Para compilar otra rama: `src/3-execution/bankapp/construir-imagen.sh origin/feature/java-app`.
+It builds the code in `src/1-input/java-app-mock` (branch `origin/develop`) inside Docker and creates
+the `bankapp` image. The first time it takes a few minutes because Maven downloads the dependencies.
+To build another branch: `src/3-execution/bankapp/construir-imagen.sh origin/feature/java-app`.
 
-Al terminar debe salir `Imagen bankapp lista`.
+When it finishes it should print `bankapp image ready`.
 
-## 3. Sacar el `.jar` de la bankapp
+## 3. Get the bankapp's `.jar`
 
-El generador de IA lee el `.jar` para saber qué endpoints y qué cuerpos JSON existen. Lo sacamos
-de la imagen que acabamos de construir:
+The AI generator reads the `.jar` to know which endpoints and which JSON bodies exist. We take it
+from the image we have just built:
 
 ```bash
 mkdir -p entrada
@@ -68,60 +68,60 @@ MSYS_NO_PATHCONV=1 docker cp bankapp-jar:/app/app.jar entrada/bankapp.jar
 docker rm bankapp-jar
 ```
 
-Queda en `entrada/bankapp.jar` (unos 55 MB). La carpeta `entrada/` es solo de trabajo y Git
-la ignora.
+It ends up in `entrada/bankapp.jar` (about 55 MB). The `entrada/` (input) folder is only a work folder and Git
+ignores it.
 
-## 4. Elegir los logs
+## 4. Choose the logs
 
-El generador aprende de los logs **cómo usa la gente la app** (qué hace después de qué, cuánto
-tarda entre peticiones, qué importes...). Hay dos opciones:
+From the logs the generator learns **how people use the app** (what they do after what, how long
+they take between requests, which amounts...). There are two options:
 
-**A. Los logs de referencia del repositorio (recomendado para empezar).** Ya están en
-`src/1-input/java-app-mock/logs/bankapp.jsonl`: 548 peticiones de 107 sesiones escritas por la
-bankapp real. No hay que hacer nada.
+**A. The repository's reference logs (recommended to start).** They are already in
+`src/1-input/java-app-mock/logs/bankapp.jsonl`: 548 requests from 107 sessions written by the
+real bankapp. Nothing to do.
 
-**B. Logs propios de la bankapp en marcha.** La bankapp escribe cada petición en
-`/app/logs/bankapp.jsonl`. Si la habéis usado (con Postman, curl, un front...) después del
-paso 5, podéis copiarlos así:
+**B. Your own logs from the running bankapp.** The bankapp writes every request to
+`/app/logs/bankapp.jsonl`. If you have used it (with Postman, curl, a front end...) after
+step 5, you can copy them like this:
 
 ```bash
 MSYS_NO_PATHCONV=1 kubectl -n lab-jmeter exec deploy/objetivo -- cat /app/logs/bankapp.jsonl > entrada/bankapp.jsonl
 ```
 
-Ojo: el fichero se vacía cada vez que se reinicia la bankapp, y también incluye las peticiones
-de las pruebas de carga que hayáis lanzado.
+Careful: the file is emptied every time the bankapp restarts, and it also includes the requests
+of the load tests you have run.
 
-## 5. Levantar el laboratorio (3-execution)
+## 5. Start the lab (3-execution)
 
-Primero el laboratorio, y después la app que se va a probar (la **app objetivo**):
+First the lab, and then the app to be tested (the **target app**, `objetivo`):
 
 ```bash
 src/3-execution/k8s/desplegar.sh
 src/3-execution/k8s/desplegar-objetivo.sh --imagen bankapp:latest --salud /actuator/health/readiness
 ```
 
-`desplegar.sh` levanta en Kubernetes JMeter, InfluxDB, Prometheus y Grafana; la primera vez
-también construye la imagen de JMeter (1-2 minutos). `desplegar-objetivo.sh` despliega la
-bankapp que compilasteis en el paso 2 (`--salud` es la ruta que dice cuándo está lista; sin
-ella basta con que su puerto responda). Termina con:
+`desplegar.sh` starts JMeter, InfluxDB, Prometheus and Grafana on Kubernetes; the first time
+it also builds the JMeter image (1-2 minutes). `desplegar-objetivo.sh` deploys the
+bankapp you built in step 2 (`--salud` is the path that says when it is ready; without
+it, it is enough for its port to respond). It ends with:
 
 ```
-App objetivo lista: bankapp:latest, puerto 8080 (desde el equipo: http://localhost:30081)
+Target app ready: bankapp:latest, port 8080 (from the machine: http://localhost:30081)
 ```
 
-Si no queréis compilar la bankapp (pasos 2 y 3), podéis usar la imagen que publica GitHub:
+If you do not want to build the bankapp (steps 2 and 3), you can use the image published by GitHub:
 `--imagen ghcr.io/davidretamosa/storm-bankapp`.
 
-Antes de seguir, comprobad que todos los pods están `1/1 Running` (la bankapp tarda unos
-20 segundos en arrancar):
+Before continuing, check that all the pods are `1/1 Running` (the bankapp takes about
+20 seconds to start):
 
 ```bash
 kubectl -n lab-jmeter get pods
 ```
 
-## 6. Generar el plan `.jmx` (2-processing)
+## 6. Generate the `.jmx` plan (2-processing)
 
-La primera vez, preparad el entorno de Python:
+The first time, set up the Python environment:
 
 ```bash
 cd src/2-processing
@@ -130,10 +130,10 @@ py -3 -m venv .venv
 cd ../..
 ```
 
-> Usad `py -3`, no `python`: el `python` de Git Bash (MSYS2) crea el entorno en `.venv/bin` y
-> los comandos de esta guía no lo encontrarían.
+> Use `py -3`, not `python`: Git Bash's `python` (MSYS2) creates the environment in `.venv/bin` and
+> the commands in this guide would not find it.
 
-Generar el plan con el `.jar` y los logs:
+Generate the plan with the `.jar` and the logs:
 
 ```bash
 cd src/2-processing
@@ -145,144 +145,145 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe main.py \
 cd ../..
 ```
 
-- `--session` es obligatorio con la bankapp: cada usuario virtual inicia sesión
-  (`POST /api/sessions`) y manda la cabecera `X-Session-Id` en todas las peticiones.
-- Si en el paso 4 elegisteis la opción B, cambiad `--logs` por `../../entrada/bankapp.jsonl`.
-- No hace falta `--host` ni `--port`: el laboratorio le dice al plan dónde está la bankapp.
+- `--session` is required with the bankapp: each virtual user logs in
+  (`POST /api/sessions`) and sends the `X-Session-Id` header in every request.
+- If you chose option B in step 4, change `--logs` to `../../entrada/bankapp.jsonl`.
+- There is no need for `--host` or `--port`: the lab tells the plan where the bankapp is.
 
-Debe terminar con `Plan generado: ../../entrada/plan.jmx`. Las demás opciones del generador
-están en [`src/2-processing/README.md`](../2-processing/README.md).
+It should end with `Plan generated: ../../entrada/plan.jmx`. The other generator options
+are in [`src/2-processing/README.md`](../2-processing/README.md).
 
-## 7. Cargar el plan y lanzar la prueba
+## 7. Load the plan and run the test
 
 ```bash
 src/3-execution/k8s/cargar-plan.sh entrada/plan.jmx
 src/3-execution/k8s/lanzar-prueba.sh humo storm
 ```
 
-`humo` es una prueba corta para comprobar que todo funciona: con solo 2 usuarios puede acabar
-en pocos segundos y con 20-30 peticiones, y es normal. Si sale bien, lanzad una de verdad:
+`humo` (smoke) is a short test to check that everything works: with only 2 users it may finish
+in a few seconds and with 20-30 requests, and that is normal. If it goes well, run a real one:
 
-| Escenario | Usuarios | Duración | Pregunta que responde |
+| Scenario | Users | Duration | Question it answers |
 |---|---|---|---|
-| `humo`   | 2   | 30 s  | ¿Funciona todo? |
-| `normal` | 20  | 3 min | ¿Aguanta el día a día con holgura? |
-| `pico`   | 80 de golpe | 2 min | ¿Qué notan los usuarios con 4 veces más tráfico? |
-| `estres` | hasta 150 | 5 min | ¿Dónde empieza a sufrir? |
-| `rotura` | hasta 400, sin pausas | 10 min | ¿Dónde está el límite de la app? |
+| `humo` (smoke)   | 2   | 30 s  | Does everything work? |
+| `normal` | 20  | 3 min | Does it handle day-to-day load comfortably? |
+| `pico` (peak)   | 80 at once | 2 min | What do users notice with 4 times more traffic? |
+| `estres` (stress) | up to 150 | 5 min | Where does it start to struggle? |
+| `rotura` (breaking point) | up to 400, without pauses | 10 min | Where is the app's limit? |
 
 ```bash
 src/3-execution/k8s/lanzar-prueba.sh normal storm
 ```
 
-Los planes del generador repiten las **pausas reales** de los usuarios entre peticiones, así
-que generan poco tráfico: con 20 usuarios, `normal` da alrededor de 1 petición por segundo.
-Para apretar de verdad a la app, usad `rotura`, que quita las pausas.
+The generator's plans reproduce the **real pauses** of users between requests, so
+they generate little traffic: with 20 users, `normal` gives around 1 request per second.
+To really push the app, use `rotura`, which removes the pauses.
 
-El plan se carga una vez y se puede lanzar con todos los escenarios que queráis. Solo hay que
-volver a cargarlo (`cargar-plan.sh`) cuando generéis uno nuevo.
+The plan is loaded once and can be run with as many scenarios as you want. You only need to
+load it again (`cargar-plan.sh`) when you generate a new one.
 
-**Repartir la carga entre varios JMeter.** Añadiendo `--workers N`, Kubernetes arranca N
-workers de JMeter, la prueba se reparte entre ellos y al terminar se apagan solos. Los usuarios
-del escenario son el total, así que el resultado es comparable con la prueba sin workers:
+**Splitting the load across several JMeters.** Adding `--workers N`, Kubernetes starts N
+JMeter workers, the test is split across them and they shut down by themselves when it finishes. The scenario
+users are the total, so the result is comparable with the test without workers:
 
 ```bash
 src/3-execution/k8s/lanzar-prueba.sh normal storm --workers 3
 ```
 
-Es útil cuando un solo JMeter no da para generar toda la carga. El detalle está en
-[k8s/README.md](k8s/README.md#pruebas-distribuidas---workers-n).
+It is useful when a single JMeter cannot generate all the load. The details are in
+[k8s/README.md](k8s/README.md#distributed-tests---workers-n).
 
-## 8. Ver los resultados
+## 8. See the results
 
-**En la terminal**, al terminar cada prueba, sale una tabla por operación y el veredicto:
+**In the terminal**, when each test finishes, a table per operation and the verdict are shown:
 
 ```
-=== RESULTADO DE LA PRUEBA ===
-Operación                               Peticiones Errores servidor  Rechazos 4xx      Media
-Iniciar sesión                                  62            0.00%         0.00%       10 ms
+=== TEST RESULTS ===
+Operation                                  Requests    Server errors   4xx rejects    Average
+Log in                                          62            0.00%         0.00%       10 ms
 POST /api/accounts/{id}/withdraw                 10            0.00%       100.00%       11 ms
 GET /api/accounts/{id}                           82            0.00%         0.00%        8 ms
 ...
 TOTAL                                           197            0.00%         8.63%
 
-[OK]    Errores del servidor: ninguna operación pasa del 0.1 % (la peor: 0.00 %)
-[OK]    Tiempo: el 95 % de las peticiones responde en 22 ms o menos (máximo 500 ms)
+=== PASS CRITERIA ===
+[OK]    Server errors: no operation is above 0.1 % (worst: 0.00 %)
+[OK]    Latency: 95 % of requests respond in 22 ms or less (maximum 500 ms)
 
-VEREDICTO: PRUEBA SUPERADA
-Resultados guardados en k8s/resultados/normal-storm-20261029-123248 (informe: informe/index.html)
+VERDICT: TEST PASSED
+Results saved in k8s/resultados/normal-storm-20261029-123248 (report: informe/index.html)
 ```
 
-- **Errores servidor** (5xx o sin respuesta): la app ha fallado. Cuentan para el veredicto.
-- **Rechazos 4xx**: la app ha rechazado bien una petición incorrecta (por ejemplo, saldo
-  insuficiente). Son informativos y no suspenden la prueba.
-- La prueba se **suspende** si alguna operación pasa del 0,1 % de errores del servidor o si el
-  95 % de las peticiones no responde en menos de 500 ms.
+- **Server errors** (5xx or no response): the app has failed. They count for the verdict.
+- **4xx rejections**: the app has correctly rejected a wrong request (for example, insufficient
+  balance). They are informative and do not fail the test.
+- The test **fails** if any operation exceeds 0.1 % server errors or if
+  95 % of the requests do not respond in less than 500 ms.
 
-**En el navegador**:
+**In the browser**:
 
-| Qué | Dónde |
+| What | Where |
 |---|---|
-| Gráficas en directo (peticiones/s, tiempos, errores, CPU y memoria) | http://localhost:30000/d/lab-jmeter-k8s (admin / admin) |
-| Informe HTML completo de cada prueba | `src/3-execution/k8s/resultados/<prueba>/informe/index.html` |
+| Live charts (requests/s, times, errors, CPU and memory) | http://localhost:30000/d/lab-jmeter-k8s (admin / admin) |
+| Full HTML report of each test | `src/3-execution/k8s/resultados/<test>/informe/index.html` |
 
-Las gráficas muestran los últimos 15 minutos; si la prueba fue antes, cambiad el rango de tiempo
-arriba a la derecha.
+The charts show the last 15 minutes; if the test was earlier, change the time range
+at the top right.
 
-## 9. Apagar
+## 9. Shut down
 
 ```bash
 src/3-execution/k8s/quitar.sh
 ```
 
-Borra el laboratorio del clúster. Para volver a empezar otro día basta con repetir los pasos 5
-y 7; los pasos 1-4 y 6 solo se repiten si cambia el código de la bankapp o queréis otro plan.
+It removes the lab from the cluster. To start again another day, just repeat steps 5
+and 7; steps 1-4 and 6 are only repeated if the bankapp code changes or you want another plan.
 
 ---
 
-## Con otra aplicación
+## With another application
 
-El laboratorio no depende de la bankapp: la app que se prueba se indica al desplegarla y dentro
-del clúster se llama siempre `objetivo`. Lo único que necesita 3-execution es la app y el plan:
+The lab does not depend on the bankapp: the app under test is given when deploying it and inside
+the cluster it is always called `objetivo` (target). All 3-execution needs is the app and the plan:
 
 ```bash
-# La app viene en una imagen (de cualquier lenguaje), en un registro o construida en el equipo:
-src/3-execution/k8s/desplegar-objetivo.sh --imagen registro.empresa.com/su-app:1.0 --puerto 9000
+# The app comes as an image (in any language), from a registry or built on the machine:
+src/3-execution/k8s/desplegar-objetivo.sh --imagen registry.company.com/their-app:1.0 --puerto 9000
 
-# O viene como .jar ejecutable (lo mismo que recibe 2-processing):
-src/3-execution/k8s/desplegar-objetivo.sh --jar entrada/su-app.jar --puerto 8080 [--java 17]
+# Or it comes as an executable .jar (the same one 2-processing receives):
+src/3-execution/k8s/desplegar-objetivo.sh --jar entrada/their-app.jar --puerto 8080 [--java 17]
 
-# Y después, igual que con la bankapp:
+# And then, just like with the bankapp:
 src/3-execution/k8s/cargar-plan.sh entrada/plan.jmx
 src/3-execution/k8s/lanzar-prueba.sh humo storm
 ```
 
-- `--puerto`: donde escucha la app (por defecto 8080). El plan lo recibe como `${__P(port)}` y
-  el nombre de la app como `${__P(host)}`, así que no hay que tocar el `.jmx`.
-- `--salud /ruta`: opcional, una ruta que responda 200 cuando la app esté lista. Sin ella,
-  basta con que el puerto acepte conexiones.
-- Los criterios de aprobado están en `k8s/criterios/objetivo.properties` (por defecto, los de
-  la bankapp: 0,1 % de errores del servidor y p95 de 500 ms); ajustadlos a lo que se exija a
-  la app.
+- `--puerto` (port): where the app listens (default 8080). The plan receives it as `${__P(port)}` and
+  the app name as `${__P(host)}`, so there is no need to touch the `.jmx`.
+- `--salud /path` (health): optional, a path that answers 200 when the app is ready. Without it,
+  it is enough for the port to accept connections.
+- The pass criteria are in `k8s/criterios/objetivo.properties` (by default, the
+  bankapp's: 0.1 % server errors and a 500 ms p95); adjust them to what is required of
+  the app.
 
-El plan sí tiene que estar hecho para esa app: lo genera 2-processing a partir de su `.jar` y
-de sus logs, que deben tener el formato que 2-processing sabe leer.
+The plan does have to be made for that app: 2-processing generates it from its `.jar` and
+its logs, which must be in a format 2-processing can read.
 
 ---
 
-## Problemas frecuentes
+## Common problems
 
-| Síntoma | Causa y solución |
+| Symptom | Cause and solution |
 |---|---|
-| `kubectl: command not found` o `connection refused` | Kubernetes no está activado o Docker Desktop no está arrancado. Activadlo en *Settings → Kubernetes* y esperad a que el icono esté en verde. |
-| `.venv/Scripts/python.exe: No such file or directory` | El entorno se creó con el `python` de Git Bash. Borrad `src/2-processing/.venv` y repetid el paso 6 con `py -3`. |
-| `UnicodeEncodeError` al generar el plan | Falta `PYTHONIOENCODING=utf-8` delante del comando. |
-| La prueba da muchos errores 500 o "sin respuesta" justo al empezar | La bankapp aún no había arrancado. Comprobad que está `1/1` con `kubectl -n lab-jmeter get pods` y repetid. |
-| Al encender Docker, la bankapp ya tiene carga o Grafana muestra una prueba que no habéis lanzado | Una prueba que quedó a medias (por ejemplo, al apagar el PC) vuelve a arrancar sola. Paradla con `kubectl -n lab-jmeter delete job jmeter` y reiniciad la app con `kubectl -n lab-jmeter rollout restart deploy/objetivo`. |
-| `desplegar-objetivo.sh` dice que la app no ha llegado a estar lista | La imagen no se puede descargar, la app no arranca o escucha en otro puerto. El propio mensaje dice qué revisar (`describe pod` y `logs`). Si la app tarda en arrancar o no tiene ruta de salud, quitad `--salud`. |
-| Grafana sale vacío | Revisad el rango de tiempo (por defecto, últimos 15 minutos). |
-| Muchos "Rechazos 4xx" en retiradas y transferencias | Es normal con el modelo actual: el generador elige importes al azar y muchos superan el saldo. La app responde bien; no es un fallo. |
+| `kubectl: command not found` or `connection refused` | Kubernetes is not enabled or Docker Desktop is not running. Enable it in *Settings → Kubernetes* and wait until the icon is green. |
+| `.venv/Scripts/python.exe: No such file or directory` | The environment was created with Git Bash's `python`. Delete `src/2-processing/.venv` and repeat step 6 with `py -3`. |
+| `UnicodeEncodeError` when generating the plan | `PYTHONIOENCODING=utf-8` is missing in front of the command. |
+| The test gives many 500 or "no response" errors right at the start | The bankapp had not started yet. Check that it is `1/1` with `kubectl -n lab-jmeter get pods` and repeat. |
+| When starting Docker, the bankapp already has load or Grafana shows a test you did not run | A test that was left half-way (for example, when the PC was shut down) starts again by itself. Stop it with `kubectl -n lab-jmeter delete job jmeter` and restart the app with `kubectl -n lab-jmeter rollout restart deploy/objetivo`. |
+| `desplegar-objetivo.sh` says the app never became ready | The image cannot be downloaded, the app does not start or it listens on another port. The message itself says what to check (`describe pod` and `logs`). If the app takes long to start or has no health path, remove `--salud`. |
+| Grafana is empty | Check the time range (by default, the last 15 minutes). |
+| Many "4xx rejections" in withdrawals and transfers | It is normal with the current model: the generator picks random amounts and many exceed the balance. The app responds correctly; it is not a failure. |
 
-Más detalle de cada parte: [`k8s/README.md`](k8s/README.md) (laboratorio, escenarios,
-criterios), [`bankapp/README.md`](bankapp/README.md) y
-[`src/2-processing/README.md`](../2-processing/README.md) (generador).
+More detail on each part: [`k8s/README.md`](k8s/README.md) (lab, scenarios,
+criteria), [`bankapp/README.md`](bankapp/README.md) and
+[`src/2-processing/README.md`](../2-processing/README.md) (generator).

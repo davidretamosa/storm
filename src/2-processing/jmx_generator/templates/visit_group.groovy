@@ -1,12 +1,12 @@
 
-// Grupos de visita (por defecto; se apagan con --no-visit-groups o --sin-ia): al empezar cada sesión elige un grupo según su peso y pone
-// su modelo en stormModel. Los demás scripts lo leen de ahí (markov_common.groovy) y usan su
-// start, transitions, status_transitions y think_time_ms. Variables del hilo:
-//   stormGroups  pesos y modelos de los grupos (se preparan una vez por hilo)
-//   stormGroup   número del grupo de la sesión actual
+// Visit groups (by default; turned off with --no-visit-groups or --sin-ia): at the start of each session it picks a group according to its weight and puts
+// its model in stormModel. The other scripts read it from there (markov_common.groovy) and use its
+// start, transitions, status_transitions and think_time_ms. Thread variables:
+//   stormGroups  weights and models of the groups (prepared once per thread)
+//   stormGroup   number of the group of the current session
 def groups = vars.getObject("stormGroups")
 if (groups == null) {
-    // Primera sesión del hilo: stormModel estaba vacío y `model` es el modelo general incrustado
+    // First session of the thread: stormModel was empty and `model` is the embedded general model
     def data = new JsonSlurper().parseText(__GROUPS_JSON__)
     def models = data.groups.collect { part ->
         def groupModel = new LinkedHashMap(model)

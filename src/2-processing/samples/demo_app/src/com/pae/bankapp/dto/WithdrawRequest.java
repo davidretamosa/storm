@@ -3,7 +3,7 @@ package com.pae.bankapp.dto;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-// SOLO PARA PRUEBAS del jar_parser (en la app real Martina usa Lombok: @Data genera los getters/setters).
+// FOR jar_parser TESTS ONLY (in the real app Martina uses Lombok: @Data generates the getters/setters).
 public class WithdrawRequest {
     private BigDecimal amount;
 }
