@@ -1,6 +1,6 @@
-# Grafana con datasources y dashboard creados desde ficheros.
-# Los ConfigMaps grafana-datasources y grafana-dashboards los crea desplegar.sh:
-# datasources en grafana/datasources.yml (Prometheus es el de PC A) y el dashboard es
+# Grafana with datasources and dashboard created from files.
+# The grafana-datasources and grafana-dashboards ConfigMaps are created by desplegar.sh:
+# datasources in grafana/datasources.yml (Prometheus is PC A's) and the dashboard is
 # grafana/lab-jmeter-k8s.json.
 apiVersion: apps/v1
 kind: Deployment
@@ -17,7 +17,7 @@ spec:
       labels:
         app: grafana
     spec:
-      # Lab distribuido: va en el nodo controller (pcb)
+      # Distributed lab: it goes on the controller node (pcb)
       nodeSelector:
         rol: controller
       containers:

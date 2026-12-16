@@ -1,8 +1,8 @@
-# pcc: /etc/netplan/60-lab.yaml (sudo chmod 600 y sudo netplan apply).
-# Red del lab STORM: IP fija, SIN gateway. Internet sale por eth1 (Default Switch, DHCP).
-# Antes, para que cloud-init no reescriba la red:
+# pcc: /etc/netplan/60-lab.yaml (sudo chmod 600 and sudo netplan apply).
+# STORM lab network: static IP, NO gateway. Internet goes out through eth1 (Default Switch, DHCP).
+# Beforehand, so that cloud-init does not rewrite the network:
 #   echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
-# En PCs físicos: comprobar el nombre de la interfaz del lab con ip -br addr (VirtualBox: enp0s3...).
+# On physical PCs: check the name of the lab interface with ip -br addr (VirtualBox: enp0s3...).
 network:
   version: 2
   ethernets:

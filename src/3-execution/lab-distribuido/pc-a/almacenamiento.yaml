@@ -1,5 +1,5 @@
-# Disco persistente de Prometheus en PC A: sobrevive a reinicios de pods y de Docker.
-# Se borra solo con ./quitar.sh (al borrar el namespace).
+# Prometheus persistent volume on PC A: it survives pod and Docker restarts.
+# It is only deleted with ./quitar.sh (when the namespace is deleted).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

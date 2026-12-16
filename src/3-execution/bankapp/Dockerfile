@@ -1,10 +1,10 @@
-# Imagen de la bankapp (src/1-input/java-app-mock) compilada desde su código fuente.
-# No hace falta Java ni Maven en el equipo: se compila dentro de Docker.
-# Uso: ./construir-imagen.sh (prepara el código y construye la imagen "bankapp")
+# Image of the bankapp (src/1-input/java-app-mock) built from its source code.
+# No Java or Maven is needed on the machine: it is compiled inside Docker.
+# Usage: ./construir-imagen.sh (prepares the code and builds the "bankapp" image)
 FROM maven:3.9-eclipse-temurin-21 AS compilacion
 WORKDIR /src
 COPY . .
-# La caché de Maven se reutiliza entre construcciones (solo descarga dependencias la primera vez)
+# The Maven cache is reused between builds (dependencies are only downloaded the first time)
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests
 
 FROM eclipse-temurin:21-jre

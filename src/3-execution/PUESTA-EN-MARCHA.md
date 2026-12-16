@@ -198,16 +198,17 @@ It is useful when a single JMeter cannot generate all the load. The details are 
 **In the terminal**, when each test finishes, a table per operation and the verdict are shown:
 
 ```
-=== TEST RESULT ===
-Operation                               Requests  Server errors  4xx rejections   Average
+=== TEST RESULTS ===
+Operation                                  Requests    Server errors   4xx rejects    Average
 Log in                                          62            0.00%         0.00%       10 ms
 POST /api/accounts/{id}/withdraw                 10            0.00%       100.00%       11 ms
 GET /api/accounts/{id}                           82            0.00%         0.00%        8 ms
 ...
 TOTAL                                           197            0.00%         8.63%
 
-[OK]    Server errors: no operation exceeds 0.1 % (the worst: 0.00 %)
-[OK]    Time: 95 % of requests respond in 22 ms or less (maximum 500 ms)
+=== PASS CRITERIA ===
+[OK]    Server errors: no operation is above 0.1 % (worst: 0.00 %)
+[OK]    Latency: 95 % of requests respond in 22 ms or less (maximum 500 ms)
 
 VERDICT: TEST PASSED
 Results saved in k8s/resultados/normal-storm-20261029-123248 (report: informe/index.html)

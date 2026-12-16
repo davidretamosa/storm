@@ -1,6 +1,6 @@
 {
   "uid": "lab-jmeter",
-  "title": "Lab JMeter",
+  "title": "JMeter Lab",
   "tags": [
     "jmeter",
     "pae"
@@ -14,7 +14,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "Total peticiones",
+      "title": "Total requests",
       "type": "stat",
       "gridPos": {
         "x": 0,
@@ -56,7 +56,7 @@
     },
     {
       "id": 2,
-      "title": "Errores",
+      "title": "Errors",
       "type": "stat",
       "gridPos": {
         "x": 4,
@@ -111,7 +111,7 @@
     },
     {
       "id": 3,
-      "title": "% errores",
+      "title": "Error %",
       "type": "stat",
       "gridPos": {
         "x": 8,
@@ -171,7 +171,7 @@
     },
     {
       "id": 4,
-      "title": "Tiempo medio (ms)",
+      "title": "Average time (ms)",
       "type": "stat",
       "gridPos": {
         "x": 12,
@@ -213,7 +213,7 @@
     },
     {
       "id": 5,
-      "title": "Datos recibidos",
+      "title": "Data received",
       "type": "stat",
       "gridPos": {
         "x": 16,
@@ -255,7 +255,7 @@
     },
     {
       "id": 6,
-      "title": "Datos enviados",
+      "title": "Data sent",
       "type": "stat",
       "gridPos": {
         "x": 20,
@@ -297,7 +297,7 @@
     },
     {
       "id": 7,
-      "title": "Peticiones por segundo",
+      "title": "Requests per second",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
@@ -319,7 +319,7 @@
           "rawQuery": true,
           "resultFormat": "time_series",
           "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"transaction\" = 'all' AND $timeFilter GROUP BY time(5s)",
-          "alias": "peticiones/s"
+          "alias": "requests/s"
         }
       ],
       "fieldConfig": {
@@ -328,11 +328,11 @@
         },
         "overrides": []
       },
-      "description": "JMeter envía un resumen cada 5 s; se divide entre 5 para obtener peticiones por segundo."
+      "description": "JMeter sends a summary every 5 s; it is divided by 5 to get requests per second."
     },
     {
       "id": 8,
-      "title": "Usuarios activos",
+      "title": "Active users",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -354,7 +354,7 @@
           "rawQuery": true,
           "resultFormat": "time_series",
           "query": "SELECT mean(\"meanAT\") FROM \"jmeter\" WHERE \"transaction\" = 'internal' AND $timeFilter GROUP BY time(5s)",
-          "alias": "usuarios"
+          "alias": "users"
         }
       ],
       "fieldConfig": {
@@ -366,7 +366,7 @@
     },
     {
       "id": 9,
-      "title": "Tiempo de respuesta medio por petición",
+      "title": "Average response time per request",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
@@ -433,7 +433,7 @@
     },
     {
       "id": 11,
-      "title": "Errores en el tiempo",
+      "title": "Errors over time",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
@@ -455,7 +455,7 @@
           "rawQuery": true,
           "resultFormat": "time_series",
           "query": "SELECT sum(\"countError\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND $timeFilter GROUP BY time(5s)",
-          "alias": "errores"
+          "alias": "errors"
         }
       ],
       "fieldConfig": {
@@ -467,7 +467,7 @@
     },
     {
       "id": 12,
-      "title": "CPU de Docker (cAdvisor)",
+      "title": "Docker CPU (cAdvisor)",
       "type": "timeseries",
       "gridPos": {
         "x": 8,
@@ -487,7 +487,7 @@
             "uid": "prometheus"
           },
           "expr": "sum(rate(container_cpu_usage_seconds_total{id=\"/docker\"}[30s]))",
-          "legendFormat": "Docker (todos los contenedores)"
+          "legendFormat": "Docker (all containers)"
         }
       ],
       "fieldConfig": {
@@ -496,11 +496,11 @@
         },
         "overrides": []
       },
-      "description": "Núcleos de CPU usados por todos los contenedores. cAdvisor v0.49.1 no separa contenedores en Docker Desktop."
+      "description": "CPU cores used by all containers. cAdvisor v0.49.1 does not separate containers in Docker Desktop."
     },
     {
       "id": 13,
-      "title": "Memoria de Docker (cAdvisor)",
+      "title": "Docker memory (cAdvisor)",
       "type": "timeseries",
       "gridPos": {
         "x": 16,
@@ -520,7 +520,7 @@
             "uid": "prometheus"
           },
           "expr": "sum(container_memory_working_set_bytes{id=\"/docker\"})",
-          "legendFormat": "Docker (todos los contenedores)"
+          "legendFormat": "Docker (all containers)"
         }
       ],
       "fieldConfig": {

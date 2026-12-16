@@ -1,5 +1,5 @@
-<!-- Envío de métricas a InfluxDB (Grafana). ejecutar-y-evaluar.sh lo inserta en los planes
-     que no lo traen (por ejemplo, los que genera 2-processing), justo después del TestPlan. -->
+<!-- Sends metrics to InfluxDB (Grafana). ejecutar-y-evaluar.sh inserts it into the plans
+     that do not have it (for example, the ones 2-processing generates), right after the TestPlan. -->
       <BackendListener guiclass="BackendListenerGui" testclass="BackendListener" testname="InfluxDB" enabled="true">
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" enabled="true">
           <collectionProp name="Arguments.arguments">

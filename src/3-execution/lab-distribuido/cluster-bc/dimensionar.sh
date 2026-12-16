@@ -1,37 +1,37 @@
 #!/bin/sh
-# Calcula cuánta inyección hace falta para saturar la app y PROPONE cómo repartirla en workers.
-# No cambia nada: los recursos se eligen después con ./desplegar.sh --worker-ram/--worker-cpu y
-# el número de workers con ./lanzar-prueba.sh --workers N.
+# Computes how much injection is needed to saturate the app and SUGGESTS how to split it into workers.
+# It changes nothing: the resources are chosen afterwards with ./desplegar.sh --worker-ram/--worker-cpu and
+# the number of workers with ./lanzar-prueba.sh --workers N.
 #
-# Uso, en pcb desde lab-distribuido/cluster-bc (con el plan ya cargado: ./cargar-plan.sh):
-#   ./dimensionar.sh [--prometheus URL] [--contenedor NOMBRE] [--namespace-app NS] [--selector S]
-#                    [--margen PORCENTAJE] [--host IP] [--puerto N]
-#   --prometheus     Prometheus que mide la app            (por defecto http://192.168.10.1:30090, PC A)
-#   --contenedor     nombre de la app en Kubernetes        (por defecto objetivo): se busca el
-#                    contenedor con ese nombre y, si Prometheus no lo distingue (Docker Desktop
-#                    solo da métricas por pod), los pods que empiezan por ese nombre
-#   --namespace-app  namespace de la app                   (por defecto lab-jmeter)
-#   --selector       etiquetas de Prometheus de la app, tal cual, si lo anterior no sirve
-#                    (ejemplo: --selector 'namespace="banca",pod=~"api-.*",container=""')
-#   --margen         margen sobre lo calculado, en %       (por defecto 30)
-#   --host/--puerto  dónde está la app, como en lanzar-prueba.sh
+# Usage, on pcb from lab-distribuido/cluster-bc (with the plan already loaded: ./cargar-plan.sh):
+#   ./dimensionar.sh [--prometheus URL] [--contenedor NAME] [--namespace-app NS] [--selector S]
+#                    [--margen PERCENT] [--host IP] [--puerto N]
+#   --prometheus     Prometheus that measures the app      (default http://192.168.10.1:30090, PC A)
+#   --contenedor     (container) app name in Kubernetes    (default objetivo): it looks for the
+#                    container with that name and, if Prometheus does not tell it apart (Docker Desktop
+#                    only gives per-pod metrics), the pods whose name starts with it
+#   --namespace-app  the app's namespace                   (default lab-jmeter)
+#   --selector       the app's Prometheus labels, verbatim, if the above does not work
+#                    (example: --selector 'namespace="banca",pod=~"api-.*",container=""')
+#   --margen         (margin) margin over the computed value, in %  (default 30)
+#   --host/--puerto  where the app is, as in lanzar-prueba.sh
 #
-# Qué hace:
-#   1. Nodos de inyección: lo libre en cada nodo con rol=worker (./nodos.sh).
-#   2. La app: sus recursos (límites del contenedor o, si no tiene, los de la máquina) según
-#      Prometheus (métricas de cAdvisor); solo cuenta las réplicas vivas. La pausa media de cada
-#      usuario entre peticiones se lee del plan cargado (think_time_ms, las pausas que 2-processing
-#      sacó de los logs). Después, una prueba pequeña (escenarios/calibracion, 1 worker, ~2 min):
-#      5 usuarios con pausas muy cortas, para medir cuánto gastan la app y JMeter por petición/s, y
-#      300 con las pausas reales, para medir cuánta memoria gasta JMeter por usuario.
-#      Con eso: capacidad estimada de la app, usuarios (con las pausas reales, como en las pruebas
-#      de verdad) para llegar a ella e inyección necesaria.
-#   La salida está en inglés.
-#   3. Opciones: si cabe, varias formas de repartirla (1 worker grande, varios pequeños...) con lo
-#      que ocuparía y dejaría libre en cada nodo; si no cabe, cuánto falta y qué hacer (ampliar las
-#      VMs, añadir un nodo o probar igualmente hasta donde llegue).
-# Es una ESTIMACIÓN: con poca carga cada petición suele costar menos que cerca del límite, por eso
-# el margen. El resultado se guarda también en resultados/<prueba de calibración>/dimensionado.txt.
+# What it does:
+#   1. Injection nodes: what is free on each node with rol=worker (./nodos.sh).
+#   2. The app: its resources (container limits or, if it has none, the machine's) according to
+#      Prometheus (cAdvisor metrics); it only counts the live replicas. The mean pause of each
+#      user between requests is read from the loaded plan (think_time_ms, the pauses 2-processing
+#      took from the logs). Then, a small test (escenarios/calibracion, 1 worker, ~2 min):
+#      5 users with very short pauses, to measure how much the app and JMeter use per request/s, and
+#      300 with the real pauses, to measure how much memory JMeter uses per user.
+#      With that: estimated capacity of the app, users (with the real pauses, as in real
+#      tests) to reach it and the injection needed.
+#   The output is in English.
+#   3. Options: if it fits, several ways to split it (1 big worker, several small ones...) with what
+#      it would take up and leave free on each node; if it does not fit, how much is missing and what to do
+#      (enlarge the VMs, add a node or test anyway as far as it goes).
+# It is an ESTIMATE: with little load each request usually costs less than near the limit, hence
+# the margin. The result is also saved in resultados/<calibration test>/dimensionado.txt.
 set -e
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
@@ -59,8 +59,8 @@ case "$MARGEN" in ''|*[!0-9]*) echo "--margen needs a number (for example 30)"; 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# --- Prometheus: valor de una consulta que devuelve un solo número (vacío si no hay datos)
-prom() {  # prom <consulta> [momento en segundos epoch]
+# --- Prometheus: value of a query that returns a single number (empty if there is no data)
+prom() {  # prom <query> [moment in epoch seconds]
   if [ -n "$2" ]; then
     curl -s -m 10 -G "$PROM/api/v1/query" --data-urlencode "query=$1" --data-urlencode "time=$2"
   else
@@ -68,25 +68,25 @@ prom() {  # prom <consulta> [momento en segundos epoch]
   fi | sed -n 's/.*"value":\[[^,]*,"\([^"]*\)"\].*/\1/p' | grep -v -i nan | head -1
 }
 
-# ============================================================ 1. NODOS DE INYECCIÓN
+# ============================================================ 1. INJECTION NODES
 ./nodos.sh
 ./nodos.sh --datos > "$TMP/nodos"
 echo
 
-# ============================================================ 2. QUÉ HACE FALTA PARA SATURAR LA APP
+# ============================================================ 2. WHAT IS NEEDED TO SATURATE THE APP
 echo "=== WHAT IT TAKES TO SATURATE THE APP ==="
 if ! curl -s -m 5 -o /dev/null "$PROM/-/ready"; then
   echo "Cannot reach Prometheus at $PROM (is PC A on? firewall?). Change the URL with --prometheus."
   exit 1
 fi
-# Réplicas VIVAS: Prometheus sigue devolviendo un rato las series de pods que ya no existen (por
-# ejemplo, los viejos tras volver a desplegar la app), así que solo cuentan los pods que han gastado
-# algo de CPU en el último minuto (una app arrancada siempre gasta algo). VIVO() filtra cualquier
-# consulta a esos pods.
+# LIVE replicas: for a while Prometheus keeps returning the series of pods that no longer exist (for
+# example, the old ones after redeploying the app), so only the pods that have used some
+# CPU in the last minute count (a running app always uses something). VIVO() filters any
+# query to those pods.
 VIVO() { echo "($1 and on(pod) (rate(container_cpu_usage_seconds_total{$2}[1m]) > 0))"; }
 vivos() { prom "count($(VIVO "container_memory_working_set_bytes{$1}" "$1"))"; }
-# Etiquetas de la app en Prometheus (cAdvisor). Primero el contenedor por su nombre; si no hay
-# (Docker Desktop no distingue contenedores, solo pods: container=""), los pods que empiezan por ese nombre.
+# The app's labels in Prometheus (cAdvisor). First the container by its name; if there is none
+# (Docker Desktop does not tell containers apart, only pods: container=""), the pods whose name starts with it.
 if [ -n "$SEL" ]; then
   PODS_APP=$(vivos "$SEL")
 else
@@ -104,7 +104,7 @@ if [ -z "$PODS_APP" ]; then
   echo "Point to the app with --contenedor <name> / --namespace-app <ns>, or with --selector."
   exit 1
 fi
-# Recursos de la app: límite del contenedor (por réplica) o, si no tiene, los de la máquina
+# The app's resources: container limit (per replica) or, if it has none, the machine's
 CUOTA=$(prom "max($(VIVO "container_spec_cpu_quota{$SEL}" "$SEL"))")
 PERIODO=$(prom "max($(VIVO "container_spec_cpu_period{$SEL}" "$SEL"))")
 if [ -n "$CUOTA" ] && [ -n "$PERIODO" ] && awk -v q="$CUOTA" 'BEGIN { exit !(q > 0) }'; then
@@ -130,11 +130,11 @@ else
   echo "App ($CONTENEDOR, $PODS_APP replica(s)): $CPU_APP CPU ($ORIGEN_CPU) and $MEM_APP_GB GB ($ORIGEN_MEM)"
 fi
 
-# Consumo de la app en reposo, antes de la prueba
+# The app's idle usage, before the test
 APP_CPU_REPOSO=$(prom "sum(rate(container_cpu_usage_seconds_total{$SEL}[1m]))"); APP_CPU_REPOSO=${APP_CPU_REPOSO:-0}
 APP_MEM_REPOSO=$(prom "sum($(VIVO "container_memory_working_set_bytes{$SEL}" "$SEL"))" | awk '{ printf "%d", $1 / 1048576 }')
 
-# --- Prueba de calibración: 1 worker (con los recursos que tenga ahora)
+# --- Calibration test: 1 worker (with whatever resources it has now)
 if [ "$(kubectl -n "$NS" get deploy jmeter-worker -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]; then
   echo "There are JMeter workers running (a test in progress?): wait for it to end or"
   echo "kubectl -n $NS scale deploy jmeter-worker --replicas=0"
@@ -150,7 +150,7 @@ if ! kubectl -n "$NS" rollout status deploy jmeter-worker --timeout=180s >/dev/n
   kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
   echo "The worker does not start (Pending = it fits in no node: ./desplegar.sh --worker-defecto)."; exit 1
 fi
-# Consumo de JMeter en reposo (metrics-server de k3s tarda unos segundos en tener datos del pod nuevo)
+# JMeter's idle usage (k3s metrics-server takes a few seconds to have data for the new pod)
 top_worker() { kubectl -n "$NS" top pod -l app=jmeter-worker --no-headers 2>/dev/null | awk '
   { c = $2; m = $3; c = (c ~ /m$/) ? substr(c, 1, length(c) - 1) / 1000 : c + 0
     m = (m ~ /Gi$/) ? m * 1024 : (m ~ /Ki$/) ? m / 1024 : m + 0; printf "%.3f %d\n", c, m; exit }'; }
@@ -159,8 +159,8 @@ for i in $(seq 1 12); do sleep 10; BASE=$(top_worker); [ -n "$BASE" ] && break; 
 [ -n "$BASE" ] || { kubectl -n "$NS" scale deploy jmeter-worker --replicas=0 >/dev/null
   echo "kubectl top gives no data for the worker: is metrics-server working? (kubectl -n kube-system get pods)"; exit 1; }
 
-# calibrar <escenario>: lanza la prueba con 1 worker, toma muestras de JMeter (kubectl top) cada 10 s
-# y deja en $TMP/<escenario>.jtl el tramo estable: "desde hasta peticiones/s respuesta_media_s %errores"
+# calibrar <scenario>: launches the test with 1 worker, samples JMeter (kubectl top) every 10 s
+# and leaves in $TMP/<scenario>.jtl the stable window: "from to requests/s mean_response_s %errors"
 calibrar() {
   # shellcheck disable=SC2086
   ./lanzar-prueba.sh "$1" externo --workers 1 $OPC_APP > "$TMP/$1.log" 2>&1 &
@@ -172,15 +172,15 @@ calibrar() {
     sleep 10
   done
   echo
-  wait "$PID" || true     # el veredicto de la calibración no importa (exit 1 = no superada)
+  wait "$PID" || true     # the calibration verdict does not matter (exit 1 = failed)
   ID=$(sed -n 's|.*cluster-bc/resultados/\([^ ]*\) (informe.*|\1|p' "$TMP/$1.log" | tail -1)
   JTL="resultados/$ID/resultados.jtl"
   if [ -z "$ID" ] || [ ! -s "$JTL" ]; then
     echo "The '$1' test left no results. End of its output:"
     tail -25 "$TMP/$1.log"; exit 1
   fi
-  # Tramo estable: desde 20 s después de la rampa (la app ya "caliente") hasta 5 s antes del final.
-  # Si la prueba se corta antes de tiempo se mide lo que haya, con un mínimo de 20 s.
+  # Stable window: from 20 s after the ramp-up (the app already "warm") until 5 s before the end.
+  # If the test is cut short, whatever there is gets measured, with a minimum of 20 s.
   awk -F'\t' -v rampa="$(valor "$1" rampup)" '
     NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
     { ts[NR] = $col["timeStamp"]; ms[NR] = $col["elapsed"]; ok[NR] = $col["success"]; cod[NR] = $col["responseCode"]
@@ -199,17 +199,17 @@ calibrar() {
     exit 1
   fi
 }
-# Media de CPU y máximo de memoria de JMeter en el tramo estable (si los relojes no cuadran, todas las muestras)
-jmeter_en() {  # jmeter_en <escenario> <desde> <hasta>
+# Mean CPU and maximum memory of JMeter in the stable window (if the clocks do not match, all the samples)
+jmeter_en() {  # jmeter_en <scenario> <from> <to>
   R=$(awk -v d="$2" -v h="$3" '$1 >= d && $1 <= h { c += $2; if ($3 > m) m = $3; n++ }
     END { if (n) printf "%.3f %d", c / n, m }' "$TMP/$1.muestras")
   [ -n "$R" ] || R=$(awk '{ c += $2; if ($3 > m) m = $3; n++ } END { if (n) printf "%.3f %d", c / n, m }' "$TMP/$1.muestras")
   echo "$R"
 }
 
-# Pausa media entre peticiones de un mismo usuario, leída del plan cargado (no hace falta prueba):
-# 2-processing guarda dentro del plan las pausas observadas en los logs (think_time_ms, en ms).
-# Es la media de todas ellas; la prueba la escala con factor_pausa del escenario.
+# Mean pause between requests of the same user, read from the loaded plan (no test needed):
+# 2-processing stores the pauses observed in the logs inside the plan (think_time_ms, in ms).
+# It is the mean of all of them; the test scales it with the scenario's factor_pausa.
 kubectl -n "$NS" get configmap jmeter-plan-storm -o jsonpath='{.data.plan\.jmx}' > "$TMP/plan.jmx" 2>/dev/null || true
 PAUSA=$(awk '{ i = index($0, "think_time_ms&#34;:"); if (!i) i = index($0, "think_time_ms&quot;:")
                if (!i) i = index($0, "think_time_ms\":")
@@ -223,8 +223,8 @@ else
   PAUSA=0
 fi
 
-# Prueba pequeña: unos pocos usuarios rápidos (miden lo que gastan la app y JMeter por petición/s)
-# y el resto con las pausas reales (miden la memoria de JMeter por usuario)
+# Small test: a few fast users (they measure what the app and JMeter use per request/s)
+# and the rest with the real pauses (they measure JMeter's memory per user)
 USUARIOS=$(valor calibracion vusers)
 RAPIDOS=$(valor calibracion usuarios_rapidos)
 echo "Small test: $RAPIDOS fast users + $(( USUARIOS - ${RAPIDOS:-0} )) users with real pauses, 1 worker, ~2 min"
@@ -233,12 +233,12 @@ read -r DESDE HASTA X_CAL R_CAL ERR_CAL < "$TMP/calibracion.jtl"
 VENTANA=$(( HASTA - DESDE ))
 WK=$(jmeter_en calibracion "$DESDE" "$HASTA")
 
-# La app durante el tramo estable de la prueba (Prometheus, consultado en el momento en que acaba el tramo)
+# The app during the test's stable window (Prometheus, queried at the moment the window ends)
 APP_CPU_CAL=$(prom "avg_over_time(sum(rate(container_cpu_usage_seconds_total{$SEL}[30s]))[${VENTANA}s:5s])" "$HASTA")
 APP_MEM_CAL=$(prom "max_over_time(sum($(VIVO "container_memory_working_set_bytes{$SEL}" "$SEL"))[${VENTANA}s:5s])" "$HASTA" | awk '{ printf "%d", $1 / 1048576 }')
 [ -n "$WK" ] && [ -n "$APP_CPU_CAL" ] || { echo "Missing measurements from the small test (Prometheus or kubectl top)."; exit 1; }
 
-# ============================================================ cálculo y opciones (3.)
+# ============================================================ computation and options (3.)
 awk -v U="$USUARIOS" -v X="$X_CAL" -v R="$R_CAL" -v err="$ERR_CAL" -v margen="$MARGEN" \
     -v pausa="$PAUSA" \
     -v cpu_app="$CPU_APP" -v mem_app="$MEM_APP" \
@@ -247,14 +247,14 @@ awk -v U="$USUARIOS" -v X="$X_CAL" -v R="$R_CAL" -v err="$ERR_CAL" -v margen="$M
 function techo(v, paso) { return (v == int(v / paso) * paso) ? v : (int(v / paso) + 1) * paso }
 function gb(mi) { return sprintf("%.1f GB", mi / 1024) }
 function cpus(c) { s = sprintf("%.2f", c); sub(/0$/, "", s); sub(/\.0$/, "", s); return s }
-# Tamaño de cada worker si la inyección se reparte en n: RAM del pod (MiB, múltiplo de 256, mínimo
-# 768) y CPU (cores, múltiplo de 0,25). RAM: lo que usa JMeter en reposo + lo de sus usuarios, +30 % de holgura.
+# Size of each worker if the injection is split into n: pod RAM (MiB, multiple of 256, minimum
+# 768) and CPU (cores, multiple of 0.25). RAM: what JMeter uses idle + what its users use, +30 % headroom.
 function tam(n) {
   ram_w = techo((base_mem + mpu * u_obj / n) * 1.3, 256); if (ram_w < 768) ram_w = 768
   cpu_w = techo(cpu_obj / n + 0.1, 0.25); if (cpu_w < 0.25) cpu_w = 0.25
 }
-# ¿Caben n workers de (cpu_w, ram_w)? Como Kubernetes (jmeter-workers.yaml los reparte entre nodos):
-# cada uno al nodo donde quepa con menos workers y, si empatan, con más RAM libre.
+# Do n workers of (cpu_w, ram_w) fit? Like Kubernetes (jmeter-workers.yaml spreads them across nodes):
+# each one to the node where it fits with the fewest workers and, on a tie, with the most free RAM.
 function colocar(n,   i, j, mejor) {
   for (j = 1; j <= nn; j++) { qc[j] = lc[j]; qm[j] = lm[j]; cuenta[j] = 0 }
   for (i = 1; i <= n; i++) {
@@ -280,9 +280,9 @@ BEGIN {
   split(wk, w, " "); wk_cpu = w[1]; wk_mem = w[2]
   while ((getline linea < ficheronodos) > 0) { split(linea, c, " "); nn++; nombre[nn] = c[1]; lc[nn] = c[3]; lm[nn] = c[5]; tot_c += c[3]; tot_m += c[5] }
 
-  z = pausa + 0                                            # pausa de cada usuario entre peticiones (s), del plan
+  z = pausa + 0                                            # pause of each user between requests (s), from the plan
 
-  # --- La app: cuánto gasta por petición/s y hasta dónde llega
+  # --- The app: how much it uses per request/s and how far it goes
   cpu_pp = (cpu_cal - cpu_rep) / X
   if (cpu_cal - cpu_rep < 0.02) {
     printf "  The app barely uses CPU in the small test (%.3f cores): raise usuarios_rapidos in escenarios/calibracion.properties and run again.\n", cpu_cal - cpu_rep
@@ -296,19 +296,19 @@ BEGIN {
   if (mem_pp > 0.5) printf "   %.1f MiB per request/s → with %s it handles ~%d\n", mem_pp, gb(mem_app), x_mem
   printf "  Estimated capacity: ~%d requests/s (%s runs out first)\n", x_max, cuello
 
-  # --- Usuarios (con las pausas reales, como en las pruebas de verdad) e inyección (+margen)
-  u_obj = x_max * (z + R) * (1 + margen / 100)             # ley de Little: usuarios = peticiones/s × tiempo por vuelta
+  # --- Users (with the real pauses, as in real tests) and injection (+margin)
+  u_obj = x_max * (z + R) * (1 + margen / 100)             # Little law: users = requests/s × time per loop
   x_obj = x_max * (1 + margen / 100)
-  cpu_obj = wk_cpu / X * x_obj                             # CPU de JMeter por petición/s (incluye su reposo)
-  # MiB de JMeter por usuario: lo que crece su memoria con todos los usuarios de la prueba pequeña
-  # (casi todos con pausas reales, como en una prueba de verdad), con un mínimo de 0,5
+  cpu_obj = wk_cpu / X * x_obj                             # JMeter CPU per request/s (includes its idle usage)
+  # JMeter MiB per user: how much its memory grows with all the users of the small test
+  # (almost all with real pauses, as in a real test), with a minimum of 0.5
   mpu = (wk_mem - base_mem) / U; if (mpu < 0.5) mpu = 0.5
   printf "  Users needed: ~%d\n", u_obj
   printf "  JMeter uses ~%.4f CPU per request/s and ~%.1f MiB per user\n", wk_cpu / X, mpu
   tam(1)
   printf "\nInjection needed: ~%s and ~%s CPU (in 1 worker)\n\n", gb(ram_w), cpus(cpu_w)
 
-  # ============================================================ 3. OPCIONES
+  # ============================================================ 3. OPTIONS
   print "=== OPTIONS ==="
   for (n = 1; n <= 8; n++) { tam(n); if (colocar(n)) { primero = n; break } }
   if (primero) {
@@ -317,15 +317,15 @@ BEGIN {
     letra = 0
     for (n = primero; n <= 8 && letra < 3; n++) {
       tam(n); if (!colocar(n)) continue
-      if (n > primero && n > nn) break                       # más workers que nodos ya no aporta nada
+      if (n > primero && n > nn) break                       # more workers than nodes no longer helps
       printf "\n  %c) %d worker(s) with %s and %s CPU\n", 97 + letra++, n, gb(ram_w), cpus(cpu_w)
       printf "%s%s", reparto(), comando(n)
     }
     exit 0
   }
 
-  # --- No cabe: cuánto falta y opciones
-  k = nn; tam(k)                                             # un worker por nodo
+  # --- It does not fit: how much is missing and options
+  k = nn; tam(k)                                             # one worker per node
   printf "✗ Not enough: you would need %d worker(s) with %s and %s CPU (one per node),\n", k, gb(ram_w), cpus(cpu_w)
   printf "  and you have %s and %s CPU free in total.\n\n", gb(tot_m), cpus(tot_c)
   print "  a) Give the injection nodes more resources"

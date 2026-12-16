@@ -1,2 +1,2 @@
-# Los scripts deben tener finales de línea Unix (LF) aunque se clonen en Windows
+# Scripts must have Unix line endings (LF) even when cloned on Windows
 *.sh text eol=lf

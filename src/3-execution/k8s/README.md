@@ -232,8 +232,8 @@ The buttons use `http://localhost:30082` on Docker Desktop and
 in `grafana/lab-jmeter-k8s.json` and add Grafana's exact origin to `CORS_ORIGEN` in
 `parada.yaml`. The graceful stop keeps the current shutdown: it waits up to `ESPERA_SHUTDOWN` (45 s by default)
 after `shutdown.sh`, and may wait another `ESPERA_STOPTEST` (20 s) after `stoptest.sh`. The
-graceful button sends the reason `desde grafana` (from Grafana); calls to `POST /parar` without a reason keep the
-default reason `botón rojo` (red button).
+graceful button sends the reason `from Grafana`; calls to `POST /parar` without a reason keep the
+default reason `red button`.
 
 `POST /parar-fuerte` offers an independent immediate stop: it tries to save the aborted
 mark in the background, deletes the Job and force-deletes the pod while it shuts down the

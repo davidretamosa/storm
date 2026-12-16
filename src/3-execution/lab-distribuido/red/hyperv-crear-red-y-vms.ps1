@@ -1,7 +1,7 @@
-# Crea el conmutador del lab, la IP de Windows (PC A) y las VMs pcb y pcc en Hyper-V.
-# PowerShell como administrador. Ajustar $DIR y $ISO.
-# En PCs físicos: conmutador EXTERNO vinculado a la Ethernet (New-VMSwitch -NetAdapterName ...)
-# y cada PC crea solo su VM; en PC A la IP 192.168.10.1 va en su tarjeta Ethernet.
+# Creates the lab switch, the Windows IP (PC A) and the pcb and pcc VMs in Hyper-V.
+# PowerShell as administrator. Adjust $DIR and $ISO.
+# On physical PCs: EXTERNAL switch bound to the Ethernet (New-VMSwitch -NetAdapterName ...)
+# and each PC creates only its own VM; on PC A the IP 192.168.10.1 goes on its Ethernet card.
 $DIR = "C:\Users\Iria\labD\VMs"
 $ISO = "$DIR\ubuntu-26.04.1-live-server-amd64.iso"
 

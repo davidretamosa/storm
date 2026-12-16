@@ -1,16 +1,16 @@
 #!/bin/sh
-# Carga en el laboratorio el plan .jmx entregado por 2-processing (el grupo de IA) para
-# inyectarlo contra la app de PC A (la bankapp, ../pc-a).
-# Uso, en pcb desde lab-distribuido/cluster-bc:  ./cargar-plan.sh <fichero.jmx>
-# Después: ./lanzar-prueba.sh <escenario> externo [--workers N]
+# Loads into the lab the .jmx plan delivered by 2-processing (the AI group) to
+# inject it against the PC A app (the bankapp, ../pc-a).
+# Usage, on pcb from lab-distribuido/cluster-bc:  ./cargar-plan.sh <file.jmx>
+# Then: ./lanzar-prueba.sh <scenario> externo [--workers N]
 #
-# El plan debe apuntar a la app con ${__P(host,...)} y ${__P(port,...)} (como los que genera
-# 2-processing): el laboratorio le pasa host=192.168.10.1 y port=30081 (PC A). Si no envía métricas a InfluxDB, se le
-# añade el Backend Listener al ejecutarlo (ver ejecutar-y-evaluar.sh).
+# The plan must point to the app with ${__P(host,...)} and ${__P(port,...)} (like the ones
+# 2-processing generates): the lab passes it host=192.168.10.1 and port=30081 (PC A). If it does not send metrics to InfluxDB,
+# the Backend Listener is added when it runs (see ejecutar-y-evaluar.sh).
 set -e
 PLAN="${1:?Usage: ./cargar-plan.sh <file.jmx>}"
 [ -s "$PLAN" ] || { echo "File '$PLAN' does not exist"; exit 1; }
-# Ruta absoluta antes del cd, para poder llamar al script desde cualquier carpeta
+# Absolute path before the cd, so the script can be called from any folder
 PLAN="$(cd "$(dirname "$PLAN")" && pwd)/$(basename "$PLAN")"
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1

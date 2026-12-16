@@ -1,12 +1,12 @@
-# Workers de JMeter para las pruebas distribuidas.
+# JMeter workers for distributed tests.
 #
-# Un worker es un JMeter en modo servidor (jmeter-server): no hace nada hasta que el master
-# (el Job de jmeter-job.yaml) le envía el plan; entonces genera su parte de la carga contra
-# la app y le devuelve los resultados. Cada worker manda también sus métricas a InfluxDB,
-# así que Grafana muestra la carga de todos juntos.
+# A worker is a JMeter in server mode (jmeter-server): it does nothing until the master
+# (the jmeter-job.yaml Job) sends it the plan; then it generates its part of the load against
+# the app and sends the results back. Each worker also sends its metrics to InfluxDB,
+# so Grafana shows the load of all of them together.
 #
-# Kubernetes mantiene siempre el número de workers pedido (réplicas): si uno se cae, crea
-# otro. Por defecto hay 0 (no gastan nada); lanzar-prueba.sh los sube con --workers N:
+# Kubernetes always keeps the requested number of workers (replicas): if one goes down, it creates
+# another. By default there are 0 (they use nothing); lanzar-prueba.sh scales them up with --workers N:
 #   kubectl -n lab-jmeter scale deploy jmeter-worker --replicas=3
 apiVersion: apps/v1
 kind: Deployment
@@ -23,8 +23,8 @@ spec:
       labels:
         app: jmeter-worker
     spec:
-      # En un clúster de varios nodos, cada worker en un nodo distinto si se puede (la carga sale
-      # de máquinas diferentes). Con un solo nodo (Docker Desktop) se colocan igualmente.
+      # In a multi-node cluster, each worker on a different node if possible (the load comes
+      # from different machines). With a single node (Docker Desktop) they are placed anyway.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -34,26 +34,26 @@ spec:
               app: jmeter-worker
       containers:
         - name: jmeter-worker
-          image: lab-jmeter:latest      # la misma imagen que el master
+          image: lab-jmeter:latest      # the same image as the master
           imagePullPolicy: Never
           env:
-            # IP del pod: el worker la anuncia para que el master sepa dónde contestarle
-            # (con los 3 PCs era la IP de cada PC: -Djava.rmi.server.hostname)
+            # Pod IP: the worker announces it so the master knows where to answer it
+            # (with the 3 PCs it was each PC's IP: -Djava.rmi.server.hostname)
             - name: POD_IP
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
             - name: HEAP
               value: "-Xms512m -Xmx1g -XX:MaxMetaspaceSize=256m"
-          # Puertos fijos (los mismos que en la prueba con 3 PCs):
-          #   1099   donde el master encuentra al worker
-          #   50000  por donde el worker recibe el plan y las órdenes
-          # Sin SSL en RMI: dentro del clúster no hace falta y evita generar certificados.
+          # Fixed ports (the same as in the test with 3 PCs):
+          #   1099   where the master finds the worker
+          #   50000  where the worker receives the plan and the commands
+          # No SSL in RMI: inside the cluster it is not needed and it avoids generating certificates.
           command: ["sh", "-c", "exec jmeter-server -Djava.rmi.server.hostname=$POD_IP -Dserver_port=1099 -Jserver.rmi.localport=50000 -Jserver.rmi.ssl.disable=true"]
           ports:
             - containerPort: 1099
             - containerPort: 50000
-          # Kubernetes solo da el worker por listo cuando ya escucha en el 1099
+          # Kubernetes only marks the worker as ready once it listens on 1099
           readinessProbe:
             tcpSocket:
               port: 1099
@@ -66,8 +66,8 @@ spec:
             limits:
               memory: 1536Mi
 ---
-# Service "headless" (sin IP propia): no reparte tráfico, solo sirve para que el nombre
-# jmeter-worker devuelva las IPs de todos los workers vivos.
+# "Headless" Service (no IP of its own): it does not balance traffic, it only makes the name
+# jmeter-worker return the IPs of all the live workers.
 apiVersion: v1
 kind: Service
 metadata:

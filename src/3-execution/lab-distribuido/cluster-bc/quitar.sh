@@ -1,5 +1,5 @@
 #!/bin/sh
-# Borra el clúster 1 del lab distribuido, discos incluidos: se pierden los datos de InfluxDB
-# y los resultados guardados en el clúster (no los copiados en resultados/).
-# Uso, en pcb desde lab-distribuido/cluster-bc:  ./quitar.sh
+# Deletes cluster 1 of the distributed lab, volumes included: the InfluxDB data and the
+# results stored in the cluster are lost (not the ones copied to resultados/).
+# Usage, on pcb from lab-distribuido/cluster-bc:  ./quitar.sh
 kubectl delete namespace lab-jmeter --ignore-not-found
