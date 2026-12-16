@@ -1,13 +1,13 @@
 # Synthetic Traffic Generation Engine
 
-Proyecto de PAE en colaboración con ITNow.
+PAE project in collaboration with ITNow.
 
-## Estructura del Repositorio
-* `src/1-input/`: Aplicación de referencia Java (.jar) y generador de logs sintéticos.
-* `src/2-processing/`: Motor orquestador en Python (Parsing de .jar, logs y generación del .jmx).
-* `src/3-execution/`: Configuración de infraestructura (Dockerfiles y manifiestos de Kubernetes).
+## Repository Structure
+* `src/1-input/`: Reference Java application (.jar) and synthetic log generator.
+* `src/2-processing/`: Python orchestration engine (parsing of the .jar and logs, and generation of the .jmx).
+* `src/3-execution/`: Infrastructure configuration (Dockerfiles and Kubernetes manifests).
 
-## Requisitos
+## Requirements
 * Python 3.10+
 * JDK 17+ / Maven
-* Docker y Kubernetes (Minikube / Kind)
+* Docker and Kubernetes (Minikube / Kind)

@@ -26,7 +26,7 @@ def test_path_params_several_and_frequency():
 
 
 def test_path_params_ignore_query_string():
-    # En los logs de la app del banco: /api/accounts/1/transactions?page=0&size=10
+    # In the bank app logs: /api/accounts/1/transactions?page=0&size=10
     df = requests(("GET", "/api/accounts/{id}/transactions", "/api/accounts/1/transactions?page=0&size=10", None))
     assert build_path_params(df) == {"GET /api/accounts/{id}/transactions": {"id": [["1", 1.0]]}}
 
@@ -40,7 +40,7 @@ def test_body_models_numbers_ids_and_choices():
     )
     model = build_body_models(df)["POST /api/transfers"]
     assert model["amount"] == {"type": "number", "min": 10.5, "max": 99, "decimals": 2, "presence": 1.0}
-    # Los ids se eligen entre los vistos, no de un rango
+    # The ids are picked among the ones seen, not from a range
     assert model["fromAccountId"]["type"] == "choice"
     assert model["fromAccountId"]["values"] == [[1, pytest.approx(2 / 3)], [2, pytest.approx(1 / 3)]]
     assert model["concept"] == {"type": "choice", "values": [["a", 1.0]], "presence": pytest.approx(2 / 3)}
@@ -53,9 +53,45 @@ def test_body_models_skip_unsafe_and_nested_values():
     )
     model = build_body_models(df)["POST /api/x"]
     assert model["meta"]["values"] == [[{"k": [1, 2]}, 1.0]]
-    # JMeter sustituiría ${...}: ese valor no se incrusta
+    # JMeter would replace ${...}: that value is not embedded
     assert model["name"]["values"] == [["ok", 1.0]]
 
 
 def test_no_bodies():
     assert build_body_models(requests(("GET", "/a", "/a", None))) == {}
+
+def test_build_query_params():
+    from traffic_model.payloads import build_query_params
+    import pandas as pd
+
+    df = pd.DataFrame({
+        "method": ["GET"] * 4,
+        "endpoint": ["/api/products"] * 4,
+        "query": [None, None, None, "page=0&size=5"],
+    })
+
+    assert build_query_params(df) == {
+        "GET /api/products": [
+            ["", 0.75],
+            ["page=0&size=5", 0.25],
+        ]
+    }
+
+
+def test_build_query_params_without_queries():
+    from traffic_model.payloads import build_query_params
+    import pandas as pd
+
+    df = pd.DataFrame({
+        "method": ["GET"],
+        "endpoint": ["/api/products"],
+        "query": [None],
+    })
+
+    assert build_query_params(df) == {}
+
+
+def test_build_query_params_without_logs():
+    from traffic_model.payloads import build_query_params
+
+    assert build_query_params(None) == {}

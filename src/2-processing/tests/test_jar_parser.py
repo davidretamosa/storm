@@ -5,7 +5,7 @@ import pandas as pd
 from jar_parser.class_file import descriptor_to_type, method_parameter_types
 from jar_parser.parser import compare_with_logs, join_paths, parse_jar
 
-# .jar de PRUEBA (samples/demo_app): copia la API de la app del banco + un DELETE que no sale en los logs
+# TEST .jar (samples/demo_app): copies the API of the bank app + a DELETE that does not appear in the logs
 DEMO_JAR = "samples/demo-bankapp.jar"
 
 
@@ -19,7 +19,7 @@ def find(endpoints, method, endpoint):
 def test_finds_all_endpoints_of_demo_jar():
     endpoints = parse_jar(DEMO_JAR)
     assert len(endpoints) == 12
-    # @RequestMapping(method = RequestMethod.GET) también cuenta
+    # @RequestMapping(method = RequestMethod.GET) also counts
     assert find(endpoints, "GET", "/api/users")["handler"] == "list"
     assert find(endpoints, "DELETE", "/api/accounts/{id}")["controller"] == "com.pae.bankapp.controller.AccountController"
 
@@ -27,7 +27,9 @@ def test_finds_all_endpoints_of_demo_jar():
 def test_request_bodies_with_dto_fields():
     endpoints = parse_jar(DEMO_JAR)
     deposit = find(endpoints, "POST", "/api/accounts/{id}/deposit")
-    assert deposit["body"] == {"type": "com.pae.bankapp.dto.DepositRequest", "fields": {"amount": "BigDecimal"}}
+    assert deposit["body"]["type"] == "com.pae.bankapp.dto.DepositRequest"
+    assert deposit["body"]["fields"] == {"amount": "BigDecimal"}
+    assert deposit["body"]["schema"]["amount"]["type"] == "BigDecimal"
     transfer = find(endpoints, "POST", "/api/transfers")
     assert transfer["body"]["fields"] == {
         "fromAccountId": "Long", "toAccountId": "Long", "amount": "BigDecimal", "concept": "String",
@@ -36,7 +38,7 @@ def test_request_bodies_with_dto_fields():
 
 
 def test_plain_jar_without_boot_inf(tmp_path):
-    # Mismas clases pero en la raíz del .jar (un .jar normal, no de Spring Boot)
+    # Same classes but at the root of the .jar (a normal .jar, not a Spring Boot one)
     plain = tmp_path / "plain.jar"
     with zipfile.ZipFile(DEMO_JAR) as source, zipfile.ZipFile(plain, "w") as target:
         for name in source.namelist():

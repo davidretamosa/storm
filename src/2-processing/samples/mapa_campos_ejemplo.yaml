@@ -1,0 +1,30 @@
+# Example field map for --mapa-campos (log_parser/mapeo.py).
+#
+#   python main.py --logs mi_log.csv --mapa-campos samples/mapa_campos_ejemplo.yaml
+#
+# It says which column (CSV) or which field (JSON Lines) of the log each piece of data is. This example describes a CSV
+# with semicolons and these columns:
+#
+#   fecha;verbo;url;codigo;tiempo;sid;cliente;origen;navegador
+#   04/12/2026 10:00:01;GET;/api/accounts/3;200;0.012;s-1;7;10.0.0.5;Mozilla/5.0
+#
+# Required: timestamp, metodo and ruta. The rest, if the log does not carry them, are removed.
+
+formato: csv                            # csv | json
+separador: ";"                          # CSV only; if not given, it is detected
+
+timestamp: fecha                        # date and time of the request
+formato_timestamp: "%d/%m/%Y %H:%M:%S"  # strptime; without it: ISO 8601 or epoch (s, ms, us or ns)
+metodo: verbo                           # GET, POST...
+ruta: url                               # /api/accounts/3 (the ids become {id} in the endpoint)
+# endpoint: plantilla                   # if the log already carries /api/accounts/{id}
+
+estado: codigo                          # HTTP code
+duracion: tiempo                        # duration of the request
+unidad_duracion: s                      # ms | s | us (if not given, it is guessed)
+sesion: sid                             # session identifier
+usuario: cliente                        # user identifier
+ip: origen                              # client IP
+user_agent: navegador                   # User-Agent
+
+# In JSON Lines, a nested field is written with dots: metodo: request.method

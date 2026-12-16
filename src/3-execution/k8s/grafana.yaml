@@ -1,6 +1,6 @@
-# Grafana con datasources y dashboard creados desde ficheros.
-# Los ConfigMaps grafana-datasources y grafana-dashboards los crea desplegar.sh:
-# los datasources se reutilizan de lab-jmeter y el dashboard es grafana/lab-jmeter-k8s.json.
+# Grafana with datasources and dashboard created from files.
+# The grafana-datasources and grafana-dashboards ConfigMaps are created by desplegar.sh:
+# the datasources are reused from lab-jmeter and the dashboard is grafana/lab-jmeter-k8s.json.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

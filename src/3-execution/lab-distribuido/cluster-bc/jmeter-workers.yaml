@@ -1,0 +1,92 @@
+# JMeter workers for distributed tests.
+#
+# A worker is a JMeter in server mode (jmeter-server): it does nothing until the master
+# (the jmeter-job.yaml Job) sends it the plan; then it generates its part of the load against
+# the app and sends the results back. Each worker also sends its metrics to InfluxDB,
+# so Grafana shows the load of all of them together.
+#
+# Kubernetes always keeps the requested number of workers (replicas): if one goes down, it creates
+# another. By default there are 0 (they use nothing); lanzar-prueba.sh scales them up with --workers N:
+#   kubectl -n lab-jmeter scale deploy jmeter-worker --replicas=3
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jmeter-worker
+  namespace: lab-jmeter
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: jmeter-worker
+  template:
+    metadata:
+      labels:
+        app: jmeter-worker
+    spec:
+      # Distributed lab: the workers go on the worker node (pcc), not on the master's
+      nodeSelector:
+        rol: worker
+      # If there are several worker nodes, each worker on a different node if possible.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: jmeter-worker
+      containers:
+        - name: jmeter-worker
+          # The same image as the master. desplegar.sh sets ghcr.io/davidretamosa/storm-lab-jmeter:<ETIQUETA>
+          image: __IMAGEN_JMETER__
+          imagePullPolicy: IfNotPresent
+          env:
+            # Pod IP: the worker announces it so the master knows where to answer it
+            # (with the 3 PCs it was each PC's IP: -Djava.rmi.server.hostname)
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # Worker Java memory and pod resources: set by desplegar.sh
+            # (--worker-ram / --worker-cpu; without options, 1 GiB of heap and at most 1.5 GiB for the pod)
+            - name: HEAP
+              value: "__HEAP__"
+          # Fixed ports (the same as in the test with 3 PCs):
+          #   1099   where the master finds the worker
+          #   50000  where the worker receives the plan and the commands
+          # No SSL in RMI: inside the cluster it is not needed and it avoids generating certificates.
+          command: ["sh", "-c", "exec jmeter-server -Djava.rmi.server.hostname=$POD_IP -Dserver_port=1099 -Jserver.rmi.localport=50000 -Jserver.rmi.ssl.disable=true"]
+          ports:
+            - containerPort: 1099
+            - containerPort: 50000
+          # Kubernetes only marks the worker as ready once it listens on 1099
+          readinessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 5
+            periodSeconds: 3
+          # requests: what Kubernetes reserves on the node (the pod only goes to a node with that free)
+          # limits: the most it can use (with --worker-cpu, the CPU is also limited)
+          resources:
+            requests:
+              cpu: __CPU_RESERVA__
+              memory: __RAM_RESERVA__
+            limits:
+              memory: __RAM_LIMITE__
+              cpu: __CPU_LIMITE__
+---
+# "Headless" Service (no IP of its own): it does not balance traffic, it only makes the name
+# jmeter-worker return the IPs of all the live workers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: jmeter-worker
+  namespace: lab-jmeter
+spec:
+  clusterIP: None
+  selector:
+    app: jmeter-worker
+  ports:
+    - name: rmi
+      port: 1099
+    - name: rmi-datos
+      port: 50000

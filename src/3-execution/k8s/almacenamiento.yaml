@@ -1,5 +1,5 @@
-# Discos persistentes del laboratorio: sobreviven a reinicios de pods y de Docker.
-# Se borran solo con ./quitar.sh (al borrar el namespace).
+# The lab's persistent volumes: they survive pod and Docker restarts.
+# They are only deleted with ./quitar.sh (when the namespace is deleted).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -22,8 +22,8 @@ spec:
     requests:
       storage: 2Gi
 ---
-# Resultados de cada prueba (informe HTML, .jtl, log y veredicto): los escribe el Job
-# de JMeter y lanzar-prueba.sh los copia al equipo en k8s/resultados/.
+# Results of each test (HTML report, .jtl, log and verdict): written by the JMeter
+# Job and copied to the machine by lanzar-prueba.sh into k8s/resultados/.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -35,8 +35,8 @@ spec:
     requests:
       storage: 5Gi
 ---
-# Pod auxiliar con el disco de resultados montado: kubectl cp no puede leer de un pod
-# ya terminado (el de JMeter), así que la copia se hace desde aquí.
+# Helper pod with the results volume mounted: kubectl cp cannot read from a pod
+# that has already finished (the JMeter one), so the copy is made from here.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

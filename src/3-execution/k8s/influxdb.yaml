@@ -1,5 +1,5 @@
-# InfluxDB 1.8: guarda las métricas que envía JMeter (plan.jmx -> influxdb:8086, db jmeter).
-# Los datos se guardan en el disco persistente influxdb-datos (almacenamiento.yaml).
+# InfluxDB 1.8: stores the metrics JMeter sends (plan.jmx -> influxdb:8086, db jmeter).
+# The data is stored on the influxdb-datos persistent volume (almacenamiento.yaml).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

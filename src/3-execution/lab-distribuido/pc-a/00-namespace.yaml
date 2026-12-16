@@ -1,0 +1,6 @@
+# The lab's own namespace: everything is deleted with
+#   kubectl delete namespace lab-jmeter
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-jmeter

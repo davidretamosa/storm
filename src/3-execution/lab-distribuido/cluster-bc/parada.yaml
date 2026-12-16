@@ -1,0 +1,134 @@
+# Stop service (the red button): a permanent pod that, when it receives POST /parar, stops the
+# JMeter test that is running (see parada/parada.py).
+#
+# Minimal permissions, only inside lab-jmeter. Note: pods/exec cannot be limited to a specific
+# pod because the JMeter pod changes its name on every test.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: parada
+  namespace: lab-jmeter
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: parada
+  namespace: lab-jmeter
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]  # find, inspect and force-delete the JMeter pod
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]          # shutdown.sh and stoptest.sh inside the pod
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["jmeter"]
+    verbs: ["get", "delete"]          # last resort: delete the Job
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["jmeter-worker"]
+    verbs: ["get", "patch"]           # shut down the workers
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: parada
+  namespace: lab-jmeter
+subjects:
+  - kind: ServiceAccount
+    name: parada
+    namespace: lab-jmeter
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: parada
+---
+# NodePort reachable from the lab network: http://192.168.10.2:30082
+# From inside the cluster: http://parada:8080/parar.
+apiVersion: v1
+kind: Service
+metadata:
+  name: parada
+  namespace: lab-jmeter
+spec:
+  type: NodePort
+  selector:
+    app: parada
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parada
+  namespace: lab-jmeter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: parada
+  template:
+    metadata:
+      labels:
+        app: parada
+    spec:
+      # Distributed lab: on the controller node (pcb), next to the JMeter master, InfluxDB and Grafana
+      nodeSelector:
+        rol: controller
+      serviceAccountName: parada
+      containers:
+        - name: parada
+          image: __IMAGEN_PARADA__        # desplegar.sh sets ghcr.io/davidretamosa/storm-parada:<ETIQUETA_PARADA>
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NS
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # Optional:
+            # - name: TOKEN                # requires "Authorization: Bearer <TOKEN>" on POST /parar
+            #   value: "change-this"
+            - name: CORS_ORIGEN
+              value: "http://192.168.10.2:30000"
+            # Metrics-based autostop (see parada/parada.py). Off by default; it can be
+            # turned on and changed without touching this file, right before launching the test:
+            #   curl -X POST 192.168.10.2:30082/autoparada -d '{"activa": true}'
+            # Prometheus is outside this cluster, on PC A (only for custom criteria, CRITERIOS_EXTRA)
+            - name: PROM_URL
+              value: "http://192.168.10.1:30090"
+            - name: AUTOPARADA
+              value: "0"
+            - name: AUTOPARADA_CRITERIOS     # name=threshold separated by commas
+              value: "errores_servidor=5,latencia_p95=1000"
+            # APP_SELECTOR (restarts / not-ready pods of the app) does not work here: the app is in
+            # another cluster (PC A) and this pod only sees the Kubernetes API of pcb/pcc.
+          # The code comes from parada/parada.py (ConfigMap parada-codigo, created by desplegar.sh)
+          # and replaces the image's: that way changes do not require rebuilding it
+          volumeMounts:
+            - name: codigo
+              mountPath: /app/parada.py
+              subPath: parada.py
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi                   # the watcher reads JMeter's .jtl
+      volumes:
+        - name: codigo
+          configMap:
+            name: parada-codigo

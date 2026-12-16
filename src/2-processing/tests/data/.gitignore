@@ -1,0 +1,2 @@
+# The root .gitignore ignores *.jar; the test .jar of the realistic bodies is versioned
+!bodies_fixture.jar

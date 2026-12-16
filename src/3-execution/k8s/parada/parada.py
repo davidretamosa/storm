@@ -1,81 +1,81 @@
-"""Servicio de parada (el botón rojo) + autoparada por métricas.
+"""Stop service (the red button) + metrics-based autostop.
 
-Recibe POST /parar y detiene la prueba de JMeter que esté en marcha en el namespace.
-La parada sube de nivel hasta que la prueba termina:
+Receives POST /parar (stop) and stops the JMeter test running in the namespace.
+The stop escalates level by level until the test ends:
 
-  0. abortada.txt  deja la nota que lee ejecutar-y-evaluar.sh (veredicto ABORTADA)
-  1. shutdown.sh   parada ordenada: las muestras en curso acaban y se genera el informe
-  2. stoptest.sh   parada inmediata, si la ordenada no termina a tiempo
-  3. borrar el Job último recurso: puede dejar sin generar el informe HTML
+  0. abortada.txt  leaves the note ejecutar-y-evaluar.sh reads (verdict ABORTED)
+  1. shutdown.sh   graceful stop: in-flight samples finish and the report is generated
+  2. stoptest.sh   immediate stop, if the graceful one does not finish in time
+  3. delete the Job last resort: the HTML report may not get generated
 
-AUTOPARADA: un vigilante (hilo en segundo plano) mide la prueba cada pocos segundos y, si
-algún criterio activo se incumple de forma sostenida, dispara esa misma escalera con un
-motivo que empieza por "auto" (así se distingue en /estado y en el veredicto).
-Viene DESACTIVADA por defecto: sin AUTOPARADA=1 el servicio se comporta como antes.
+AUTOSTOP (autoparada): a watcher (background thread) measures the test every few seconds and, if
+an active criterion is breached in a sustained way, it triggers that same escalation with a
+reason that starts with "auto" (that is how it is told apart in /estado and in the verdict).
+It comes DISABLED by default: without AUTOPARADA=1 the service behaves as before.
 
-De dónde salen las medidas:
-  InfluxDB (base jmeter)  throughput, latencias (media, p95, p99) y % de peticiones fallidas:
-                          lo mismo que enseña Grafana (lo escribe el Backend Listener de JMeter)
-  resultados.jtl          % de errores del servidor (5xx o sin respuesta), leído del pod de JMeter.
-                          Influx no guarda el código HTTP, y sin él no se pueden separar los
-                          5xx de los rechazos 4xx, que no cuentan para el veredicto
-  API de Kubernetes       reinicios y estado de los pods de la app que se prueba
-  Prometheus              solo para criterios propios (CRITERIOS_EXTRA)
+Where the measurements come from:
+  InfluxDB (jmeter db)    throughput, latencies (mean, p95, p99) and % of failed requests:
+                          the same as Grafana shows (written by JMeter's Backend Listener)
+  resultados.jtl          % of server errors (5xx or no response), read from the JMeter pod.
+                          Influx does not store the HTTP code, and without it the 5xx cannot be
+                          told apart from the 4xx rejects, which do not count for the verdict
+  Kubernetes API          restarts and status of the pods of the app under test
+  Prometheus              only for custom criteria (CRITERIOS_EXTRA)
 
-Criterios disponibles (se elige cuáles y con qué umbral):
-  errores_servidor   % de errores del servidor: 5xx o sin respuesta, como el veredicto  [5 %]
-  errores_5xx        % solo de respuestas 5xx                                          [5 %]
-  errores_no_http    % de timeouts y errores de conexión (sin código HTTP)             [5 %]
-  errores_total      % de peticiones fallidas según JMeter; puede incluir los 4xx      [20 %]
-  latencia_p95       latencia percentil 95, en ms                                      [1000]
-  latencia_p99       latencia percentil 99, en ms                                      [3000]
-  latencia_media     latencia media, en ms                                             [500]
-  caida_throughput   rps actuales como % del pico alcanzado; para si baja de ese %     [50 %]
-  duracion_max       segundos máximos de prueba                                        [3600]
-  reinicios_pods     reinicios de contenedor de la app probada durante la prueba       [0]
-  pods_no_listos     pods de la app probada que no están Ready                         [0]
-  (los dos últimos solo existen si se define APP_SELECTOR)
-  + los que definas tú con CRITERIOS_EXTRA (consulta PromQL o InfluxQL).
+Available criteria (you choose which ones and with what threshold):
+  errores_servidor   % of server errors: 5xx or no response, like the verdict           [5 %]
+  errores_5xx        % of 5xx responses only                                            [5 %]
+  errores_no_http    % of timeouts and connection errors (no HTTP code)                 [5 %]
+  errores_total      % of failed requests according to JMeter; may include the 4xx      [20 %]
+  latencia_p95       95th percentile latency, in ms                                     [1000]
+  latencia_p99       99th percentile latency, in ms                                     [3000]
+  latencia_media     mean latency, in ms                                                [500]
+  caida_throughput   current rps as % of the peak reached; stops if it drops below that % [50 %]
+  duracion_max       maximum test seconds                                               [3600]
+  reinicios_pods     container restarts of the app under test during the test           [0]
+  pods_no_listos     pods of the app under test that are not Ready                      [0]
+  (the last two only exist if APP_SELECTOR is defined)
+  + the ones you define with CRITERIOS_EXTRA (PromQL or InfluxQL query).
 
 Endpoints:
-  POST /parar       inicia la parada y responde enseguida (202); la escalera sigue en segundo plano.
-                    Motivo opcional: ?motivo=...  o cuerpo JSON {"motivo": "..."}
-  POST /parar-fuerte  marca la prueba como abortada, borra el Job y fuerza el borrado del pod.
-                      No espera a shutdown.sh; puede perderse el informe HTML final.
-  GET  /estado      en qué punto va la parada y si hay una prueba en marcha (incluye autoparada)
-  GET  /autoparada  configuración actual, últimos valores medidos y criterios disponibles
-  POST /autoparada  cambia la configuración en caliente (por ejemplo, justo antes de lanzar):
+  POST /parar       starts the stop and answers right away (202); the escalation continues in the background.
+                    Optional reason: ?motivo=...  or JSON body {"motivo": "..."}
+  POST /parar-fuerte  marks the test as aborted, deletes the Job and force-deletes the pod.
+                      It does not wait for shutdown.sh; the final HTML report may be lost.
+  GET  /estado      where the stop is and whether a test is running (includes autostop)
+  GET  /autoparada  current configuration, latest measured values and available criteria
+  POST /autoparada  changes the configuration on the fly (for example, right before launching):
                     {"activa": true, "gracia": 60, "sostenido": 30,
                      "criterios": {"errores_servidor": 5, "latencia_p95": 800}}
-                    "criterios" REEMPLAZA los activos; un umbral null usa el de por defecto.
-  GET  /healthz     sonda de Kubernetes
+                    "criterios" REPLACES the active ones; a null threshold uses the default.
+  GET  /healthz     Kubernetes probe
 
-Variables de entorno (todas opcionales):
-  NS               namespace de la prueba (en Kubernetes se rellena solo)       [lab-jmeter]
-  ESPERA_SHUTDOWN  segundos que se espera tras shutdown.sh antes de subir de nivel [45]
-  ESPERA_STOPTEST  segundos que se espera tras stoptest.sh antes de borrar el Job  [20]
-  TOKEN            si se define, POST /parar y POST /autoparada exigen "Authorization: Bearer <TOKEN>"
-  CORS_ORIGEN      origen(es) de Grafana, separados por comas, si el botón llama desde el navegador
+Environment variables (all optional):
+  NS               namespace of the test (filled in automatically in Kubernetes) [lab-jmeter]
+  ESPERA_SHUTDOWN  seconds to wait after shutdown.sh before escalating            [45]
+  ESPERA_STOPTEST  seconds to wait after stoptest.sh before deleting the Job      [20]
+  TOKEN            if defined, POST /parar and POST /autoparada require "Authorization: Bearer <TOKEN>"
+  CORS_ORIGEN      Grafana origin(s), comma-separated, if the button calls from the browser
 
-  AUTOPARADA              1 para activar la autoparada                           [0]
-  AUTOPARADA_CRITERIOS    "nombre=umbral,nombre=umbral" (umbral opcional)        [errores_servidor,latencia_p95]
-  AUTOPARADA_GRACIA       segundos iniciales sin evaluar (arranque / rampa)      [60]
-  AUTOPARADA_SOSTENIDO    segundos seguidos incumpliendo antes de parar          [30]
-  AUTOPARADA_INTERVALO    cada cuántos segundos se mide                          [5]
-  AUTOPARADA_VENTANA      segundos hacia atrás que abarca cada medida            [30]
-  MIN_RPS                 por debajo de este tráfico los % de Influx no se evalúan [1]
-  MIN_MUESTRAS            mínimo de peticiones en la ventana para evaluar los % del .jtl [30]
-  INFLUX_URL / INFLUX_DB  InfluxDB de las métricas de JMeter                     [http://influxdb:8086 / jmeter]
-  JTL                     ruta del .jtl dentro del pod de JMeter                 [$RESULTADOS/resultados.jtl]
-  JTL_LINEAS              cuántas líneas finales del .jtl se leen en cada medida [10000]
-  APP_NS / APP_SELECTOR   dónde están los pods de la app probada (p. ej. app=objetivo)
-  PROM_URL                Prometheus, solo para criterios propios                [http://prometheus:9090]
+  AUTOPARADA              1 to enable autostop                                   [0]
+  AUTOPARADA_CRITERIOS    "name=threshold,name=threshold" (threshold optional)   [errores_servidor,latencia_p95]
+  AUTOPARADA_GRACIA       initial seconds without evaluating (startup / ramp-up) [60]
+  AUTOPARADA_SOSTENIDO    consecutive seconds in breach before stopping          [30]
+  AUTOPARADA_INTERVALO    how often (seconds) it measures                        [5]
+  AUTOPARADA_VENTANA      seconds back that each measurement covers              [30]
+  MIN_RPS                 below this traffic the Influx % are not evaluated       [1]
+  MIN_MUESTRAS            minimum requests in the window to evaluate the .jtl %  [30]
+  INFLUX_URL / INFLUX_DB  InfluxDB with the JMeter metrics                       [http://influxdb:8086 / jmeter]
+  JTL                     path of the .jtl inside the JMeter pod                 [$RESULTADOS/resultados.jtl]
+  JTL_LINEAS              how many trailing lines of the .jtl are read each time [10000]
+  APP_NS / APP_SELECTOR   where the pods of the app under test are (e.g. app=objetivo)
+  PROM_URL                Prometheus, only for custom criteria                   [http://prometheus:9090]
   CRITERIOS_EXTRA         JSON: {"cpu_app": {"query": "...", "fuente": "prometheus", "op": ">",
-                                              "umbral": 90, "desc": "CPU de la app", "unidad": "%"}}
-                          ("fuente": "prometheus" por defecto, o "influx"; la consulta debe
-                          devolver un solo valor)
+                                              "umbral": 90, "desc": "app CPU", "unidad": "%"}}
+                          ("fuente": "prometheus" by default, or "influx"; the query must
+                          return a single value)
 
-En local (con tu kubeconfig):  pip install kubernetes  y  python parada.py
+Locally (with your kubeconfig):  pip install kubernetes  and  python parada.py
 """
 import copy
 import csv
@@ -96,10 +96,10 @@ from kubernetes.client.rest import ApiException
 from kubernetes.stream import stream
 
 NS = os.environ.get("NS", "lab-jmeter")
-ETIQUETA_POD = os.environ.get("ETIQUETA_POD", "app=jmeter")    # el pod master (el del Job)
+ETIQUETA_POD = os.environ.get("ETIQUETA_POD", "app=jmeter")    # the master pod (the Job's)
 CONTENEDOR = os.environ.get("CONTENEDOR", "jmeter")
 JOB = os.environ.get("JOB", "jmeter")
-WORKERS = os.environ.get("WORKERS", "jmeter-worker")            # Deployment de los workers
+WORKERS = os.environ.get("WORKERS", "jmeter-worker")            # workers Deployment
 JMETER_BIN = os.environ.get("JMETER_BIN", "/opt/jmeter/bin")
 ESPERA_SHUTDOWN = int(os.environ.get("ESPERA_SHUTDOWN", "45"))
 ESPERA_STOPTEST = int(os.environ.get("ESPERA_STOPTEST", "20"))
@@ -108,28 +108,28 @@ TOKEN = os.environ.get("TOKEN", "")
 CORS_ORIGENES = {
     origen.strip() for origen in os.environ.get("CORS_ORIGEN", "").split(",") if origen.strip()
 }
-MOTIVO_DEFECTO = "botón rojo"
+MOTIVO_DEFECTO = "red button"
 
-# --- autoparada
+# --- autostop
 INFLUX_URL = os.environ.get("INFLUX_URL", "http://influxdb:8086")
 INFLUX_DB = os.environ.get("INFLUX_DB", "jmeter")
 PROM_URL = os.environ.get("PROM_URL", "http://prometheus:9090")
-JTL = os.environ.get("JTL", "$RESULTADOS/resultados.jtl")      # dentro del pod de JMeter
+JTL = os.environ.get("JTL", "$RESULTADOS/resultados.jtl")      # inside the JMeter pod
 JTL_LINEAS = int(os.environ.get("JTL_LINEAS", "10000"))
 VENTANA = int(os.environ.get("AUTOPARADA_VENTANA", "30"))
 INTERVALO = float(os.environ.get("AUTOPARADA_INTERVALO", "5"))
 MIN_RPS = float(os.environ.get("MIN_RPS", "1"))
 MIN_MUESTRAS = int(os.environ.get("MIN_MUESTRAS", "30"))
 APP_NS = os.environ.get("APP_NS", NS)
-APP_SELECTOR = os.environ.get("APP_SELECTOR", "")               # p. ej. app=objetivo
+APP_SELECTOR = os.environ.get("APP_SELECTOR", "")               # e.g. app=objetivo
 
 try:
-    config.load_incluster_config()      # dentro del clúster
+    config.load_incluster_config()      # inside the cluster
 except config.ConfigException:
-    config.load_kube_config()           # en local
+    config.load_kube_config()           # locally
 v1 = client.CoreV1Api()
-# stream() sustituye temporalmente el método de petición del cliente que se le pasa: se usa
-# uno aparte para que no afecte a las consultas que hacen a la vez otros hilos
+# stream() temporarily replaces the request method of the client it is given: a separate
+# one is used so it does not affect the queries other threads make at the same time
 v1_exec = client.CoreV1Api(client.ApiClient())
 batch = client.BatchV1Api()
 apps = client.AppsV1Api()
@@ -149,7 +149,7 @@ def log(**campos):
 # ---------------------------------------------------------------- Kubernetes
 
 def pod_en_marcha():
-    """Nombre del pod master de JMeter si está corriendo; None si no hay ninguno."""
+    """Name of the JMeter master pod if it is running; None if there is none."""
     for p in v1.list_namespaced_pod(NS, label_selector=ETIQUETA_POD).items:
         if p.status.phase == "Running" and p.metadata.deletion_timestamp is None:
             return p.metadata.name
@@ -157,7 +157,7 @@ def pod_en_marcha():
 
 
 def job_activo():
-    """True si el Job existe y tiene pods activos (por ejemplo, aún arrancando)."""
+    """True if the Job exists and has active pods (for example, still starting)."""
     try:
         return (batch.read_namespaced_job(JOB, NS).status.active or 0) > 0
     except ApiException as e:
@@ -167,7 +167,7 @@ def job_activo():
 
 
 def termino(pod):
-    """True cuando el pod ya no está en marcha (terminó o ya no existe)."""
+    """True when the pod is no longer running (it finished or no longer exists)."""
     try:
         recurso = v1.read_namespaced_pod(pod, NS)
         return (recurso.metadata.deletion_timestamp is not None
@@ -188,8 +188,8 @@ def esperar_fin(pod, segundos):
 
 
 def intentar(pod, comando):
-    """Ejecuta un comando dentro del pod. Si falla (p. ej. el pod acaba de terminar) lo anota
-    y sigue: lo que importa es si la prueba termina, y eso lo comprueba esperar_fin()."""
+    """Runs a command inside the pod. If it fails (e.g. the pod has just finished) it logs it
+    and carries on: what matters is whether the test ends, and esperar_fin() checks that."""
     try:
         return stream(v1_exec.connect_get_namespaced_pod_exec, pod, NS, container=CONTENEDOR,
                       command=comando, stderr=True, stdin=False, stdout=True, tty=False)
@@ -214,8 +214,8 @@ def matar_pod(pod):
 
 
 def apagar_workers():
-    """lanzar-prueba.sh los apaga al terminar, pero si el Job se borró a la fuerza o la prueba
-    se lanzó desde otro sitio podrían quedarse encendidos."""
+    """lanzar-prueba.sh shuts them down at the end, but if the Job was deleted by force or the test
+    was launched from somewhere else they could stay on."""
     try:
         apps.patch_namespaced_deployment_scale(WORKERS, NS, {"spec": {"replicas": 0}})
     except ApiException as e:
@@ -223,11 +223,11 @@ def apagar_workers():
             log(evento="workers_fallo", error=repr(e))
 
 
-# ---------------------------------------------------------------- la parada
+# ---------------------------------------------------------------- the stop
 
 def limpiar(motivo):
-    """El motivo acaba dentro de un sed (ejecutar-y-evaluar.sh): se quitan /, & y \\ y demás
-    símbolos que lo romperían, y se limita su longitud."""
+    """The reason ends up inside a sed (ejecutar-y-evaluar.sh): /, & and \\ and other
+    symbols that would break it are removed, and its length is limited."""
     motivo = re.sub(r"[^\w .,:;()-]", "", motivo or "").strip()[:60]
     return motivo or MOTIVO_DEFECTO
 
@@ -250,7 +250,7 @@ def escalera(motivo, fuerte=False, pod=None):
             if pod:
                 with lock:
                     parada["pod"] = pod
-                nivel(0, "marcando la prueba como abortada en segundo plano")
+                nivel(0, "marking the test as aborted in the background")
                 threading.Thread(
                     target=intentar,
                     args=(pod, ["sh", "-c", 'printf "%s\\n" "$0" > "$RESULTADOS/abortada.txt"', motivo]),
@@ -258,7 +258,7 @@ def escalera(motivo, fuerte=False, pod=None):
                     daemon=True,
                 ).start()
 
-            nivel(3, "borrando Job y pod y apagando workers")
+            nivel(3, "deleting Job and pod and shutting down workers")
             fallos = []
             try:
                 borrar_job()
@@ -278,36 +278,36 @@ def escalera(motivo, fuerte=False, pod=None):
                         log(evento="parada_fuerte_fallo", recurso=nombre, error=repr(e))
                         fallos.append(nombre)
             if fallos:
-                raise RuntimeError("falló la parada fuerte de: " + ", ".join(fallos))
-            final("terminada", "la prueba ha sido parada por la fuerza")
+                raise RuntimeError("emergency stop failed for: " + ", ".join(fallos))
+            final("terminada", "the test has been stopped by force")
             return
 
         if pod:
             with lock:
                 parada["pod"] = pod
-            nivel(0, "escribiendo abortada.txt")
+            nivel(0, "writing abortada.txt")
             intentar(pod, ["sh", "-c", 'printf "%s\\n" "$0" > "$RESULTADOS/abortada.txt"', motivo])
             if modo_fuerte():
                 return
-            nivel(1, "shutdown: parada ordenada")
+            nivel(1, "shutdown: graceful stop")
             intentar(pod, [f"{JMETER_BIN}/shutdown.sh"])
             if not esperar_fin(pod, ESPERA_SHUTDOWN):
                 if modo_fuerte():
                     return
-                nivel(2, "stoptest: parada inmediata")
+                nivel(2, "stoptest: immediate stop")
                 intentar(pod, [f"{JMETER_BIN}/stoptest.sh"])
                 if not esperar_fin(pod, ESPERA_STOPTEST):
                     if modo_fuerte():
                         return
-                    nivel(3, "borrando el Job")
+                    nivel(3, "deleting the Job")
                     borrar_job()
-        else:                                   # el pod aún no ha arrancado: no hay nada que parar
-            nivel(3, "el pod no está en marcha: borrando el Job")
+        else:                                   # the pod has not started yet: there is nothing to stop
+            nivel(3, "the pod is not running: deleting the Job")
             borrar_job()
         if modo_fuerte():
             return
         apagar_workers()
-        final("terminada", "la prueba ha terminado")
+        final("terminada", "the test has finished")
     except Exception as e:                      # noqa: BLE001
         log(evento="error", error=repr(e))
         final("fallida", repr(e))
@@ -320,21 +320,21 @@ def final(estado, detalle):
 
 
 def iniciar(motivo, fuerte=False):
-    """Arranca la parada. Devuelve (código HTTP, respuesta)."""
+    """Starts the stop. Returns (HTTP code, response)."""
     pod = pod_en_marcha()
     en_marcha = bool(pod or job_activo())
     with lock:
         if parada["estado"] == "parando":
             if not fuerte or parada.get("modo") == "fuerte":
                 return 202, dict(parada)
-            parada.update(modo="fuerte", motivo=motivo, detalle="iniciando parada fuerte")
+            parada.update(modo="fuerte", motivo=motivo, detalle="starting emergency stop")
         else:
             if not en_marcha:
-                return 409, {"estado": "sin_prueba", "detalle": "no hay ninguna prueba en marcha"}
+                return 409, {"estado": "sin_prueba", "detalle": "no test is running"}
             parada.clear()
             parada.update(estado="parando", nivel=0, motivo=motivo,
                           modo="fuerte" if fuerte else "ordenada",
-                          desde=ahora(), detalle="iniciando")
+                          desde=ahora(), detalle="starting")
         respuesta = dict(parada)
     log(evento="parar", motivo=motivo, modo="fuerte" if fuerte else "ordenada")
     threading.Thread(target=escalera, args=(motivo, fuerte, pod), daemon=True).start()
@@ -349,14 +349,14 @@ def estado():
     if prueba_en_marcha and info["estado"] != "parando":
         info = {
             "estado": "activa",
-            "detalle": "hay una prueba de JMeter en marcha",
+            "detalle": "a JMeter test is running",
             "prueba_en_marcha": True,
         }
     info["autoparada"] = vista_auto()
     return info
 
 
-# ---------------------------------------------------------------- autoparada: medidas
+# ---------------------------------------------------------------- autostop: measurements
 
 def pedir_json(url):
     with urllib.request.urlopen(url, timeout=5) as r:
@@ -364,7 +364,7 @@ def pedir_json(url):
 
 
 def consultar_prometheus(consulta_promql):
-    """Valor (float) de una consulta PromQL instantánea; None si no hay datos (o es NaN)."""
+    """Value (float) of an instant PromQL query; None if there is no data (or it is NaN)."""
     url = f"{PROM_URL}/api/v1/query?{urlencode({'query': consulta_promql})}"
     resultado = pedir_json(url)["data"]["result"]
     if not resultado:
@@ -374,7 +374,7 @@ def consultar_prometheus(consulta_promql):
 
 
 def consultar_influx(consulta_influxql):
-    """Filas [[tiempo_ms, valor, ...], ...] de una consulta InfluxQL; [] si no hay datos."""
+    """Rows [[time_ms, value, ...], ...] of an InfluxQL query; [] if there is no data."""
     url = f"{INFLUX_URL}/query?{urlencode({'db': INFLUX_DB, 'q': consulta_influxql, 'epoch': 'ms'})}"
     resultado = pedir_json(url)["results"][0]
     if "error" in resultado:
@@ -391,8 +391,8 @@ def influx_escalar(consulta_influxql):
 
 
 def donde(statut="all"):
-    """Filtro del Backend Listener de JMeter: la fila agregada de todas las operaciones
-    (transaction = all), con o sin errores (statut = all | ok | ko), en la ventana."""
+    """JMeter Backend Listener filter: the aggregated row of all operations
+    (transaction = all), with or without errors (statut = all | ok | ko), in the window."""
     return ('"transaction" = \'all\' AND "statut" = \'' + statut
             + '\' AND time > now() - ' + str(VENTANA) + "s")
 
@@ -406,8 +406,8 @@ def influx_medida(funcion, campo):
 
 
 def medir_rps(ctx):
-    """Peticiones por segundo: el listener escribe un 'count' por intervalo; se suman todos
-    menos el primero y se dividen por el tiempo que separa el primero del último."""
+    """Requests per second: the listener writes one 'count' per interval; all of them are added
+    except the first and divided by the time between the first and the last."""
     filas = consultar_influx('SELECT "count" FROM "jmeter" WHERE ' + donde())
     if len(filas) < 2:
         return None
@@ -425,29 +425,29 @@ def medir_errores_total(ctx):
     return 100.0 * errores / total
 
 
-# Columnas por defecto del .jtl de JMeter, por si el fichero no trae cabecera
+# Default columns of JMeter's .jtl, in case the file has no header
 COLUMNAS_JTL = ["timeStamp", "elapsed", "label", "responseCode", "responseMessage", "threadName",
                 "dataType", "success", "failureMessage", "bytes", "sentBytes", "grpThreads",
                 "allThreads", "URL", "Latency", "IdleTime", "Connect"]
 
 
 def leer_jtl(pod):
-    """Códigos de respuesta de las peticiones de los últimos VENTANA segundos del .jtl que
-    escribe JMeter en el pod. Si falla (no existe, no se puede leer) lanza una excepción."""
+    """Response codes of the requests in the last VENTANA seconds of the .jtl that
+    JMeter writes in the pod. If it fails (does not exist, cannot be read) it raises an exception."""
     orden = f'f="{JTL}"; head -n 1 "$f"; tail -n {JTL_LINEAS} "$f"'
     salida = stream(v1_exec.connect_get_namespaced_pod_exec, pod, NS, container=CONTENEDOR,
                     command=["sh", "-c", orden], stderr=False, stdin=False, stdout=True, tty=False)
     lineas = (salida or "").splitlines()
     if not lineas:
-        raise RuntimeError(f"no se pudo leer {JTL} en el pod {pod}")
+        raise RuntimeError(f"could not read {JTL} in pod {pod}")
     sep = "\t" if "\t" in lineas[0] else ","
     cabecera = next(csv.reader([lineas[0]], delimiter=sep))
     if "timeStamp" in cabecera:
         columnas, filas = cabecera, lineas[1:]
-    else:                                       # sin cabecera: columnas por defecto
+    else:                                       # no header: default columns
         columnas, filas = COLUMNAS_JTL, lineas
     if "timeStamp" not in columnas or "responseCode" not in columnas:
-        raise RuntimeError(f"el .jtl no tiene timeStamp y responseCode: {columnas}")
+        raise RuntimeError(f"the .jtl has no timeStamp and responseCode: {columnas}")
     i_ts, i_cod = columnas.index("timeStamp"), columnas.index("responseCode")
     desde = (time.time() - VENTANA) * 1000
     codigos = []
@@ -456,18 +456,18 @@ def leer_jtl(pod):
             if int(fila[i_ts]) >= desde:
                 codigos.append(fila[i_cod])
         except (ValueError, IndexError):
-            continue                            # cabecera repetida, última línea a medias...
+            continue                            # repeated header, half-written last line...
     return codigos
 
 
 def pct_jtl(tipo):
-    """% de peticiones de la ventana que son: '5xx', 'no_http' (sin código HTTP: timeout,
-    conexión rechazada...) o 'servidor' (las dos cosas, la definición del veredicto)."""
+    """% of requests in the window that are: '5xx', 'no_http' (no HTTP code: timeout,
+    connection refused...) or 'servidor' (both, the verdict's definition)."""
     def es_http(codigo):
         return re.fullmatch(r"\d{3}", codigo) is not None
 
     def medir(ctx):
-        if "jtl" not in ctx:                    # una sola lectura por ciclo, compartida
+        if "jtl" not in ctx:                    # a single read per cycle, shared
             ctx["jtl"] = medir_seguro("jtl", leer_jtl, ctx["pod"])
         codigos = ctx["jtl"]
         if codigos is None or len(codigos) < MIN_MUESTRAS:
@@ -483,7 +483,7 @@ def pct_jtl(tipo):
 
 
 def pods_app():
-    """Pods de la app que se está probando; None si no se ha configurado APP_SELECTOR."""
+    """Pods of the app under test; None if APP_SELECTOR has not been configured."""
     if not APP_SELECTOR:
         return None
     return v1.list_namespaced_pod(APP_NS, label_selector=APP_SELECTOR).items
@@ -500,7 +500,7 @@ def medir_reinicios(ctx):
     actual = total_reinicios()
     if actual is None or ctx.get("reinicios_base") is None:
         return None
-    return max(0, actual - ctx["reinicios_base"])    # solo los ocurridos durante la prueba
+    return max(0, actual - ctx["reinicios_base"])    # only the ones that happened during the test
 
 
 def medir_pods_no_listos(ctx):
@@ -515,8 +515,8 @@ def medir_pods_no_listos(ctx):
 
 
 def medir_caida(ctx):
-    """rps actuales como % del pico de la prueba. Ojo: una prueba con rampa de bajada
-    pensada a propósito también lo disparará; en ese caso no actives este criterio."""
+    """Current rps as % of the test's peak. Careful: a test with a deliberate ramp-down
+    will also trigger it; in that case do not enable this criterion."""
     if ctx.get("rps") is None or ctx["pico_rps"] < MIN_RPS:
         return None
     return 100.0 * ctx["rps"] / ctx["pico_rps"]
@@ -527,29 +527,29 @@ def medir_duracion(ctx):
 
 
 def criterio(desc, unidad, op, umbral, medir, trafico=False):
-    """op: '>' (para si el valor supera el umbral) o '<' (para si cae por debajo).
-    trafico=True: solo se evalúa si hay al menos MIN_RPS (un % con 2 peticiones no significa nada)."""
+    """op: '>' (stops if the value exceeds the threshold) or '<' (stops if it drops below).
+    trafico=True: only evaluated if there is at least MIN_RPS (a % with 2 requests means nothing)."""
     return {"desc": desc, "unidad": unidad, "op": op, "umbral": float(umbral),
             "medir": medir, "trafico": trafico}
 
 
 CATALOGO = {
-    "errores_servidor": criterio("% de errores del servidor: 5xx o sin respuesta (como el veredicto)",
+    "errores_servidor": criterio("% of server errors: 5xx or no response (like the verdict)",
                                  "%", ">", 5, pct_jtl("servidor")),
-    "errores_5xx": criterio("% de respuestas 5xx", "%", ">", 5, pct_jtl("5xx")),
-    "errores_no_http": criterio("% de timeouts y errores de conexión (sin código HTTP)",
+    "errores_5xx": criterio("% of 5xx responses", "%", ">", 5, pct_jtl("5xx")),
+    "errores_no_http": criterio("% of timeouts and connection errors (no HTTP code)",
                                 "%", ">", 5, pct_jtl("no_http")),
-    "errores_total": criterio("% de peticiones fallidas según JMeter (puede incluir los 4xx)",
+    "errores_total": criterio("% of failed requests according to JMeter (may include the 4xx)",
                               "%", ">", 20, medir_errores_total, True),
-    "latencia_p95": criterio("latencia p95", "ms", ">", 1000, influx_medida("mean", "pct95.0"), True),
-    "latencia_p99": criterio("latencia p99", "ms", ">", 3000, influx_medida("mean", "pct99.0"), True),
-    "latencia_media": criterio("latencia media", "ms", ">", 500, influx_medida("mean", "avg"), True),
-    "caida_throughput": criterio("rps actuales como % del pico", "%", "<", 50, medir_caida),
-    "duracion_max": criterio("duración máxima de la prueba", "s", ">", 3600, medir_duracion),
+    "latencia_p95": criterio("p95 latency", "ms", ">", 1000, influx_medida("mean", "pct95.0"), True),
+    "latencia_p99": criterio("p99 latency", "ms", ">", 3000, influx_medida("mean", "pct99.0"), True),
+    "latencia_media": criterio("mean latency", "ms", ">", 500, influx_medida("mean", "avg"), True),
+    "caida_throughput": criterio("current rps as % of the peak", "%", "<", 50, medir_caida),
+    "duracion_max": criterio("maximum test duration", "s", ">", 3600, medir_duracion),
 }
 if APP_SELECTOR:
-    CATALOGO["reinicios_pods"] = criterio("reinicios de la app probada", "", ">", 0, medir_reinicios)
-    CATALOGO["pods_no_listos"] = criterio("pods de la app probada no Ready", "", ">", 0, medir_pods_no_listos)
+    CATALOGO["reinicios_pods"] = criterio("restarts of the app under test", "", ">", 0, medir_reinicios)
+    CATALOGO["pods_no_listos"] = criterio("pods of the app under test not Ready", "", ">", 0, medir_pods_no_listos)
 
 
 def medida_extra(c):
@@ -566,11 +566,11 @@ except (ValueError, KeyError, AttributeError, TypeError) as _e:
     log(evento="criterios_extra_invalidos", error=repr(_e))
 
 
-# ---------------------------------------------------------------- autoparada: configuración
+# ---------------------------------------------------------------- autostop: configuration
 
 def parsear_criterios(texto):
     """'errores_5xx=5,latencia_p95=800,duracion_max' -> {'errores_5xx': 5.0, ...}
-    Sin '=umbral' se usa el umbral por defecto del criterio."""
+    Without '=threshold' the criterion's default threshold is used."""
     resultado = {}
     for trozo in (texto or "").split(","):
         if not trozo.strip():
@@ -603,14 +603,14 @@ def vista_auto():
 
 
 def catalogo_publico():
-    return {n: {"desc": c["desc"], "condicion": f'para si {c["op"]} umbral', "unidad": c["unidad"],
+    return {n: {"desc": c["desc"], "condicion": f'stops if {c["op"]} threshold', "unidad": c["unidad"],
                 "umbral_defecto": c["umbral"]} for n, c in CATALOGO.items()}
 
 
 def configurar_auto(datos):
-    """Cambia la configuración en caliente. Devuelve (código HTTP, respuesta)."""
+    """Changes the configuration on the fly. Returns (HTTP code, response)."""
     if not isinstance(datos, dict):
-        return 400, {"error": "el cuerpo debe ser un objeto JSON"}
+        return 400, {"error": "the body must be a JSON object"}
     nuevo = {}
     try:
         if "activa" in datos:
@@ -620,14 +620,14 @@ def configurar_auto(datos):
                 nuevo[campo] = max(0, int(datos[campo]))
         if "criterios" in datos:
             if not isinstance(datos["criterios"], dict):
-                raise ValueError("criterios debe ser un objeto {nombre: umbral}")
+                raise ValueError("criterios must be an object {name: threshold}")
             criterios = {}
             for nombre, umbral in datos["criterios"].items():
                 if nombre not in CATALOGO:
-                    raise ValueError(f"criterio desconocido: {nombre}")
+                    raise ValueError(f"unknown criterion: {nombre}")
                 criterios[nombre] = CATALOGO[nombre]["umbral"] if umbral is None else float(umbral)
                 if criterios[nombre] < 0:
-                    raise ValueError(f"umbral negativo en {nombre}")
+                    raise ValueError(f"negative threshold in {nombre}")
             nuevo["criterios"] = criterios
     except (ValueError, TypeError) as e:
         return 400, {"error": str(e), "criterios_disponibles": sorted(CATALOGO)}
@@ -637,14 +637,14 @@ def configurar_auto(datos):
     return 200, {**vista_auto(), "criterios_disponibles": catalogo_publico()}
 
 
-# ---------------------------------------------------------------- autoparada: vigilante
+# ---------------------------------------------------------------- autostop: watcher
 
 _fallando = set()
 
 
 def medir_seguro(clave, funcion, *args):
-    """Si la medida falla (Prometheus caído, etc.) devuelve None: un fallo de monitorización
-    NUNCA para la prueba. Solo se anota el fallo la primera vez, para no llenar el log."""
+    """If the measurement fails (Prometheus down, etc.) it returns None: a monitoring failure
+    NEVER stops the test. The failure is only logged the first time, so as not to flood the log."""
     try:
         valor = funcion(*args)
         _fallando.discard(clave)
@@ -662,8 +662,8 @@ def incumple(valor, op, umbral):
 
 def disparar(nombre, valor, umbral):
     c = CATALOGO[nombre]
-    # limpiar() quita < > % =, así que el motivo va con palabras
-    motivo = limpiar(f"auto {nombre} {valor:.1f} {'mayor' if c['op'] == '>' else 'menor'} que {umbral:g}")
+    # limpiar() removes < > % =, so the reason is written with words
+    motivo = limpiar(f"auto {nombre} {valor:.1f} {'above' if c['op'] == '>' else 'below'} {umbral:g}")
     codigo, _ = iniciar(motivo)
     with lock:
         auto_est["disparo"] = {"criterio": nombre, "valor": round(valor, 2), "umbral": umbral,
@@ -672,8 +672,8 @@ def disparar(nombre, valor, umbral):
 
 
 def vigilante():
-    ctx = None              # estado de la prueba en curso; None si no hay ninguna
-    seguidos = {}           # criterio -> segundos seguidos incumpliéndose
+    ctx = None              # state of the running test; None if there is none
+    seguidos = {}           # criterion -> consecutive seconds in breach
     while True:
         time.sleep(INTERVALO)
         try:
@@ -684,20 +684,20 @@ def vigilante():
                 with lock:
                     auto_est.update(valores={}, evaluado=None)
                 continue
-            if ctx is None:                     # empieza una prueba nueva
+            if ctx is None:                     # a new test starts
                 ctx = {"inicio": time.time(), "pico_rps": 0.0, "rps": None,
                        "reinicios_base": medir_seguro("reinicios_base", total_reinicios)}
                 with lock:
                     auto_est.update(valores={}, evaluado=None, disparo=None)
             ctx["pod"] = pod
-            ctx.pop("jtl", None)                # la lectura del .jtl se renueva en cada ciclo
+            ctx.pop("jtl", None)                # the .jtl read is renewed every cycle
             with lock:
                 cfg = copy.deepcopy(auto_cfg)
                 parando = parada.get("estado") == "parando"
             if not cfg["activa"] or parando or not cfg["criterios"]:
                 continue
             if time.time() - ctx["inicio"] < cfg["gracia"]:
-                continue                        # arranque y rampa: aún no se evalúa
+                continue                        # startup and ramp-up: not evaluated yet
 
             ctx["rps"] = medir_seguro("rps", medir_rps, ctx)
             if ctx["rps"] is not None:
@@ -725,7 +725,7 @@ def vigilante():
                     disparar(nombre, valores[nombre], cfg["criterios"][nombre])
                     seguidos.clear()
                     break
-        except Exception as e:                  # noqa: BLE001  el vigilante no puede morir
+        except Exception as e:                  # noqa: BLE001  the watcher must not die
             log(evento="vigilante_error", error=repr(e))
 
 
@@ -756,7 +756,7 @@ class Parada(BaseHTTPRequestHandler):
                                                 f"Bearer {TOKEN}")
 
     def leer_json(self):
-        """Cuerpo JSON como dict ({} si no hay cuerpo); None si no es un objeto JSON válido."""
+        """JSON body as a dict ({} if there is no body); None if it is not a valid JSON object."""
         largo = int(self.headers.get("Content-Length") or 0)
         if not largo:
             return {}
@@ -766,7 +766,7 @@ class Parada(BaseHTTPRequestHandler):
             return None
         return datos if isinstance(datos, dict) else None
 
-    def do_OPTIONS(self):                       # petición previa (preflight) del navegador
+    def do_OPTIONS(self):                       # browser preflight request
         self.send_response(204)
         self.cabeceras_cors()
         self.end_headers()
@@ -780,7 +780,7 @@ class Parada(BaseHTTPRequestHandler):
                 return self.responder(200, estado())
             if ruta == "/autoparada":
                 return self.responder(200, {**vista_auto(), "criterios_disponibles": catalogo_publico()})
-            self.responder(404, {"error": "no existe"})
+            self.responder(404, {"error": "not found"})
         except Exception as e:                  # noqa: BLE001
             self.responder(500, {"error": repr(e)})
 
@@ -788,9 +788,9 @@ class Parada(BaseHTTPRequestHandler):
         try:
             ruta, _, query = self.path.partition("?")
             if ruta not in ("/parar", "/parar-fuerte", "/autoparada"):
-                return self.responder(404, {"error": "no existe"})
+                return self.responder(404, {"error": "not found"})
             if not self.autorizado():
-                return self.responder(401, {"error": "falta el token"})
+                return self.responder(401, {"error": "token missing"})
             if ruta == "/autoparada":
                 codigo, respuesta = configurar_auto(self.leer_json())
                 return self.responder(codigo, respuesta)

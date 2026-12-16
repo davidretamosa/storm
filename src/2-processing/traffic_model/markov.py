@@ -1,64 +1,72 @@
-"""Cadena de Markov de la navegación: qué petición sigue a cuál dentro de una sesión.
 
-Ejemplo: si en los logs, después de "GET /api/accounts/{id}", 6 veces viene una
-transferencia y 4 veces se consultan los movimientos, la probabilidad de cada una
-es 0.6 y 0.4. JMeter usará esas probabilidades para decidir qué hace cada usuario.
+"""Markov chain of the navigation: which request follows which within a session.
 
-La función que usa main.py es build_markov_model(). Combina lo que se ve en los logs
-con lo que existe en el .jar (ver mix()). Las demás son piezas suyas
-(get_steps también la usa think_time.py).
+Example: if in the logs, after "GET /api/accounts/{id}", 6 times a transfer comes
+and 4 times the transactions are checked, the probability of each one
+is 0.6 and 0.4. JMeter will use those probabilities to decide what each user does.
+
+The function main.py uses is build_markov_model(). It combines what is seen in the logs
+with what exists in the .jar (see mix()). The others are its pieces
+(get_steps is also used by think_time.py).
 """
+
 import pandas as pd
 
-# Estado final: la sesión termina después de la petición actual
+# Final state: the session ends after the current request
 END = "END"
+# Estimated probability of ending a session without a sessionId
+DEFAULT_END_PROBABILITY = 0.1
 
 
 def get_steps(df):
-    """Tabla de peticiones con sesión, ordenada por tiempo, con dos columnas nuevas:
+    """Table of requests with a session, sorted by time, with two new columns:
 
-    - key:      nombre de la petición, p. ej. "GET /api/accounts/{id}"
-    - next_key: la siguiente petición de la MISMA sesión (vacía en la última)
+    - key: name of the request, e.g. "GET /api/accounts/{id}"
+    - next_key: the next request of the SAME session (empty in the last one).
     """
+
     if "session_id" not in df.columns or df["session_id"].isna().all():
         raise ValueError(
-            "Los logs no tienen el campo 'sessionId': sin él no se pueden reconstruir "
-            "las secuencias de navegación (ver README)."
+            "The logs do not have the 'sessionId' field: without it the navigation "
+            "sequences cannot be rebuilt (see README)."
         )
 
-    # Solo las peticiones con sesión, en orden de tiempo
+    # Only the requests with a session, in time order
     steps = df.dropna(subset=["session_id"])
     steps = steps.sort_values("timestamp", kind="stable").copy()
 
-    # "GET" + " " + "/api/accounts/{id}"
+    # Identifier of each HTTP request
     steps["key"] = steps["method"] + " " + steps["endpoint"]
 
-    # groupby("session_id"): cada sesión por separado
-    # shift(-1): el valor de la fila de abajo (la siguiente petición de esa sesión)
+    # Get the next request of each session
     steps["next_key"] = steps.groupby("session_id")["key"].shift(-1)
+
     return steps
 
 
 def table_to_dict(table):
-    """Tabla (filas = petición actual, columnas = siguiente) -> {actual: {siguiente: valor}},
-    sin los ceros."""
+    """Transition table -> {current: {next: value}}, without the zeros."""
+
     result = {}
+
     for source, row in table.iterrows():
         result[source] = {}
+
         for target, probability in row.items():
             if probability > 0:
-                result[source][target] = float(probability)  # número normal de Python
+                result[source][target] = float(probability)
+
     return result
 
 
 def prune(probabilities, min_probability):
-    """OPCIONAL: solo cambia algo si se ejecuta main.py con --min-probability (por defecto 0).
+    """Removes the options below the threshold and normalises the remaining ones.
 
-    Quita las opciones menos probables que min_probability y reparte su probabilidad
-    entre las que quedan (para que sigan sumando 1). Si todas quedan por debajo, se
-    queda la más probable. Sirve para simplificar el plan quitando caminos muy raros.
+    If all of them are below it, the most likely one is kept.
     """
+
     kept = {}
+
     for key, probability in probabilities.items():
         if probability >= min_probability:
             kept[key] = probability
@@ -68,111 +76,249 @@ def prune(probabilities, min_probability):
         kept[best] = probabilities[best]
 
     total = sum(kept.values())
+
     result = {}
+
     for key, probability in kept.items():
         result[key] = probability / total
+
     return result
 
 
 def count_from_logs(df):
-    """Cuántas veces pasa cada cosa en los logs:
+    """How many times each thing happens in the logs:
 
-    - start_counts: {petición: nº de sesiones que empiezan por ella}
-    - transition_counts: {actual: {siguiente: nº de veces}}, con END al final de cada sesión
+    - start_counts: number of sessions that start with each request.
+    - transition_counts: number of transitions between requests,
+      including END at the end of each session.
     """
+
+    # If the logs have no session ids,
+    # we cannot rebuild the real transitions.
+    if "session_id" not in df.columns or df["session_id"].isna().all():
+
+        frequencies = (
+            df["method"] + " " + df["endpoint"]
+        ).value_counts().to_dict()
+
+        # Use the global frequencies as the initial distribution
+        start_counts = frequencies.copy()
+
+        # Keep an END probability independent
+        # of the number of requests in the logs.
+        total = sum(frequencies.values())
+
+        end_weight = (
+            total * DEFAULT_END_PROBABILITY
+            / (1 - DEFAULT_END_PROBABILITY)
+        )
+
+        transition_counts = {
+            endpoint: {**frequencies, END: end_weight}
+            for endpoint in frequencies
+        }
+
+        return start_counts, transition_counts
+
+    # Requests with a session id
     steps = get_steps(df)
 
-    # Cómo empiezan las sesiones: la primera petición de cada una, y cuántas veces
+    # First request of each session
     first_requests = steps.groupby("session_id")["key"].first()
     start_counts = first_requests.value_counts().to_dict()
 
-    # Después de la última petición de cada sesión viene END
+    # After the last request of each session comes END
     steps["next_key"] = steps["next_key"].fillna(END)
 
-    # crosstab cuenta cuántas veces aparece cada pareja (actual, siguiente)
+    # Count the observed transitions
     table = pd.crosstab(steps["key"], steps["next_key"])
     transition_counts = table_to_dict(table)
+
+    # Add the requests without a session id
+    without_session = df[df["session_id"].isna()]
+
+    frequencies = (
+        without_session["method"] + " " +
+        without_session["endpoint"]
+    ).value_counts().to_dict()
+
+    for state, count in frequencies.items():
+
+        # Each request without a session is considered independent
+        start_counts[state] = start_counts.get(state, 0) + count
+
+        targets = transition_counts.setdefault(state, {})
+        targets[END] = targets.get(END, 0) + count
+
     return start_counts, transition_counts
 
 
+def build_status_transitions(df):
+    """Learns transitions conditioned on the HTTP response code."""
+
+    # Without sessions or HTTP codes they cannot be learned
+    # transiciones condicionadas.
+    if df is None or df.empty:
+        return {}
+
+    if "session_id" not in df.columns or "status" not in df.columns:
+        return {}
+
+    if df["session_id"].isna().all():
+        return {}
+
+    steps = get_steps(df)
+
+    steps["next_key"] = steps["next_key"].fillna(END)
+    steps = steps.dropna(subset=["status"])
+
+    result = {}
+
+    for (state, status), group in steps.groupby(["key", "status"]):
+
+        probabilities = (
+            group["next_key"]
+            .value_counts(normalize=True)
+            .to_dict()
+        )
+
+        result.setdefault(state, {})[str(int(status))] = {
+            target: float(probability)
+            for target, probability in probabilities.items()
+        }
+
+    return result
+
+
 def mix(counts, options, jar_weight):
-    """Mezcla lo visto en los logs con el .jar (el "prior") y lo pasa a probabilidades.
+    """Mixes what is observed in the logs with the JAR prior.
 
-    El .jar no sabe cuánto se usa cada petición, así que reparte `jar_weight`
-    "observaciones inventadas" a partes iguales entre todas las opciones:
+    The JAR spreads jar_weight estimated observations
+    evenly among all the options.
 
-        probabilidad = (veces en los logs + parte inventada) / (total en los logs + jar_weight)
-
-    - Sin logs: solo cuentan las inventadas -> todas las opciones igual de probables.
-    - Con muchos logs: las inventadas apenas se notan -> mandan los logs.
-    - Sin .jar (options vacío): solo los logs, igual que antes.
+    - Without logs: all the options have the same probability.
+    - With many logs: the real observations dominate.
+    - Without a JAR: only the logs are used.
     """
+
     invented = {}
+
     if options:
         for option in options:
             invented[option] = jar_weight / len(options)
 
     totals = {}
+
     for option in set(counts) | set(invented):
-        totals[option] = counts.get(option, 0) + invented.get(option, 0)
+        totals[option] = (
+            counts.get(option, 0) +
+            invented.get(option, 0)
+        )
 
     grand_total = sum(totals.values())
+
     if grand_total == 0:
-        return {END: 1.0}  # no sabemos nada de esta petición (p. ej. jar_weight=0): se acaba la sesión
+        return {END: 1.0}
+
     probabilities = {}
+
     for option, total in totals.items():
         if total > 0:
             probabilities[option] = total / grand_total
+
     return probabilities
 
 
-def build_markov_model(df=None, min_probability=0.0, max_steps=50, endpoints=None, jar_weight=1):
-    """Modelo completo de navegación para simular sesiones, a partir de los logs (df),
-    del .jar (endpoints) o de los dos:
+def build_markov_model(
+    df=None,
+    min_probability=0.0,
+    max_steps=50,
+    endpoints=None,
+    jar_weight=1
+):
+    """Builds the complete navigation model from logs and/or the JAR.
 
-    - states: todas las peticiones distintas (los estados de la cadena).
-    - start: probabilidad de que una sesión empiece por cada petición.
-    - transitions: probabilidad de la siguiente petición, incluido END (fin de sesión).
-    - max_steps: límite de peticiones por sesión. No se usa aquí: se guarda en el modelo
-      para que JMeter corte las sesiones que se alarguen demasiado (p. ej. por un bucle).
+    - states: all the known requests.
+    - start: initial probabilities of the sessions.
+    - transitions: transition probabilities between requests.
+    - status_transitions: transitions conditioned on the HTTP code.
+    - max_steps: limit of requests per session.
 
-    jar_weight: cuántas "observaciones inventadas" aporta el .jar (ver mix()).
+    jar_weight determines the weight of the information extracted from the JAR.
     """
-    # 1. Lo que se ha visto en los logs (si hay)
+
+    # 1. Information observed in the logs
     start_counts, transition_counts = {}, {}
+
     if df is not None and not df.empty:
         start_counts, transition_counts = count_from_logs(df)
 
-    # 2. Lo que existe según el .jar (si hay)
+    # 2. Requests extracted from the JAR
     jar_requests = []
+
     if endpoints:
         for e in endpoints:
-            jar_requests.append(e["method"] + " " + e["endpoint"])
+            jar_requests.append(
+                e["method"] + " " + e["endpoint"]
+            )
 
-    # 3. Todas las peticiones conocidas (de los logs y del .jar)
-    states = set(start_counts) | set(transition_counts) | set(jar_requests)
+    # 3. All the known requests
+    states = (
+        set(start_counts)
+        | set(transition_counts)
+        | set(jar_requests)
+    )
+
     for targets in transition_counts.values():
         states |= set(targets) - {END}
+
     states = sorted(states)
 
-    # 4. Mezclar: el .jar dice "cualquier petición puede empezar una sesión, y después
-    #    de cualquiera puede venir cualquier otra o END, todas por igual"
+    # 4. Combine the information from the logs and the JAR
     jar_start_options = jar_requests
-    jar_next_options = jar_requests + [END] if jar_requests else []
 
-    start = mix(start_counts, jar_start_options, jar_weight)
+    jar_next_options = (
+        jar_requests + [END] if jar_requests else []
+    )
+
+    start = mix(
+        start_counts,
+        jar_start_options,
+        jar_weight
+    )
+
     transitions = {}
-    for state in states:
-        transitions[state] = mix(transition_counts.get(state, {}), jar_next_options, jar_weight)
 
-    # OPCIONAL: con min_probability=0 (por defecto) prune no quita nada
+    for state in states:
+        transitions[state] = mix(
+            transition_counts.get(state, {}),
+            jar_next_options,
+            jar_weight
+        )
+
+    # 5. Filter the general probabilities
     start = prune(start, min_probability)
+
     for source in transitions:
-        transitions[source] = prune(transitions[source], min_probability)
+        transitions[source] = prune(
+            transitions[source],
+            min_probability
+        )
+
+    # 6. Build and filter the conditioned transitions
+    status_transitions = build_status_transitions(df)
+
+    for state, statuses in status_transitions.items():
+        for status, probabilities in statuses.items():
+            statuses[status] = prune(
+                probabilities,
+                min_probability
+            )
 
     return {
         "states": states,
         "start": start,
         "transitions": transitions,
+        "status_transitions": status_transitions,
         "max_steps": max_steps,
     }

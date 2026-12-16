@@ -1,4 +1,4 @@
-"""Combinación de logs y .jar (rama 'sencillo'): prior del .jar, bodies desde el DTO y pausas por defecto."""
+"""Combination of logs and .jar ('sencillo' branch): .jar prior, bodies from the DTO and default pauses."""
 import pytest
 
 from jar_parser.parser import parse_jar
@@ -14,7 +14,7 @@ SAMPLE_LOG = "samples/access_sample.log"
 
 
 def test_mix_example_from_the_guide():
-    # 28 observaciones en los logs + 10 inventadas repartidas entre 5 opciones (2 cada una)
+    # 28 observations in the logs + 10 made up spread among 5 options (2 each)
     counts = {"movimientos": 9, "ingresar": 7, "sacar": 6, "transferir": 5, END: 1}
     p = mix(counts, list(counts), jar_weight=10)
     assert p["movimientos"] == pytest.approx(11 / 38)
@@ -31,7 +31,7 @@ def test_only_jar_everything_equally_likely():
     assert len(model["states"]) == 12
     assert all(p == pytest.approx(1 / 12) for p in model["start"].values())
     for targets in model["transitions"].values():
-        assert len(targets) == 13  # las 12 peticiones + END
+        assert len(targets) == 13  # the 12 requests + END
         assert sum(targets.values()) == pytest.approx(1.0)
 
 
@@ -41,7 +41,7 @@ def test_logs_and_jar_unused_endpoint_gets_small_probability():
     assert "DELETE /api/accounts/{id}" in model["states"]
     after_account = model["transitions"]["GET /api/accounts/{id}"]
     assert 0 < after_account["DELETE /api/accounts/{id}"] < 0.05
-    # Lo que más pasa en los logs sigue siendo lo más probable
+    # What happens most in the logs is still the most likely
     assert max(after_account, key=after_account.get) == "GET /api/accounts/{id}/transactions"
 
 
@@ -66,10 +66,10 @@ def test_bodies_from_dto_only_when_logs_have_none():
     assert only_jar["POST /api/accounts/{id}/deposit"] == {
         "amount": {"type": "number", "min": 1, "max": 100, "decimals": 2, "presence": 1.0}
     }
-    assert only_jar["POST /api/transfers"]["fromAccountId"]["type"] == "choice"  # ids: valor fijo, no un rango
+    assert only_jar["POST /api/transfers"]["fromAccountId"]["type"] == "choice"  # ids: fixed value, not a range
     assert only_jar["POST /api/transfers"]["concept"]["values"] == [["test", 1.0]]
 
-    # Con logs, el body de crear cuenta es el de los logs ({"userId": ...}), no el DTO entero
+    # With logs, the create-account body is the logs' one ({"userId": ...}), not the whole DTO
     with_logs = build_body_models(parse_logs(SAMPLE_LOG), endpoints)
     assert set(with_logs["POST /api/accounts"]) == {"userId"}
 
@@ -80,8 +80,8 @@ def test_default_pauses_only_where_there_is_no_data():
     observed = build_think_times(df)
     pauses = add_default_pauses(build_think_times(df), model)
     pair = ("GET /api/users/{id}", "GET /api/accounts/{id}")
-    assert pauses[pair[0]][pair[1]] == observed[pair[0]][pair[1]]          # de los logs: no cambia
-    assert pauses["GET /api/accounts/{id}"]["DELETE /api/accounts/{id}"] == DEFAULT_PAUSE_MS  # del .jar
+    assert pauses[pair[0]][pair[1]] == observed[pair[0]][pair[1]]          # from the logs: it does not change
+    assert pauses["GET /api/accounts/{id}"]["DELETE /api/accounts/{id}"] == DEFAULT_PAUSE_MS  # from the .jar
 
 
 def test_pause_range():

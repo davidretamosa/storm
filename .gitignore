@@ -1,33 +1,41 @@
-# Java compilados y bytecode
+# Compiled Java and bytecode
 *.class
 *.jar
 *.war
 target/
 
-# Python y entornos virtuales
+# Python and virtual environments
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 *.egg-info/
 
-# Archivos de ejecucion y logs
+# Run files and logs
 *.log
 *.jmx
 *.csv
 
-# IDEs y SO
+# IDEs and OS
 .vscode/
 .idea/
 .DS_Store
 
-# Laboratorio de pruebas de carga (src/3-execution/lab-jmeter)
-# La app de prueba y el plan de JMeter SÍ se versionan
+# Load testing lab (src/3-execution/lab-jmeter)
+# The test app and the JMeter plan ARE versioned
 !src/3-execution/lab-jmeter/app/app.jar
 !src/3-execution/lab-jmeter/jmeter/plan.jmx
-# Resultados generados en cada prueba
+# Results generated on each test
 src/3-execution/lab-jmeter/resultados/
-# Resultados de las pruebas en Kubernetes (los copia lanzar-prueba.sh)
+# Results of the Kubernetes tests (copied by lanzar-prueba.sh)
 src/3-execution/k8s/resultados/
-# Carpeta de trabajo de src/3-execution/PUESTA-EN-MARCHA.md (.jar, logs y plan generados)
+# Working folder of src/3-execution/PUESTA-EN-MARCHA.md (generated .jar, logs and plan)
 /entrada/
+# Distributed lab (src/3-execution/lab-distribuido): k3s token, credentials,
+# results, generated plans and exported images (.tar) are not pushed
+src/3-execution/lab-distribuido/**/resultados/
+src/3-execution/lab-distribuido/**/planes/
+src/3-execution/lab-distribuido/**/steps-output/
+src/3-execution/lab-distribuido/**/*.tar
+src/3-execution/lab-distribuido/**/*token*
+src/3-execution/lab-distribuido/**/.env

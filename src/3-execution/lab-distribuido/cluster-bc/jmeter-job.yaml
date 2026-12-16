@@ -1,0 +1,91 @@
+# One load test = one Job: it starts, runs plan.jmx and finishes.
+# With --workers N this pod is the master: it splits the test among the workers
+# (jmeter-workers.yaml), collects their results and evaluates them as in normal mode.
+# The plan and the scenarios come from ConfigMaps (created by desplegar.sh):
+# jmeter-plan-storm (2-processing plan, ./cargar-plan.sh) and jmeter-escenarios.
+# To launch it: ./lanzar-prueba.sh <scenario> externo [--workers N]
+# (the script replaces the placeholders __ESCENARIO__, __PLAN__, __HOST__, __PUERTO__ and the criteria).
+# At the end, ejecutar-y-evaluar.sh checks the pass criteria (criterios/):
+# if they are not met, the Job ends in the Failed state. The results stay on the
+# jmeter-resultados volume, in /resultados/__ID__ (lanzar-prueba.sh copies them to the machine).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: jmeter
+  namespace: lab-jmeter
+spec:
+  backoffLimit: 0                 # if it fails, it is not retried
+  ttlSecondsAfterFinished: 3600   # it deletes itself one hour later
+  template:
+    metadata:
+      labels:
+        app: jmeter
+    spec:
+      restartPolicy: Never
+      # Distributed lab: the master goes on the controller node (pcb), next to the results volume
+      nodeSelector:
+        rol: controller
+      containers:
+        - name: jmeter
+          image: lab-jmeter:latest
+          imagePullPolicy: Never
+          command: ["sh", "/scripts/ejecutar-y-evaluar.sh"]
+          env:
+            - name: LOAD_MODE              # ramp (escenarios/) or steps (step plan)
+              value: "__LOAD_MODE__"
+            - name: MAX_ERRORES_PCT
+              value: "__MAX_ERRORES_PCT__"
+            - name: MAX_P95_MS
+              value: "__MAX_P95_MS__"
+            - name: RESULTADOS
+              value: "/resultados/__ID__"
+            # Distributed mode (lanzar-prueba.sh --workers N): workers' IPs separated
+            # by commas. Empty = normal mode, this pod generates all the load on its own.
+            - name: WORKERS
+              value: "__WORKERS__"
+            # This pod's IP: in distributed mode the workers send the results back here
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # JMeter memory (1 GiB by default, the same as the pod limit: with ~100 users
+            # and no pauses with the 2-processing plan it ran out of memory). Leaves 1 GiB outside the heap.
+            - name: HEAP
+              value: "-Xms1g -Xmx2g -XX:MaxMetaspaceSize=256m"
+          # jmeter arguments. -e -o generates the HTML report at the end (its temporary folder
+          # goes to /tmp because /test, where the plan is, is read-only).
+          # The .jtl is tab-separated (not comma-separated): error messages can
+          # contain commas and would misalign the columns when evaluating it.
+          args: ["-n", "-t", "/test/plan.jmx",
+                 "-q", "/escenarios/__ESCENARIO__.properties", "-Jescenario=__ESCENARIO__", "-Jhost=__HOST__", "-Jport=__PUERTO__",
+                 "-l", "/resultados/__ID__/resultados.jtl", "-j", "/resultados/__ID__/jmeter.log",
+                 "-e", "-o", "/resultados/__ID__/informe", "-Jjmeter.reportgenerator.temp_dir=/tmp/informe",
+                 "-Jjmeter.save.saveservice.default_delimiter=\t"]
+          volumeMounts:
+            - name: plan
+              mountPath: /test
+            - name: escenarios
+              mountPath: /escenarios
+            - name: scripts
+              mountPath: /scripts
+            - name: resultados
+              mountPath: /resultados
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 3Gi
+      volumes:
+        - name: plan
+          configMap:
+            name: __PLAN__
+        - name: escenarios
+          configMap:
+            name: jmeter-escenarios
+        - name: scripts
+          configMap:
+            name: jmeter-scripts
+        - name: resultados
+          persistentVolumeClaim:
+            claimName: jmeter-resultados

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
-    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="STORM - plan generado">
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="STORM - generated plan">
       <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
         <collectionProp name="Arguments.arguments">
           {% for name in path_variables %}
@@ -15,7 +15,7 @@
       </elementProp>
     </TestPlan>
     <hashTree>
-      <ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="Servidor objetivo">
+      <ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="Target server">
         <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments"/>
         </elementProp>
@@ -24,7 +24,8 @@
         <stringProp name="HTTPSampler.port">${__P(port,{{ port }})}</stringProp>
       </ConfigTestElement>
       <hashTree/>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Usuarios virtuales">
+
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Virtual users">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
           <boolProp name="LoopController.continue_forever">false</boolProp>
@@ -37,9 +38,10 @@
         <stringProp name="ThreadGroup.delay">0</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
       </ThreadGroup>
+
       <hashTree>
         {% if session %}
-        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Sesión de la app">
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="App session">
           <collectionProp name="HeaderManager.headers">
             <elementProp name="" elementType="Header">
               <stringProp name="Header.name">{{ session.header }}</stringProp>
@@ -49,13 +51,42 @@
         </HeaderManager>
         <hashTree/>
         {% endif %}
-        <TestAction guiclass="TestActionGui" testclass="TestAction" testname="Nueva sesión">
+
+        {% if hourly_curve_script %}
+        <TestAction guiclass="TestActionGui" testclass="TestAction" testname="STORM-AI: hourly curve">
           <intProp name="ActionProcessor.action">1</intProp>
           <intProp name="ActionProcessor.target">0</intProp>
           <stringProp name="ActionProcessor.duration">0</stringProp>
         </TestAction>
         <hashTree>
-          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Elegir primera petición">
+          <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="Wait for the hourly curve slot">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">{{ hourly_curve_script }}</stringProp>
+          </JSR223Timer>
+          <hashTree/>
+        </hashTree>
+
+        {% endif %}
+        <TestAction guiclass="TestActionGui" testclass="TestAction" testname="New session">
+          <intProp name="ActionProcessor.action">1</intProp>
+          <intProp name="ActionProcessor.target">0</intProp>
+          <stringProp name="ActionProcessor.duration">0</stringProp>
+        </TestAction>
+        <hashTree>
+          {% if visit_group_script %}
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Pick visit group">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">{{ visit_group_script }}</stringProp>
+          </JSR223PreProcessor>
+          <hashTree/>
+          {% endif %}
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Pick first request">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="parameters"></stringProp>
             <stringProp name="filename"></stringProp>
@@ -64,8 +95,9 @@
           </JSR223PreProcessor>
           <hashTree/>
         </hashTree>
+
         {% if session %}
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Iniciar sesión">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Log in">
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
           <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
             <collectionProp name="Arguments.arguments">
@@ -91,7 +123,8 @@
             </collectionProp>
           </HeaderManager>
           <hashTree/>
-          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Guardar la sesión">
+
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Save the session">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="parameters"></stringProp>
             <stringProp name="filename"></stringProp>
@@ -101,19 +134,32 @@
           <hashTree/>
         </hashTree>
         {% endif %}
-        <WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="Mientras la sesión siga">
-          <stringProp name="WhileController.condition">${__groovy(vars.get("stormState") != "END")}</stringProp>
+
+        <WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="While the session goes on">
+          <stringProp name="WhileController.condition">${__groovy(vars.get("stormState") != "END" &amp;&amp; vars.get("stormSkipRequest") != "true")}</stringProp>
         </WhileController>
+
         <hashTree>
-          <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="Pausa observada (think time)">
+          {% if body_fix_script %}
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="STORM-AI: fix the body">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="parameters"></stringProp>
             <stringProp name="filename"></stringProp>
             <stringProp name="cacheKey">true</stringProp>
-            <stringProp name="script">Long.parseLong(vars.get("stormThinkMs") ?: "0")</stringProp>
-          </JSR223Timer>
+            <stringProp name="script">{{ body_fix_script }}</stringProp>
+          </JSR223PreProcessor>
           <hashTree/>
-          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Elegir siguiente petición (Markov)">
+          {% endif %}
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Prepare HTTP headers">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">{{ request_headers_script }}</stringProp>
+          </JSR223PreProcessor>
+          <hashTree/>
+
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Pick next request (Markov)">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="parameters"></stringProp>
             <stringProp name="filename"></stringProp>
@@ -121,9 +167,11 @@
             <stringProp name="script">{{ next_request_script }}</stringProp>
           </JSR223PostProcessor>
           <hashTree/>
-          <SwitchController guiclass="SwitchControllerGui" testclass="SwitchController" testname="Petición actual">
+
+          <SwitchController guiclass="SwitchControllerGui" testclass="SwitchController" testname="Current request">
             <stringProp name="SwitchController.value">${stormIndex}</stringProp>
           </SwitchController>
+
           <hashTree>
             {% for s in samplers %}
             <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="{{ s.name }}">
@@ -143,11 +191,13 @@
                 <collectionProp name="Arguments.arguments"/>
               </elementProp>
               {% endif %}
-              <stringProp name="HTTPSampler.path">{{ s.path }}</stringProp>
+
+              <stringProp name="HTTPSampler.path">{{ s.path }}${stormQuery}</stringProp>
               <stringProp name="HTTPSampler.method">{{ s.method }}</stringProp>
               <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
               <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
             </HTTPSamplerProxy>
+
             {% if s.has_body %}
             <hashTree>
               <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="JSON">

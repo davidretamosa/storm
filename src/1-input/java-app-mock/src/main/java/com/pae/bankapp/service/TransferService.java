@@ -29,7 +29,7 @@ public class TransferService {
     @Transactional
     public TransferResponse transfer(TransferRequest request) {
 
-        // 1. Buscar ambas cuentas (o fallar con 404 si alguna no existe)
+        // 1. Find both accounts (or fail with 404 if either does not exist)
         Account fromAccount = accountRepository.findById(request.getFromAccountId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Account with id " + request.getFromAccountId() + " was not found."));
@@ -40,20 +40,20 @@ public class TransferService {
 
         BigDecimal amount = request.getAmount();
 
-        // 3. Validar saldo suficiente
+        // 3. Check there is enough balance
         if (fromAccount.getBalance().compareTo(amount) < 0) {
             throw new InsufficientFundsException(
                     "Account with id " + fromAccount.getId() + " does not have enough balance for this transfer.");
         }
 
-        // 4. Actualizar los saldos de ambas cuentas
+        // 4. Update the balances of both accounts
         fromAccount.setBalance(fromAccount.getBalance().subtract(amount));
         toAccount.setBalance(toAccount.getBalance().add(amount));
 
         accountRepository.save(fromAccount);
         accountRepository.save(toAccount);
 
-        // 5. Registrar las dos transacciones asociadas (salida y entrada)
+        // 5. Record the two associated transactions (outgoing and incoming)
         Transaction outTransaction = new Transaction();
         outTransaction.setType(Transaction.TransactionType.TRANSFER_OUT);
         outTransaction.setAmount(amount);

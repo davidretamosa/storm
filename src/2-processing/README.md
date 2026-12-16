@@ -1,64 +1,64 @@
-# 2-processing — Orquestador de IA
+# 2-processing — AI orchestrator
 
-Genera un plan de JMeter (`.jmx`) que **simula usuarios** de una aplicación, a partir de **sus logs** (cómo la usa la gente), de **su `.jar`** (qué endpoints y bodies existen) **o de los dos combinados**. Así funciona tanto con apps con tráfico como con apps sin logs.
+Generates a JMeter plan (`.jmx`) that **simulates users** of an application, from **its logs** (how people use it), from **its `.jar`** (which endpoints and bodies exist) **or from both combined**. That way it works both with apps that have traffic and with apps without logs.
 
 ```
-                      PASO 1: leer              PASO 2: aprender (la "IA")          PASO 3: generar
-access.log ──► log_parser ──► tabla ─────┐
-(opcional)                                ├──► traffic_model ──► modelo ──► jmx_generator ──► plan .jmx
-.jar ───────► jar_parser ──► endpoints ───┘    (Markov, pausas,                                 │
-(opcional)                                       ids, bodies, usuarios)                  lo ejecuta JMeter
+                      STEP 1: read              STEP 2: learn (the "AI")             STEP 3: generate
+access.log ──► log_parser ──► table ─────┐
+(optional)                                ├──► traffic_model ──► model ──► jmx_generator ──► .jmx plan
+.jar ───────► jar_parser ──► endpoints ───┘    (Markov, pauses,                                 │
+(optional)                                       ids, bodies, users)                     run by JMeter
                                                                                          (3-execution)
 ```
 
-> 📘 **Para entender el código a fondo y ver las decisiones pendientes, leed [`GUIA.md`](GUIA.md).**
+> 📘 **To understand the code in depth and see the pending decisions, read [`GUIA.md`](GUIA.md) (guide).**
 >
-> 🎤 **Para preparar y hacer la demo a la empresa, leed [`DEMO.md`](DEMO.md).**
+> 🎤 **To prepare and give the demo to the company, read [`DEMO.md`](DEMO.md).**
 
-Todo se lanza con `main.py`. Esta carpeta **no depende de las demás** (`1-input`, `3-execution`): en `samples/` hay datos de prueba para ejecutarla sola.
+Everything is run with `main.py`. This folder **does not depend on the others** (`1-input`, `3-execution`): `samples/` has test data to run it on its own.
 
 ---
 
-## 1. Demo (prueba independiente)
+## 1. Demo (standalone test)
 
 ```bash
 cd src/2-processing
 .venv/Scripts/python.exe main.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar
 ```
 
-Salida:
+Output:
 
 ```
---- 1. LECTURA ---
-Logs: 95 peticiones, 30 sesiones.
+--- 1. READING ---
+Logs: 95 requests, 30 sessions.
 .jar: 12 endpoints.
-  - Nunca usado en los logs (se probará poco, por el .jar): DELETE /api/accounts/{id}
---- 2. MODELADO DEL TRÁFICO ---
-12 estados en la cadena de Markov; 3 usuarios virtuales.
-6 peticiones con parámetros de ruta; 5 con cuerpo JSON.
---- 3. GENERACIÓN DEL ESCENARIO ---
-Plan generado: output/generated_scenario.jmx
+  - Never used in the logs (will be tested a little, from the .jar): DELETE /api/accounts/{id}
+--- 2. TRAFFIC MODELLING ---
+12 states in the Markov chain; 3 virtual users.
+6 requests with path parameters; 5 with a JSON body.
+--- 3. SCENARIO GENERATION ---
+Plan generated: output/generated_scenario.jmx
 ```
 
-Las tres formas de usarlo:
+The three ways to use it:
 
 ```bash
-.venv/Scripts/python.exe main.py --logs samples/access_sample.log                                  # solo logs
-.venv/Scripts/python.exe main.py --jar samples/demo-bankapp.jar                                    # solo .jar (app sin logs)
-.venv/Scripts/python.exe main.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar   # combinado
+.venv/Scripts/python.exe main.py --logs samples/access_sample.log                                  # logs only
+.venv/Scripts/python.exe main.py --jar samples/demo-bankapp.jar                                    # .jar only (app without logs)
+.venv/Scripts/python.exe main.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar   # combined
 ```
 
-El `.jmx` generado se puede abrir con JMeter (*File → Open*) para ver la estructura del plan.
+The generated `.jmx` can be opened with JMeter (*File → Open*) to see the structure of the plan.
 
-> ⚠️ **Todo lo que hay en `samples/` son DATOS DE PRUEBA**, no la aplicación real:
-> - `access_sample.log`: log **inventado** con el formato de la app del banco.
-> - `demo-bankapp.jar` y `demo_app/`: una app **de prueba** que copia la API del banco (sus controllers no hacen nada) para probar el `jar_parser` mientras la app real de `1-input` no tiene controllers.
+> ⚠️ **Everything in `samples/` is TEST DATA**, not the real application:
+> - `access_sample.log`: a **made-up** log with the bank app's format.
+> - `demo-bankapp.jar` and `demo_app/`: a **test** app that copies the bank's API (its controllers do nothing) to test the `jar_parser` while the real app in `1-input` had no controllers.
 >
-> Cuando la app real esté lista, se cambia por su `access.log` y su `.jar`; el código no cambia.
+> When the real app is ready, it is swapped for its `access.log` and its `.jar`; the code does not change.
 
 ---
 
-## 2. Instalación (solo la primera vez)
+## 2. Installation (first time only)
 
 ```bash
 cd src/2-processing
@@ -66,8 +66,8 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements.txt
 ```
 
-- Así no hace falta "activar" el entorno: se llama directamente a su Python (`.venv/Scripts/python.exe`). Funciona igual en Git Bash y en PowerShell.
-- En VS Code: `Ctrl+Shift+P` → *Python: Select Interpreter* → el de `.venv`.
+- This way there is no need to "activate" the environment: its Python is called directly (`.venv/Scripts/python.exe`). It works the same in Git Bash and in PowerShell.
+- In VS Code: `Ctrl+Shift+P` → *Python: Select Interpreter* → the one in `.venv`.
 
 Tests:
 
@@ -77,250 +77,365 @@ Tests:
 
 ---
 
-## 3. Estructura: para qué sirve cada archivo
+## 3. Structure: what each file is for
 
 ```
 2-processing/
-├── main.py                  ← el "director": llama a todo en orden
-├── requirements.txt         ← librerías (pandas, numpy, jinja2, pytest)
-├── pytest.ini               ← configuración de los tests
+├── main.py                  ← the "director": calls everything in order
+├── requirements.txt         ← libraries (pandas, numpy, jinja2, pytest, scikit-learn, scipy)
+├── pytest.ini               ← test configuration
 │
-├── log_parser/              PASO 1: leer los logs
+├── log_parser/              STEP 1: read the logs
 │   └── parser.py
 │
-├── jar_parser/              PASO 1 (opcional): leer el .jar
+├── jar_parser/              STEP 1 (optional): read the .jar
 │   ├── class_file.py
 │   └── parser.py
 │
-├── traffic_model/           PASO 2: aprender de los logs (la "IA")
+├── traffic_model/           STEP 2: learn from the logs (the "AI")
 │   ├── markov.py
 │   ├── think_time.py
 │   ├── payloads.py
-│   └── scaling.py
+│   ├── scaling.py
+│   ├── status_filter.py      ← AI layer: only 2xx requests
+│   ├── habitual.py           ← AI layer (usual traffic, on by default): durations, errors and hourly curve
+│   ├── visit_groups.py       ← AI layer (visit groups, on by default)
+│   ├── dto_bodies.py         ← AI layer (realistic bodies, on by default): bodies from the .jar's DTO
+│   └── body_rules.py         ← AI layer (realistic bodies, on by default): body rules
 │
-├── jmx_generator/           PASO 3: generar el plan de JMeter
+├── jmx_generator/           STEP 3: generate the JMeter plan
 │   ├── generator.py
 │   └── templates/
 │       ├── plan.jmx.j2
 │       ├── markov_common.groovy
 │       ├── session_start.groovy
-│       └── next_request.groovy
+│       ├── next_request.groovy
+│       ├── hourly_curve.groovy   ← AI layer (usual traffic): hourly curve, off unless curva_horaria=1
+│       ├── visit_group.groovy    ← AI layer (visit groups): picks the group of each visit
+│       └── body_fix.groovy       ← AI layer (realistic bodies): fixes the body before sending it
 │
-├── samples/                 DATOS DE PRUEBA
+├── bench/                   AI LAYER: test bench (plan A against plan B with real JMeter)
+│   └── tests/                 ← includes the negative test (test_negatiu.py)
+│
+├── samples/                 TEST DATA
 │   ├── access_sample.log
 │   ├── demo-bankapp.jar
 │   └── demo_app/
 │
-├── tools/                   SOLO PARA LA DEMO
+├── tools/                   DEMO ONLY
 │   └── demo_server.py
 │
-└── tests/                   comprueban que cada parte funciona
+└── tests/                   check that each part works
 ```
 
-Los `__init__.py` vacíos son normales: le dicen a Python que la carpeta es un paquete (para poder hacer `from traffic_model.markov import ...`).
+The empty `__init__.py` files are normal: they tell Python the folder is a package (so you can do `from traffic_model.markov import ...`).
 
 ### `main.py`
 
-Lee las opciones de la terminal y ejecuta los 3 pasos. No calcula nada: solo llama a las funciones de las demás carpetas y enseña un resumen.
+Reads the command-line options and runs the 3 steps. It computes nothing: it only calls the functions in the other folders and prints a summary.
 
-| Opción | Por defecto | Para qué |
+| Option | Default | What for |
 |---|---|---|
-| `--logs` | — | El log de la app (cómo la usa la gente) |
-| `--jar` | — | El `.jar` de la app (qué endpoints y bodies existen) |
-| | | **Hace falta al menos uno de los dos** |
-| `--jar-weight` | `1` | Cuánto pesa el `.jar` al mezclarlo con los logs: `1` = como una sesión más (ver sección 5) |
-| `--session` | no | La app pide **iniciar sesión** (como la del banco): al empezar cada sesión, JMeter hace `POST /api/sessions` y pone el `sessionId` en la cabecera `X-Session-Id` de todas las peticiones |
-| `--session-users` | los `userId` de los logs (o `1`) | Con qué usuarios se inicia sesión, p. ej. `1,2,3` (tienen que existir en la app) |
-| `--session-endpoint` | `/api/sessions` | Ruta del inicio de sesión, si es otra |
-| `--default-pause` | `1-3` | Pausa en segundos (al azar en ese rango) cuando no hay datos en los logs. `0-0` = sin pausa |
-| `--output` | `output/generated_scenario.jmx` | Dónde se guarda el plan |
-| `--host`, `--port` | `localhost`, `8080` | Contra qué servidor lanzará JMeter las peticiones |
+| `--logs` | — | The app's log (how people use it) |
+| `--jar` | — | The app's `.jar` (which endpoints and bodies exist) |
+| | | **At least one of the two is needed** |
+| `--jar-weight` | `1` | How much the `.jar` weighs when mixed with the logs: `1` = like one more session (see section 5) |
+| `--session` | no | The app requires **logging in** (like the bank's): at the start of each session, JMeter does `POST /api/sessions` and puts the `sessionId` in the `X-Session-Id` header of every request |
+| `--session-users` | the `userId`s in the logs (or `1`) | Which users log in, e.g. `1,2,3` (they must exist in the app) |
+| `--session-endpoint` | `/api/sessions` | Login path, if different |
+| `--default-pause` | `1-3` | Pause in seconds (random within that range) when the logs have no data. `0-0` = no pause |
+| `--output` | `output/generated_scenario.jmx` | Where the plan is saved |
+| `--host`, `--port` | `localhost`, `8080` | Which server JMeter will send the requests to |
+| `--habitual-traffic` | yes | AI layer: usual traffic (see [section 7](#7-ai-layer-on-by-default)). Turned off with `--no-habitual-traffic` |
+| `--visit-groups` | yes | AI layer: visit groups (see section 7). Turned off with `--no-visit-groups` |
+| `--realistic-bodies` | yes with `--logs`; no with the `.jar` alone | AI layer: realistic bodies (see section 7). Turned off with `--no-realistic-bodies` |
+| `--sin-ia` | no | ("without AI") Turns off the three AI layer improvements: the team's plan, byte for byte. An explicitly requested improvement wins (`--sin-ia --visit-groups` = only the groups) |
+| `--min-probability` | `0` (removes nothing) | Optional: ignore very infrequent paths |
+| `--max-steps` | `50` | Maximum requests per simulated session (in case of loops) |
 
-Al lanzar JMeter se pueden cambiar sin regenerar el plan: `-Jhost=... -Jport=...` (servidor) y `-Jvusers=... -Jrampup=... -Jduration=...` (usuarios virtuales, rampa y duración en segundos).
-| `--min-probability` | `0` (no quita nada) | Opcional: ignorar los caminos muy poco frecuentes |
-| `--max-steps` | `50` | Máximo de peticiones por sesión simulada (por si hay bucles) |
+When launching JMeter they can be changed without regenerating the plan: `-Jhost=... -Jport=...` (server) and `-Jvusers=... -Jrampup=... -Jduration=...` (virtual users, ramp-up and duration in seconds).
 
-### `log_parser/parser.py` — leer el log
+### `log_parser/parser.py` — read the log
 
-| Función | Recibe | Devuelve |
+| Function | Takes | Returns |
 |---|---|---|
-| `parse_logs(ruta)` | La ruta del `access.log` | Una **tabla de pandas** (una fila por petición), ordenada por hora |
-| `parse_line(línea)` | Una línea del log | Un diccionario con la fila, o `None` si la línea no vale |
+| `parse_logs(path)` | The path of the `access.log` | A **pandas table** (one row per request), sorted by time |
+| `parse_line(line)` | One line of the log | A dictionary with the row, or `None` if the line is not valid |
 
-- Traduce los nombres del log (`sessionId`) a los de la tabla (`session_id`) con el diccionario `COLUMNS`.
-- Ignora las líneas que no son JSON o que no tienen `timestamp`, `method` y `endpoint`.
-- Convierte el `timestamp` en fecha y los números en números.
+- Translates the log's names (`sessionId`) into the table's (`session_id`) with the `COLUMNS` dictionary.
+- Ignores lines that are not JSON or that have no `timestamp`, `method` and `endpoint`.
+- Converts the `timestamp` into a date and numbers into numbers.
 
-### `jar_parser/` — descubrir la API desde el `.jar` (opcional)
+### `jar_parser/` — discover the API from the `.jar` (optional)
 
-Lee el `.jar` compilado de la app **sin ejecutarla** (análisis estático del bytecode) y saca **todos los endpoints que existen**, con los campos de sus bodies. Ver la [sección 5](#5-jar_parser-y-su-relación-con-el-modelo).
+Reads the app's compiled `.jar` **without running it** (static analysis of the bytecode) and extracts **all the endpoints that exist**, with the fields of their bodies. See [section 5](#5-how-logs-and-the-jar-are-combined).
 
-| Archivo | Función | Recibe | Devuelve |
+| File | Function | Takes | Returns |
 |---|---|---|---|
-| `class_file.py` | `read_class(bytes)` | Los bytes de un `.class` | Nombre de la clase, sus anotaciones, campos y métodos |
-| `parser.py` | `parse_jar(ruta)` | La ruta del `.jar` | Lista de endpoints: `{"method", "endpoint", "controller", "handler", "body"}` |
-| `parser.py` | `compare_with_logs(endpoints, tabla)` | Los endpoints y la tabla de logs | `never_used` (en el `.jar` pero no en los logs) y `unknown` (en los logs pero no en el `.jar`) |
+| `class_file.py` | `read_class(bytes)` | The bytes of a `.class` | Class name, its annotations, fields and methods |
+| `parser.py` | `parse_jar(path)` | The path of the `.jar` | List of endpoints: `{"method", "endpoint", "controller", "handler", "body"}` |
+| `parser.py` | `compare_with_logs(endpoints, table)` | The endpoints and the log table | `never_used` (in the `.jar` but not in the logs) and `unknown` (in the logs but not in the `.jar`) |
 
-- `class_file.py` es la parte "de bajo nivel": sabe leer el formato binario de un `.class` de Java.
-- `parser.py` busca las clases con `@RestController` y junta su `@RequestMapping("/api/accounts")` con el `@PostMapping("/{id}/deposit")` de cada método → `POST /api/accounts/{id}/deposit`. Si un parámetro lleva `@RequestBody`, lee los campos de esa clase (el DTO).
+- `class_file.py` is the "low-level" part: it knows how to read the binary format of a Java `.class`.
+- `parser.py` looks for classes with `@RestController` and joins their `@RequestMapping("/api/accounts")` with each method's `@PostMapping("/{id}/deposit")` → `POST /api/accounts/{id}/deposit`. If a parameter has `@RequestBody`, it reads the fields of that class (the DTO).
 
-### `traffic_model/` — aprender de los logs (la "IA")
+### `traffic_model/` — learn from the logs (the "AI")
 
-Cada archivo aprende **una cosa distinta** de la misma tabla:
+Each file learns **a different thing** from the same table:
 
-| Archivo | Función principal | Qué aprende | Ejemplo |
+| File | Main function | What it learns | Example |
 |---|---|---|---|
-| `markov.py` | `build_markov_model(tabla)` | **Qué petición sigue a cuál** (cadena de Markov), cómo empiezan las sesiones y cuándo acaban | "después de ver una cuenta: 32 % movimientos, 25 % ingreso, 21 % retirada, 18 % transferencia, 4 % se va" |
-| `think_time.py` | `build_think_times(tabla)` | **Cuánto espera el usuario** entre una petición y la siguiente | "entre ver la cuenta y transferir: de 6 a 18 s" |
-| `payloads.py` | `build_path_params(tabla)` | **Qué valores tienen los `{id}`** de las rutas | "`/api/accounts/{id}` usa las cuentas 1, 2, 3, 4, 5" |
-| `payloads.py` | `build_body_models(tabla)` | **Cómo son los bodies** de cada petición, campo a campo | "`amount` entre 5 y 300; `concept`: alquiler, luz…" |
-| `scaling.py` | `predict_traffic_scale(tabla)` | **Cuántos usuarios virtuales** simular | "como mucho hubo 3 sesiones a la vez → 3 usuarios" |
+| `markov.py` | `build_markov_model(table)` | **Which request follows which** (Markov chain), how sessions start and when they end | "after viewing an account: 32 % movements, 25 % deposit, 21 % withdrawal, 18 % transfer, 4 % leaves" |
+| `think_time.py` | `build_think_times(table)` | **How long the user waits** between one request and the next | "between viewing the account and transferring: 6 to 18 s" |
+| `payloads.py` | `build_path_params(table)` | **Which values the `{id}`s** in the paths have | "`/api/accounts/{id}` uses accounts 1, 2, 3, 4, 5" |
+| `payloads.py` | `build_body_models(table)` | **What the bodies** of each request look like, field by field | "`amount` between 5 and 300; `concept`: rent, electricity…" |
+| `scaling.py` | `predict_traffic_scale(table)` | **How many virtual users** to simulate | "at most there were 3 sessions at once → 3 users" |
 
-`markov.py` por dentro:
+`markov.py` inside:
 
-| Función | Qué hace |
+| Function | What it does |
 |---|---|
-| `get_steps(tabla)` | Añade a la tabla `key` (`"GET /api/accounts/{id}"`) y `next_key` (lo siguiente que hizo **ese mismo usuario**, con `groupby("session_id")` + `shift(-1)`). La usa también `think_time.py` |
-| `build_markov_model(tabla, endpoints=...)` | Junta logs y `.jar`: `count_from_logs` cuenta las parejas actual → siguiente con `pd.crosstab` y `mix` les suma el prior del `.jar` y las pasa a probabilidades. Devuelve `{"states", "start", "transitions", "max_steps"}` |
-| `table_to_dict(tabla)` | Pasa la tabla de probabilidades a diccionario `{actual: {siguiente: probabilidad}}` |
-| `prune(...)` | **Opcional**: quita opciones poco probables (solo con `--min-probability`) |
+| `get_steps(table)` | Adds `key` (`"GET /api/accounts/{id}"`) and `next_key` (what **that same user** did next, with `groupby("session_id")` + `shift(-1)`) to the table. `think_time.py` uses it too |
+| `build_markov_model(table, endpoints=...)` | Combines logs and `.jar`: `count_from_logs` counts the current → next pairs with `pd.crosstab` and `mix` adds the `.jar` prior and turns them into probabilities. Returns `{"states", "start", "transitions", "max_steps"}` |
+| `table_to_dict(table)` | Turns the probability table into a dictionary `{current: {next: probability}}` |
+| `prune(...)` | **Optional**: removes unlikely options (only with `--min-probability`) |
 
-### `jmx_generator/` — generar el plan de JMeter
+### `jmx_generator/` — generate the JMeter plan
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `generator.py` | `generate_jmx(...)`: junta todo lo aprendido y rellena la plantilla |
-| `templates/plan.jmx.j2` | El **esqueleto** del `.jmx` (XML de JMeter) con huecos `{{ ... }}` que rellena Jinja2 |
-| `templates/*.groovy` | Código que se ejecuta **dentro de JMeter** mientras corre la prueba: elige la primera petición de cada sesión, la siguiente según las probabilidades, la pausa, los `{id}` y el body. Ver la [sección 6](#6-cómo-simula-el-jmx-el-tráfico) |
+| `generator.py` | `generate_jmx(...)`: puts together everything learned and fills in the template |
+| `templates/plan.jmx.j2` | The **skeleton** of the `.jmx` (JMeter XML) with `{{ ... }}` gaps filled in by Jinja2 |
+| `templates/*.groovy` | Code that runs **inside JMeter** while the test is running: picks the first request of each session, the next one according to the probabilities, the pause, the `{id}`s and the body. See [section 6](#6-how-the-jmx-simulates-traffic) |
 
-### `samples/` — datos de prueba
+### `samples/` — test data
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `access_sample.log` | Log **inventado**: 30 sesiones, 95 peticiones, las 11 peticiones de la API, con algunos errores (400, 404) |
-| `demo-bankapp.jar` | `.jar` **de prueba** para el `jar_parser`: los 11 endpoints de la API + `DELETE /api/accounts/{id}` (que no sale en los logs, para ver que se detecta) |
-| `demo_app/src/` | El código Java de ese `.jar` (controllers y DTOs que **no hacen nada**) |
-| `demo_app/build_demo_jar.py` | Vuelve a generar `demo-bankapp.jar` si se cambia el código Java (necesita el JDK; el `.jar` ya está en el repo) |
+| `access_sample.log` | **Made-up** log: 30 sessions, 95 requests, the API's 11 requests, with some errors (400, 404) |
+| `demo-bankapp.jar` | **Test** `.jar` for the `jar_parser`: the API's 11 endpoints + `DELETE /api/accounts/{id}` (which does not appear in the logs, to see that it is detected) |
+| `demo_app/src/` | The Java code of that `.jar` (controllers and DTOs that **do nothing**) |
+| `demo_app/build_demo_jar.py` | Regenerates `demo-bankapp.jar` if the Java code changes (needs the JDK; the `.jar` is already in the repo) |
 
-### `tools/demo_server.py` — servidor de prueba para la demo
+### `tools/demo_server.py` — test server for the demo
 
-Hace de "app del banco" para recibir el tráfico de JMeter: responde a todo, enseña cada petición en directo y, al parar, compara el % de cada petición recibida con el % del log. **No es la app real.** Cómo usarlo: [`DEMO.md`](DEMO.md).
+Acts as the "bank app" to receive JMeter's traffic: it answers everything, shows each request live and, when stopped, compares the % of each request received with the % in the log. **It is not the real app.** How to use it: [`DEMO.md`](DEMO.md).
 
 ### `tests/`
 
-Un archivo por parte del código. Cada test es un **ejemplo pequeño** de cómo se usa una función, así que si no entendéis una función, mirad su test.
+One file per part of the code. Each test is a **small example** of how a function is used, so if you do not understand a function, look at its test.
 
-| Archivo | Comprueba |
+| File | Checks |
 |---|---|
-| `conftest.py` | No es un test: crea un log pequeño de prueba que usan los demás |
+| `conftest.py` | Not a test: it creates a small test log used by the others |
 | `test_log_parser.py` | `log_parser/parser.py` |
-| `test_jar_parser.py` | `jar_parser/` (con `samples/demo-bankapp.jar`) |
+| `test_jar_parser.py` | `jar_parser/` (with `samples/demo-bankapp.jar`) |
 | `test_traffic_model.py` | `markov.py`, `think_time.py`, `scaling.py` |
 | `test_payloads.py` | `payloads.py` |
 | `test_jmx_generator.py` | `generator.py` |
 
-### Orden recomendado para entender el código
+### Recommended order to understand the code
 
-1. `samples/access_sample.log` — de qué partimos (mirad 5 líneas).
-2. `main.py` — el mapa general.
+1. `samples/access_sample.log` — what we start from (look at 5 lines).
+2. `main.py` — the overall map.
 3. `log_parser/parser.py`
-4. `traffic_model/markov.py` — el corazón de la IA.
+4. `traffic_model/markov.py` — the heart of the AI.
 5. `traffic_model/think_time.py`, `payloads.py`, `scaling.py`
-6. `jmx_generator/generator.py` y, por encima, `templates/`.
-7. `jar_parser/parser.py` (y `class_file.py` solo si os interesa cómo se lee un `.class`).
+6. `jmx_generator/generator.py` and, roughly, `templates/`.
+7. `jar_parser/parser.py` (and `class_file.py` only if you are interested in how a `.class` is read).
 
 ---
 
-## 4. Formato del log
+## 4. Log format
 
-El `access.log` de la app del banco (`1-input/java-app-mock`): **JSON Lines, una petición por línea**.
+The bank app's `access.log` (`1-input/java-app-mock`): **JSON Lines, one request per line**.
 
 ```json
 {"timestamp":"2026-10-01T11:42:35.123Z","requestId":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","sessionId":"sess-9f8e7d6c","userId":12,"method":"POST","endpoint":"/api/accounts/{id}/deposit","path":"/api/accounts/3/deposit","status":200,"durationMs":45,"requestSizeBytes":17,"responseSizeBytes":256,"body":{"amount":200.00}}
 ```
 
-| Campo | Para qué lo usamos |
+| Field | What we use it for |
 |---|---|
-| `timestamp` (UTC) | Ordenar las peticiones y calcular las pausas |
-| `sessionId` | **Imprescindible**: agrupa las peticiones de una misma visita (cadena de Markov) |
-| `method` + `endpoint` | Qué petición es. `endpoint` es la ruta con plantilla (`/api/accounts/{id}`) |
-| `path` | Ruta concreta (`/api/accounts/3`): de aquí salen los valores de los `{id}` |
-| `status`, `durationMs` | Errores y tiempos de respuesta |
-| `body` | Body JSON recibido (`null` si no hay): modelo de los bodies que enviará JMeter |
-| `requestId`, `userId`, `requestSizeBytes`, `responseSizeBytes` | Se leen, pero el modelo aún no los usa |
+| `timestamp` (UTC) | Sorting the requests and computing the pauses |
+| `sessionId` | **Essential**: groups the requests of the same visit (Markov chain) |
+| `method` + `endpoint` | Which request it is. `endpoint` is the templated path (`/api/accounts/{id}`) |
+| `path` | Concrete path (`/api/accounts/3`): the values of the `{id}`s come from here |
+| `status`, `durationMs` | Errors and response times |
+| `body` | JSON body received (`null` if none): model of the bodies JMeter will send |
+| `requestId`, `userId`, `requestSizeBytes`, `responseSizeBytes` | They are read, but the model does not use them yet |
 
-- Obligatorios: `timestamp`, `method` y `endpoint`. Las líneas que no son JSON o no los tienen se ignoran.
-- Los ids dentro del `body` tienen que acabar en `Id` (`fromAccountId`, `userId`): así se toman de los valores vistos en vez de inventarse.
+- Required: `timestamp`, `method` and `endpoint`. Lines that are not JSON or lack them are ignored.
+- Ids inside the `body` must end in `Id` (`fromAccountId`, `userId`): that way they are taken from the observed values instead of being made up.
 
 ---
 
-## 5. Cómo se combinan logs y `.jar`
+## 5. How logs and the `.jar` are combined
 
-Versión **sencilla** (lo que pidió ITNow): cada fuente aporta lo que sabe.
+**Simple** version (what ITNow asked for): each source contributes what it knows.
 
-| | Los logs dicen… | El `.jar` dice… |
+| | The logs say… | The `.jar` says… |
 |---|---|---|
-| Qué peticiones hay | Las que se usan | **Todas** las que existen |
-| Qué sigue a cada petición | **Probabilidades reales** | Nada → "cualquiera, por igual" |
-| Body | **Valores reales** | **Campos y tipos** del DTO |
-| Pausas | **Pausas reales** | Nada → 1–3 s por defecto |
+| Which requests exist | The ones that are used | **All** the ones that exist |
+| What follows each request | **Real probabilities** | Nothing → "any, equally" |
+| Body | **Real values** | **Fields and types** of the DTO |
+| Pauses | **Real pauses** | Nothing → 1–3 s by default |
 
-**Probabilidades (el "prior").** El `.jar` aporta unas pocas **observaciones inventadas**, repartidas por igual entre todas las peticiones posibles, que se suman a los conteos de los logs:
+**Probabilities (the "prior").** The `.jar` contributes a few **made-up observations**, spread equally across all the possible requests, which are added to the log counts:
 
 ```
-probabilidad = (veces en los logs + parte inventada) / (total en los logs + jar_weight)
+probability = (times in the logs + made-up share) / (total in the logs + jar_weight)
 ```
 
-- **Solo `.jar`** (app sin logs): solo hay inventadas → todo igual de probable → se recorre toda la API.
-- **Muchos logs:** las inventadas no se notan → mandan los logs (el tráfico real).
-- **Endpoint que nadie usa** (el `DELETE` de la demo): sale con probabilidad pequeña (≈0,3 % con `jar_weight=1`) → se prueba un poco.
-- **Solo logs:** exactamente igual que antes.
+- **`.jar` only** (app without logs): there are only made-up ones → everything equally likely → the whole API is walked.
+- **Lots of logs:** the made-up ones are not noticeable → the logs (the real traffic) rule.
+- **Endpoint nobody uses** (the demo's `DELETE`): it shows up with a small probability (≈0.3 % with `jar_weight=1`) → it is tested a little.
+- **Logs only:** exactly the same as before.
 
-**Bodies.** Si la petición tiene bodies en los logs, **mandan los logs**. Si no tiene ninguno, se genera desde su DTO con un valor por tipo: números 1–100, ids `1`, textos `"test"`, booleanos `true`/`false`, fechas fijas.
+**Bodies.** If the request has bodies in the logs, **the logs rule**. If it has none, it is generated from its DTO with one value per type: numbers 1–100, ids `1`, texts `"test"`, booleans `true`/`false`, fixed dates.
 
-**Valores por defecto (solo cuando no hay datos).** Son **suposiciones**, no datos de la app, y se pueden cambiar:
-- Pausa: al azar entre **1 y 3 s** (habitual en pruebas de carga: el tiempo de mirar una pantalla y hacer clic). Opción `--default-pause`.
-- Usuarios virtuales: **10**. Se cambia al lanzar JMeter con `-Jvusers=...`.
+**Default values (only when there is no data).** They are **assumptions**, not data from the app, and they can be changed:
+- Pause: random between **1 and 3 s** (common in load tests: the time to look at a screen and click). Option `--default-pause`.
+- Virtual users: **10**. Changed when launching JMeter with `-Jvusers=...`.
 
-Más detalle y lo que se ha dejado fuera a propósito: `GUIA.md`, sección 6.
+More detail and what has been left out on purpose: `GUIA.md`, section 6.
 
 ---
 
-## 6. Cómo simula el `.jmx` el tráfico
+## 6. How the `.jmx` simulates traffic
 
-Cada iteración de un usuario virtual es **una sesión** que recorre la cadena de Markov aprendida de los logs:
+Each iteration of a virtual user is **one session** that walks the Markov chain learned from the logs:
 
 ```
 Thread Group
-├── Flow Control Action "Nueva sesión" + JSR223  -> elige la 1ª petición (model.start)
+├── Flow Control Action "New session" + JSR223  -> picks the 1st request (model.start)
 └── While stormState != END
-    ├── JSR223 Timer          -> pausa observada en los logs para esa transición
-    ├── Switch ${stormIndex}  -> una petición HTTP por estado de la cadena
-    └── JSR223 PostProcessor  -> tras cada petición elige la siguiente (o END) según las probabilidades
+    ├── JSR223 Timer          -> pause observed in the logs for that transition
+    ├── Switch ${stormIndex}  -> one HTTP request per state of the chain
+    └── JSR223 PostProcessor  -> after each request picks the next one (or END) according to the probabilities
 ```
 
-- El modelo (`states`, `start`, `transitions`, `think_time_ms`, `path_params`, `bodies`) va **dentro** de los scripts Groovy del `.jmx`: el plan es un único archivo que se puede pasar a `3-execution` tal cual.
-- Pausas: se guardan 20 cuantiles de lo observado en cada transición y se elige uno al azar (máximo 2 min).
-- Al elegir cada petición se rellenan sus datos:
-  - **`{id}` de la ruta**: uno de los valores vistos en `path` para ese endpoint, según su frecuencia.
-  - **Body JSON** (`Content-Type: application/json`), campo a campo: los números, un valor entre el mínimo y el máximo observados; los textos y los ids, uno de los valores vistos. Cada campo aparece con la misma frecuencia que en los logs.
-- `--max-steps` corta las sesiones demasiado largas; `--min-probability` descarta transiciones raras.
+- The model (`states`, `start`, `transitions`, `think_time_ms`, `path_params`, `bodies`) goes **inside** the `.jmx`'s Groovy scripts: the plan is a single file that can be handed to `3-execution` as is.
+- Pauses: 20 quantiles of what was observed in each transition are stored and one is picked at random (maximum 2 min).
+- When each request is picked its data is filled in:
+  - **Path `{id}`**: one of the values seen in `path` for that endpoint, according to its frequency.
+  - **JSON body** (`Content-Type: application/json`), field by field: numbers, a value between the observed minimum and maximum; texts and ids, one of the observed values. Each field appears with the same frequency as in the logs.
+- `--max-steps` cuts sessions that are too long; `--min-probability` discards rare transitions.
 
 ---
 
-## 7. Limitaciones conocidas (TODO)
+## 7. AI layer (on by default)
 
-- **Correlación (hecha, versión sencilla):** cuando una petición crea algo (`POST /api/users`, `POST /api/accounts`…) y la app responde con `{"id": ...}`, JMeter **apunta ese id** y lo reutiliza en el resto de la sesión: en los `{id}` de las rutas de ese recurso (`/api/accounts/{id}/deposit`) y en los campos id del body (`userId`, `fromAccountId`; `toAccountId` no, porque es la cuenta de otro). Qué se relaciona con qué se deduce de las rutas (`traffic_model/correlation.py`). Si la respuesta no trae `id`, todo sigue como antes. Limitaciones: el id tiene que llamarse `id` y estar en la raíz del JSON; los valores únicos (emails) se siguen repitiendo.
-- **Los nombres de los campos de los `body` del log de ejemplo son supuestos**: hay que ajustarlos cuando estén los DTOs de `java-app-mock`.
-- **No hay perfil horario**: la intensidad es constante durante la prueba.
-- **`scaling.py`**: usuarios virtuales = pico real de sesiones a la vez (reproduce el peor momento del log). Para pruebas de estrés se sube al lanzar JMeter con `-Jvusers`.
-- **`jar_parser`**: ver la sección 5 (decisiones pendientes).
-- **Kubernetes**: el despliegue de JMeter es cosa de `3-execution`; hay que acordar con ellos cómo les pasamos el `.jmx`.
+Three improvements that go **on top of** the chain above, **on by default**: `main.py` without options already builds the plan with all three (each one acts if there is data for it: with the `.jar` alone there is no log or sessions, and the `.jmx` comes out like the team's; only the `.jmx.ai.json` is added). The only exception: without `--logs` (with the `.jar` alone), realistic bodies are not on by default, because they make the plan worse (see «AI layer limitations»); with `--realistic-bodies` they are turned on anyway.
+
+- **`--sin-ia`** turns all three off: the `.jmx` is byte for byte the same as the team's chain. This is what the negative test compares (`bench/tests/test_negatiu.py`).
+- **Each one can be turned off on its own** with `--no-habitual-traffic`, `--no-visit-groups` or `--no-realistic-bodies`.
+- **The previous options still work** (`--habitual-traffic`, `--visit-groups`, `--realistic-bodies`), and an explicitly requested improvement wins over `--sin-ia`: `--sin-ia --visit-groups` does only the groups.
+- At the end of the summary `main.py` writes what the plan includes: `AI layer: groups yes|no, bodies yes|no, habitual yes|no`.
+- **The hourly curve** goes inside the plan, but **off**: it is turned on with the lab's `habitual` scenario (`3-execution/k8s/escenarios/habitual.properties`) or with `-Jcurva_horaria=1 -Jrampup=0`.
+
+```bash
+.venv/Scripts/python.exe main.py --logs logs/access.log --jar app.jar            # with the three improvements
+.venv/Scripts/python.exe main.py --logs logs/access.log --jar app.jar --sin-ia   # the team's plan
+```
+
+### `--habitual-traffic` — usual traffic
+
+- **What it does:** the values of the path `{id}`s come only from requests that went well (2xx; a 404 to an account that does not exist is no longer repeated). It also computes, with the log as read, the duration of each request (p50 and p95), its share of 4xx and 5xx errors and the **hourly curve** (how many sessions were open in each slice of the log). The curve goes into the plan, **off**; the rest goes to a file next to the plan.
+- **What `main.py` prints:** at the end, `Habitual traffic: <plan>.jmx.ai.json`.
+- **What changes in the `.jmx`:** the `path_params` (2xx only) and, if the log has sessions, a `Flow Control Action` «STORM-AI: hourly curve» with a Groovy timer that only acts with `-Jcurva_horaria=1`.
+- **Files:** `traffic_model/habitual.py`, `traffic_model/status_filter.py`, `traffic_model/payloads.py` (`only_2xx`), `jmx_generator/templates/hourly_curve.groovy`.
+
+**The hourly curve.** Off unless JMeter is launched with `-Jcurva_horaria=1`, which is what the lab's `habitual` scenario does (any other value, or none: off, and the plan applies the usual constant load). When on:
+- the whole log is compressed into `duration` (the test's duration), in equal slices;
+- in each slice only as many threads work as sessions were open in the log, in proportion to the busiest slice, which has all the threads: **the peak is still `vusers`**;
+- a thread whose turn it is not waits for the first slice in which it has a turn, or ends if it has none left; a session that has started is not cut;
+- without `duration` (≤ 0) the curve does nothing.
+
+Slices are counted **from the start of the test**, not from when each thread starts. With a ramp-up (`rampup`) similar to `duration`, the last threads start when the peak has already passed, and the real peak stays below `vusers`. **With the curve, use `-Jrampup=0` (or a short ramp-up).** Example:
+
+```bash
+jmeter -n -t plan.jmx -Jcurva_horaria=1 -Jrampup=0 -Jduration=300 -Jvusers=10
+jmeter -n -t plan.jmx -q ../3-execution/k8s/escenarios/habitual.properties   # the curve with the lab's scenario (20 users, 15 min)
+```
+
+**The `<plan>.jmx.ai.json` file** (JMeter does not read it; it is for people and the lab):
+
+| Key | What it is |
+|---|---|
+| `flag` | The option that created it: `--habitual-traffic` |
+| `curve_property` | How the curve is turned on: `-Jcurva_horaria=1` (`null` if there is no curve) |
+| `curve` | `start` (time of the first slice), `slice_seconds` (width of each slice in the log) and `values` (sessions open in each slice, 1 = the busiest). `null` if the log has no sessions |
+| `reference_durations` | Per request (`"GET /api/accounts/{id}"`): `requests`, `p50_ms` and `p95_ms` of its duration |
+| `error_rates` | Per request: `requests` and the share of `4xx` and `5xx` responses |
+
+### `--visit-groups` — visit groups
+
+- **What it does:** describes each session of the log with numbers (which requests it makes and how many, how many in total, the pause, the 4xx share and whether it creates something) and groups them with KMeans (scikit-learn), trying 2 to 8 groups and keeping the one with the best silhouette (fixed seed). Then it merges groups that navigate the same way and those with fewer than 10 sessions, and **only keeps the groups if they predict new sessions better** than a single chain (5-fold validation). With more than one group, it builds a Markov model for each (start, transitions, pauses and transitions per HTTP code with at least 20 cases).
+- **What `main.py` prints:** `Visit groups: <n> (<sizes> sessions)` and, below, the group models; or `1 (<reason>); the plan is the chain's`, or `none (the log has no sessions)`.
+- **What changes in the `.jmx`:** with more than one group, a `JSR223 PreProcessor` «Pick visit group» that, at the start of each session, picks a group according to its weight and puts its model in `stormModel`. With one group, or without sessions, the plan is the chain's.
+- **Files:** `traffic_model/visit_groups.py`, `jmx_generator/templates/visit_group.groovy`.
+
+### `--realistic-bodies` — realistic bodies
+
+- **What it does:** the body model comes only from 2xx requests. With `--jar`, the requests that have no fields in the logs are built from the `.jar`'s DTO, with synthetic values that respect the standard Java validations (`@Email`, `@Size`, `@Min`/`@Max`…). From the log it learns three rules per request: **quantiles** of each number, **different fields** (e.g. source ≠ destination) and **unique fields** (texts that are not repeated). JMeter fixes each body with those rules right before sending it; if something fails, the body is left untouched.
+- **What `main.py` prints:** `Realistic bodies: <n> requests with the body from the .jar's DTO.` (with `--jar`) and `Realistic bodies: rules in <n> requests (... with quantiles, ... with different fields, ... with unique fields).`
+- **What changes in the `.jmx`:** the model's `bodies` and a `JSR223 PreProcessor` «STORM-AI: fix the body», the first child of the session loop, with the rules inside.
+- **Files:** `traffic_model/status_filter.py`, `traffic_model/dto_bodies.py`, `traffic_model/body_rules.py`, `jmx_generator/templates/body_fix.groovy`.
+
+### `factor_pausa` and `factor_rapido`
+
+JMeter properties used by the lab (`3-execution`) to scale the pauses between requests. The plan itself applies them (`next_request.groovy`), **always**, with or without the AI layer:
+- `factor_pausa` (pause factor, default `1`): multiplies the pause between requests (the one observed in the logs or the `--default-pause` one). `0` = no pauses, each user pushes as hard as possible (`rotura` scenario).
+- `usuarios_rapidos` (fast users, default `0`) and `factor_rapido` (fast factor, default `1`): threads numbered below `usuarios_rapidos` use `factor_rapido` instead of `factor_pausa` (the calibration in `dimensionar.sh`).
+
+Without any of these properties, the pause is exactly as before. Example: `-Jfactor_pausa=0`.
+
+### Tests
+
+```bash
+.venv/Scripts/python.exe -m pytest                                          # tests/ only (pytest.ini)
+PYTHONHASHSEED=0 .venv/Scripts/python.exe -m pytest tests bench/tests       # + bench and negative test
+```
+
+- `pytest` only runs `tests/`. The bench tests and the negative test are in `bench/tests` and must be run with `PYTHONHASHSEED=0`.
+- The tests with real JMeter (`tests/test_habitual_traffic.py`, `test_realistic_bodies.py`, `test_visit_groups.py`, `test_factor_pausa.py`) are skipped if there is no JMeter (`~/jmeter/apache-jmeter-5.6.3/bin/jmeter` or `JMETER_BIN`); some (e.g. `test_factor_pausa.py`, or the Groovy ones in `test_realistic_bodies.py`), also if there is no Java.
+- The negative test compares 5 hashes of the `.jmx`, which **depend on the library versions**: they are noted in `MEASURED_WITH` (`bench/tests/test_negatiu.py`). With other versions it may fail without anything being wrong.
+
+### The bench (`bench/`)
+
+Measures with real JMeter whether an improvement changes the traffic: plan A (without the improvement) against plan B (with the improvement), in alternating runs, with a confidence interval.
+- **Fidelity:** JMeter against the echo server (`bench/echo_server.py`, which is `tools/demo_server.py` and also records what it receives); what is received is compared with the log (requests, sequences, pauses, sessions, active threads).
+- **Acceptance** (`--acceptance`): JMeter against the real bankapp; % of 2xx responses.
+
+```bash
+PYTHONHASHSEED=0 .venv/Scripts/python.exe -m bench --log samples/access_sample.log --runs 5 --out salida/ \
+    --plan "--logs samples/access_sample.log --sin-ia" --vs "--logs samples/access_sample.log --sin-ia --realistic-bodies"
+```
+
+The summary is written to `<--out>/resum.md` (and `resum.json`); without `--out`, to a temporary folder. `python -m bench --help` lists all the options.
+
+### AI layer limitations
+
+- **`--realistic-bodies` with a `.jar` that has validations and no logs makes the plan worse:** it loses nested objects and writes dates in the wrong format. With logs (the normal case) it does not happen. That is why, without `--logs`, realistic bodies **are not on by default** (only if `--realistic-bodies` is requested).
+- **With `samples/demo-bankapp.jar`**, `POST /api/users` sends an email that is not valid for the `develop` bankapp (the test DTO has no `@Email`).
+- **`3-execution` only turns on the hourly curve with the `habitual` scenario** (`curva_horaria=1` and `rampup=0` in the file); the other scenarios do not turn it on. In distributed mode the `-J` properties do not reach the workers: it must be passed with `-G` or in the scenario file.
+- **The `body_fix` rules go in a single Groovy literal**, which has a 65,535-byte limit: with very large rules the script would not compile.
 
 ---
 
-## 8. Cómo trabajamos (git)
+## 8. Known limitations (TODO)
 
-- Rama del grupo: **`feature/processing`**. Nunca push a `develop` ni a `main` (se llega con una Pull Request).
-- Antes de empezar y antes de cada `push`: `git pull --rebase`.
-- Antes de subir: `.venv/Scripts/python.exe -m pytest` tiene que pasar entero.
+- **Correlation (done, simple version):** when a request creates something (`POST /api/users`, `POST /api/accounts`…) and the app answers with `{"id": ...}`, JMeter **records that id** and reuses it in the rest of the session: in the path `{id}`s of that resource (`/api/accounts/{id}/deposit`) and in the body's id fields (`userId`, `fromAccountId`; not `toAccountId`, because it is someone else's account). What relates to what is inferred from the paths (`traffic_model/correlation.py`). If the response has no `id`, everything works as before. Limitations: the id must be called `id` and be at the root of the JSON; unique values (emails) are still repeated.
+- **The field names of the bodies in the example log are assumed**: they must be adjusted when the `java-app-mock` DTOs are ready.
+- **Hourly profile:** by default the intensity is constant during the test. With usual traffic (on by default; turned off with `--no-habitual-traffic` or `--sin-ia`) the plan carries the log's hourly curve, off unless `-Jcurva_horaria=1` or the `habitual` scenario (section 7).
+- **`scaling.py`**: virtual users = real peak of concurrent sessions (reproduces the worst moment in the log). For stress tests it is raised when launching JMeter with `-Jvusers`.
+- **`jar_parser`**: see section 5 (pending decisions).
+- **Kubernetes**: deploying JMeter is `3-execution`'s job; we need to agree with them how we hand over the `.jmx`.
+
+---
+
+## 9. How we work (git)
+
+- Group branch: **`feature/processing`**. Never push to `develop` or `main` (they are reached with a Pull Request).
+- Before starting and before each `push`: `git pull --rebase`.
+- Before pushing: `.venv/Scripts/python.exe -m pytest` must pass completely.

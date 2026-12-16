@@ -1,10 +1,10 @@
-# La aplicación objetivo: la app que STORM pone a prueba, sea cual sea.
-# No se aplica tal cual: desplegar-objetivo.sh rellena los huecos según la app que le den
-# (una imagen de cualquier lenguaje o un .jar):
-#   __IMAGEN__    imagen de la app             __POLITICA__  cuándo descargarla
-#   __PUERTO__    puerto en el que escucha     __SONDA__     cómo saber que está lista
-# Dentro del clúster se llama siempre "objetivo": el plan de JMeter recibe host=objetivo y
-# port=<su puerto>, así que el mismo laboratorio sirve para cualquier app.
+# The target application: the app STORM tests, whatever it is.
+# It is not applied as is: desplegar-objetivo.sh fills in the gaps for the app it is given
+# (an image in any language or a .jar):
+#   __IMAGEN__    app image                    __POLITICA__  when to pull it
+#   __PUERTO__    port it listens on           __SONDA__     how to know it is ready
+# Inside the cluster it is always called "objetivo": the JMeter plan receives host=objetivo and
+# port=<its port>, so the same lab works for any app.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,18 +26,18 @@ spec:
           imagePullPolicy: __POLITICA__
           ports:
             - containerPort: __PUERTO__
-          # Por defecto basta con que el puerto acepte conexiones (vale para cualquier app);
-          # con --salud se usa una ruta HTTP (p. ej. /actuator/health/readiness en Spring Boot).
-          # Margen amplio, como en app.yaml: con poco margen, bajo carga Kubernetes sacaba la
-          # app del Service por tardar en responder y provocaba errores que no eran suyos.
+          # By default it is enough for the port to accept connections (works for any app);
+          # with --salud an HTTP path is used (e.g. /actuator/health/readiness in Spring Boot).
+          # Wide margin, as in app.yaml: with a small margin, under load Kubernetes took the
+          # app out of the Service for being slow to respond and caused errors that were not its own.
           readinessProbe:
             __SONDA__
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
-          # La bankapp llegó a ~1-1,4 GB en las pruebas pico y estrés: 2 GiB da margen a una app
-          # mediana. Para apps más grandes, cambiar el límite aquí.
+          # The bankapp reached ~1-1.4 GB in the peak and stress tests: 2 GiB gives margin to a
+          # medium-sized app. For bigger apps, change the limit here.
           resources:
             requests:
               cpu: 500m
@@ -57,4 +57,4 @@ spec:
   ports:
     - port: __PUERTO__
       targetPort: __PUERTO__
-      nodePort: 30081   # http://localhost:30081 (en kind: localhost:40081)
+      nodePort: 30081   # http://localhost:30081 (in kind: localhost:40081)

@@ -1,0 +1,64 @@
+# The target application: the app STORM tests, whatever it is.
+# It is not applied as is: desplegar.sh fills in the gaps for the app it is given
+# (an image in any language or a .jar):
+#   __IMAGEN__    app image                    __POLITICA__  when to pull it
+#   __PUERTO__    port it listens on           __SONDA__     how to know it is ready
+#   __REPLICAS__  how many replicas (pods)     __CPU__       CPU of each replica (limit)
+# It is always called "objetivo". JMeter (cluster 1) hits it from outside through the NodePort:
+# host=192.168.10.1 port=30081.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: objetivo
+  namespace: lab-jmeter
+spec:
+  replicas: __REPLICAS__
+  selector:
+    matchLabels:
+      app: objetivo
+  template:
+    metadata:
+      labels:
+        app: objetivo
+    spec:
+      containers:
+        - name: objetivo
+          image: __IMAGEN__
+          imagePullPolicy: __POLITICA__
+          ports:
+            - containerPort: __PUERTO__
+          # By default it is enough for the port to accept connections (works for any app);
+          # with --salud an HTTP path is used (e.g. /actuator/health/readiness in Spring Boot).
+          # Wide margin, as in app.yaml: with a small margin, under load Kubernetes took the
+          # app out of the Service for being slow to respond and caused errors that were not its own.
+          readinessProbe:
+            __SONDA__
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # Resources of EACH replica (in total: replicas × this). The CPU is chosen by desplegar.sh
+          # (--cpu, default 1): it is reserved and is also the maximum, as in production, where
+          # each replica has its limit. The bankapp reached ~1-1.4 GB in the peak and
+          # stress tests: 2 GiB gives margin to a medium-sized app. For bigger apps, change it here.
+          resources:
+            requests:
+              cpu: __CPU__
+              memory: 512Mi
+            limits:
+              cpu: __CPU__
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: objetivo
+  namespace: lab-jmeter
+spec:
+  type: NodePort
+  selector:
+    app: objetivo
+  ports:
+    - port: __PUERTO__
+      targetPort: __PUERTO__
+      nodePort: 30081   # http://192.168.10.1:30081

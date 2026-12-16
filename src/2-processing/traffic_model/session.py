@@ -1,29 +1,29 @@
-"""Inicio de sesión: para apps que piden "identificarse" antes de usarlas (como la del banco).
+"""Login: for apps that require "identifying yourself" before using them (like the bank one).
 
-La app del banco funciona así:
+The bank app works like this:
     POST /api/sessions {"userId": 1}  ->  {"sessionId": "abc123", ...}
-    y TODAS las demás peticiones llevan la cabecera  X-Session-Id: abc123  (si no, 400)
+    and ALL the other requests carry the header  X-Session-Id: abc123  (otherwise, 400)
 
-Con --session (y --session-endpoint si la ruta no es /api/sessions), el plan de JMeter hace ese POST al empezar cada sesión simulada,
-guarda el sessionId de la respuesta y lo pone en la cabecera de todas las peticiones.
-Las peticiones de sesiones (/api/sessions...) se quitan del modelo: las hace JMeter él solo,
-al principio, y no deben salir al azar en medio (p. ej. cerrar la sesión a mitad).
+With --session (and --session-endpoint if the path is not /api/sessions), the JMeter plan makes that POST at the start of each simulated session,
+saves the sessionId of the response and puts it in the header of every request.
+The session requests (/api/sessions...) are removed from the model: JMeter makes them on its own,
+at the start, and they must not come up at random in the middle (e.g. closing the session halfway).
 """
 from traffic_model.payloads import distribution
 
-# Cómo se llama cada cosa en la app del banco (si otra app usa otros nombres, se cambian aquí)
-HEADER = "X-Session-Id"       # cabecera que lleva la sesión en cada petición
-USER_FIELD = "userId"         # campo del body del POST que inicia la sesión
-ID_FIELD = "sessionId"        # campo de la respuesta con el identificador de la sesión
+# What each thing is called in the bank app (if another app uses other names, they are changed here)
+HEADER = "X-Session-Id"       # header that carries the session on each request
+USER_FIELD = "userId"         # body field of the POST that logs in
+ID_FIELD = "sessionId"        # response field with the session identifier
 
 
 def is_session_request(endpoint, session_endpoint):
-    """'/api/sessions' y '/api/sessions/{id}' son peticiones de sesión."""
+    """'/api/sessions' and '/api/sessions/{id}' are session requests."""
     return endpoint == session_endpoint or endpoint.startswith(session_endpoint + "/")
 
 
 def remove_session_requests(df, endpoints, session_endpoint):
-    """Quita las peticiones de sesión de los logs (tabla) y del .jar (lista de endpoints)."""
+    """Removes the session requests from the logs (table) and from the .jar (list of endpoints)."""
     if df is not None and not df.empty:
         keep = []
         for endpoint in df["endpoint"]:
@@ -39,15 +39,15 @@ def remove_session_requests(df, endpoints, session_endpoint):
 
 
 def build_session_config(session_endpoint, df=None, users=None):
-    """Qué necesita JMeter para iniciar sesión:
+    """What JMeter needs to log in:
 
     {"endpoint": "/api/sessions", "header": "X-Session-Id", "user_field": "userId",
      "id_field": "sessionId", "users": [[1, 0.5], [2, 0.5]]}
 
-    users = con qué usuarios se inicia sesión (tienen que existir en la app):
-    - los que se pasen con --session-users (p. ej. 1,2,3), si se pasan;
-    - si no, los userId que aparecen en los logs, con su frecuencia;
-    - si no hay, el 1.
+    users = with which users it logs in (they have to exist in the app):
+    - those passed with --session-users (e.g. 1,2,3), if passed;
+    - otherwise, the userIds that appear in the logs, with their frequency;
+    - if there are none, 1.
     """
     if users:
         user_values = users
