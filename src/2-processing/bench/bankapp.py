@@ -1,8 +1,8 @@
-"""La bankapp d'origin/develop (src/1-input/java-app-mock), NOMÉS per mesurar l'acceptació.
+"""The bankapp from origin/develop (src/1-input/java-app-mock), ONLY to measure acceptance.
 
-Es treu amb `git archive` a l'espai temporal (mai a storm/ ni al worktree), es compila un cop amb el
-Maven wrapper (la primera vegada baixa dependències) i s'arrenca de nou abans de cada execució: la base
-de dades és H2 en memòria, i reiniciar-la la deixa com al principi.
+It is extracted with `git archive` to the temporary space (never to storm/ or the worktree), built once with the
+Maven wrapper (the first time it downloads dependencies) and started again before each run: the
+database is in-memory H2, and restarting it leaves it as at the start.
 """
 import socket
 import subprocess
@@ -15,7 +15,7 @@ SOURCE = "src/1-input/java-app-mock"
 
 
 def extract(workdir, ref="origin/develop"):
-    """git archive <ref> src/1-input/java-app-mock -> workdir/bankapp; torna el directori i el commit."""
+    """git archive <ref> src/1-input/java-app-mock -> workdir/bankapp; returns the directory and the commit."""
     workdir = Path(workdir)
     target = workdir / "bankapp"
     target.mkdir(parents=True, exist_ok=True)
@@ -24,20 +24,20 @@ def extract(workdir, ref="origin/develop"):
     commit = subprocess.run(["git", "rev-parse", ref], cwd=top, capture_output=True, text=True,
                             check=True).stdout.strip()
     tar = workdir / "bankapp.tar"
-    # Des de l'arrel del repo: des d'un subdirectori, el camí del git archive és relatiu i no troba res
+    # From the repo root: from a subdirectory, the git archive path is relative and finds nothing
     subprocess.run(["git", "archive", "--format=tar", "-o", str(tar), ref, SOURCE], cwd=top, check=True)
     subprocess.run(["tar", "-xf", str(tar), "-C", str(target), "--strip-components=3"], check=True)
     return target, commit
 
 
 def build(directory):
-    """./mvnw -DskipTests package; torna el .jar."""
+    """./mvnw -DskipTests package; returns the .jar."""
     directory = Path(directory)
     (directory / "mvnw").chmod(0o755)
     subprocess.run(["./mvnw", "-q", "-DskipTests", "package"], cwd=directory, check=True)
     jars = sorted((directory / "target").glob("*.jar"))
     if not jars:
-        raise RuntimeError(f"no s'ha generat cap .jar a {directory / 'target'}")
+        raise RuntimeError(f"no .jar has been generated in {directory / 'target'}")
     return jars[0]
 
 
@@ -48,7 +48,7 @@ def free_port():
 
 
 class Bankapp:
-    """Una instància nova de la bankapp: `with Bankapp(jar) as app: ... app.port`."""
+    """A new instance of the bankapp: `with Bankapp(jar) as app: ... app.port`."""
 
     def __init__(self, jar, log, port=None, timeout=120):
         self.jar, self.log, self.port, self.timeout = Path(jar), Path(log), port or free_port(), timeout
@@ -61,7 +61,7 @@ class Bankapp:
         deadline = time.time() + self.timeout
         while time.time() < deadline:
             if self.process.poll() is not None:
-                raise RuntimeError(f"la bankapp s'ha aturat en arrencar (vegeu {self.log})")
+                raise RuntimeError(f"the bankapp stopped while starting (see {self.log})")
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/actuator/health", timeout=2) as r:
                     if r.status == 200:
@@ -69,7 +69,7 @@ class Bankapp:
             except OSError:
                 time.sleep(1)
         self.__exit__()
-        raise RuntimeError(f"la bankapp no ha arrencat en {self.timeout} s (vegeu {self.log})")
+        raise RuntimeError(f"the bankapp has not started in {self.timeout} s (see {self.log})")
 
     def __exit__(self, *exc):
         if self.process and self.process.poll() is None:

@@ -1,18 +1,18 @@
-"""R execucions de JMeter amb un pla (o dos, aparellats) i les seves mètriques amb interval de confiança.
+"""R JMeter runs with a plan (or two, paired) and their metrics with a confidence interval.
 
     python -m bench --log samples/access_sample.log --runs 5 --out sortida/ \\
-        --plan "--logs samples/access_sample.log" [--vs "--logs samples/access_sample.log <flag de la millora>"] \\
+        --plan "--logs samples/access_sample.log" [--vs "--logs samples/access_sample.log <improvement flag>"] \\
         [--acceptance --bankapp-jar bankapp.jar | --acceptance --bankapp-build] [--prop duration=60]
 
-S'executa des de src/2-processing. Cada pla es genera amb `python main.py <arguments>` en un subprocés amb
-PYTHONHASHSEED=0 i el directori de treball a src/2-processing.
-- Fidelitat: JMeter contra el servidor eco amb una còpia instrumentada del pla (capçalera X-Storm-Bench =
-  fil-iteració, per saber de quina sessió és cada petició); es compara el trànsit rebut amb --log. Amb
-  --session, l'inici i el final de sessió (POST <session-endpoint> i DELETE <session-endpoint>/{id}) no
-  compten: el model de main.py no els conté.
-- Acceptació: JMeter amb el pla tal qual contra una bankapp acabada d'arrencar a cada execució.
-- Amb --vs, les execucions van aparellades i alternades (A B, B A, A B...) i es dona la diferència B - A
-  de cada parell amb el seu interval de confiança. L'atzar de JMeter no es pot fixar: per això R >= 5.
+It is run from src/2-processing. Each plan is generated with `python main.py <arguments>` in a subprocess with
+PYTHONHASHSEED=0 and the working directory at src/2-processing.
+- Fidelity: JMeter against the echo server with an instrumented copy of the plan (header X-Storm-Bench =
+  thread-iteration, to know which session each request belongs to); the received traffic is compared with --log. With
+  --session, the session start and end (POST <session-endpoint> and DELETE <session-endpoint>/{id}) do not
+  count: the main.py model does not contain them.
+- Acceptance: JMeter with the plan as is against a bankapp freshly started for each run.
+- With --vs, the runs are paired and alternated (A B, B A, A B...) and the difference B - A of each pair
+  is given with its confidence interval. JMeter's randomness cannot be fixed: that is why R >= 5.
 """
 import argparse
 import hashlib
@@ -34,7 +34,7 @@ from bench.echo_server import BENCH_HEADER
 
 ROOT = Path(__file__).resolve().parents[1]   # src/2-processing
 
-# Les xifres que es resumeixen amb interval de confiança: (nom, camí dins del resultat)
+# The figures summarised with a confidence interval: (name, path inside the result)
 SCALARS = [
     ("endpoint_js", ("fidelity", "endpoint_js")),
     ("hourly_js", ("fidelity", "hourly_js")),
@@ -59,22 +59,22 @@ def generate_plan(plan_args, output):
     command = [sys.executable, "main.py", *plan_args, "--output", str(output)]
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
     if result.returncode != 0:
-        raise RuntimeError(f"no s'ha pogut generar el pla: {result.stderr}")
+        raise RuntimeError(f"the plan could not be generated: {result.stderr}")
     return {"command": f"PYTHONHASHSEED=0 python main.py {shlex.join(plan_args)} --output {output.name}",
             "sha256": hashlib.sha256(output.read_bytes()).hexdigest()}
 
 
 def instrument(plan, output):
-    """Còpia del pla amb una capçalera que diu de quina sessió és cada petició (fil-iteració de JMeter).
+    """Copy of the plan with a header that says which session each request belongs to (JMeter thread-iteration).
 
-    Només per al servidor eco: no canvia ni el recorregut ni les pauses. Element estàndard (HeaderManager).
+    Only for the echo server: it changes neither the route nor the pauses. Standard element (HeaderManager).
     """
     tree = jmx.read(plan)
     root = tree.getroot()
     thread_group = root.find(".//ThreadGroup")
     children = jmx.child_tree(root, thread_group)
     manager = ET.Element("HeaderManager", {"guiclass": "HeaderPanel", "testclass": "HeaderManager",
-                                            "testname": "Banc STORM: sessió"})
+                                            "testname": "STORM bench: session"})
     headers = ET.SubElement(manager, "collectionProp", {"name": "HeaderManager.headers"})
     header = ET.SubElement(headers, "elementProp", {"name": "", "elementType": "Header"})
     header.append(jmx.string_prop("Header.name", BENCH_HEADER))
@@ -85,7 +85,7 @@ def instrument(plan, output):
 
 
 def plan_options(plan_args):
-    """Del que es passa a main.py, el que el banc necessita saber: --jar, --session i el seu endpoint."""
+    """Of what is passed to main.py, what the bench needs to know: --jar, --session and its endpoint."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--jar")
     parser.add_argument("--session", action="store_true")
@@ -95,16 +95,16 @@ def plan_options(plan_args):
 
 
 def session_requests(options):
-    """Les peticions d'inici i final de sessió, que no compten per a la fidelitat (fora del model)."""
+    """The session start and end requests, which do not count for fidelity (outside the model)."""
     if not options.session:
         return []
     return [f"POST {options.session_endpoint}", f"DELETE {options.session_endpoint}/{{id}}"]
 
 
 def _stop(server, timeout=10):
-    """Atura el servidor eco. Primer SIGINT (surt net); si no plega, SIGTERM i al final SIGKILL.
-    Cal perquè un procés llançat en segon pla (`&`) des d'un shell no interactiu, com fa el torn de
-    JMeter, hereta SIGINT ignorat i no el rep mai."""
+    """Stops the echo server. First SIGINT (clean exit); if it does not quit, SIGTERM and finally SIGKILL.
+    Needed because a process launched in the background (`&`) from a non-interactive shell, as JMeter's
+    turn does, inherits SIGINT ignored and never receives it."""
     for send in (lambda: server.send_signal(signal.SIGINT), server.terminate, server.kill):
         send()
         try:
@@ -115,8 +115,8 @@ def _stop(server, timeout=10):
 
 
 def fidelity_run(plan, log, options, folder, properties, original_df, port=None, visit_types=None, ignore=None):
-    """JMeter contra el servidor eco i la fidelitat del que ha rebut. `port`: si no, un de lliure.
-    `ignore`: les peticions que no compten; si no es dona, les d'inici i final de sessió (--session)."""
+    """JMeter against the echo server and the fidelity of what it has received. `port`: otherwise, a free one.
+    `ignore`: the requests that do not count; if not given, the session start and end ones (--session)."""
     from log_parser.parser import parse_logs
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -138,21 +138,21 @@ def fidelity_run(plan, log, options, folder, properties, original_df, port=None,
             _stop(server)
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
     if code != 0:
-        raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")
+        raise RuntimeError(f"JMeter has finished with {code} (see {folder / 'jmeter.out'})")
     ignore = session_requests(options) if ignore is None else ignore
     jtl = jmeter.read_jtl(folder / "fidelitat.jtl")
     return metrics.fidelity(original_df, parse_logs(str(received)), jtl, ignore, visit_types)
 
 
 def acceptance_run(plan, jar, folder, properties, port=None):
-    """JMeter contra una bankapp nova. La bankapp escriu el seu log a folder/logs/bankapp.jsonl."""
+    """JMeter against a new bankapp. The bankapp writes its log to folder/logs/bankapp.jsonl."""
     folder.mkdir(parents=True, exist_ok=True)
     with bankapp.Bankapp(jar, folder / "bankapp.out", port=port) as app:
         code, output = jmeter.run(plan, folder / "acceptacio.jtl", folder / "jmeter.log",
                                   {"host": "127.0.0.1", "port": app.port, **properties})
     (folder / "jmeter.out").write_text(output, encoding="utf-8")
     if code != 0:
-        raise RuntimeError(f"JMeter ha acabat amb {code} (vegeu {folder / 'jmeter.out'})")
+        raise RuntimeError(f"JMeter has finished with {code} (see {folder / 'jmeter.out'})")
     return metrics.acceptance(jmeter.read_jtl(folder / "acceptacio.jtl"))
 
 
@@ -160,12 +160,12 @@ def _wait_for_port(port, process, timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if process.poll() is not None:
-            raise RuntimeError("el servidor eco s'ha aturat en arrencar")
+            raise RuntimeError("the echo server stopped while starting")
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 return
         time.sleep(0.2)
-    raise RuntimeError("el servidor eco no ha arrencat")
+    raise RuntimeError("the echo server has not started")
 
 
 def scalar(result, path):
@@ -189,11 +189,11 @@ def summarize(runs, labels):
 
 
 def markdown(report):
-    lines = [f"# Banc STORM · {report['started']}", "", f"- log: `{report['log']}`",
-             f"- execucions: {report['runs']}", f"- propietats de JMeter: `{report['properties']}`", ""]
+    lines = [f"# STORM bench · {report['started']}", "", f"- log: `{report['log']}`",
+             f"- runs: {report['runs']}", f"- JMeter properties: `{report['properties']}`", ""]
     for label, plan in report["plans"].items():
-        lines.append(f"- pla **{label}**: `{plan['command']}` · sha256 `{plan['sha256']}`")
-    lines += ["", "| mètrica | " + " | ".join(report["summary"]) + " |",
+        lines.append(f"- plan **{label}**: `{plan['command']}` · sha256 `{plan['sha256']}`")
+    lines += ["", "| metric | " + " | ".join(report["summary"]) + " |",
               "|---|" + "---|" * len(report["summary"])]
     for name, _ in SCALARS:
         cells = []
@@ -201,24 +201,24 @@ def markdown(report):
             ci = block[name]
             cells.append("—" if ci["n"] == 0 else f"{ci['mean']:.4g} [{ci['low']:.4g}, {ci['high']:.4g}]")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
-    lines += ["", "Mitjana [interval de confiança del 95 %]. Distàncies: 0 = idèntic al log."]
+    lines += ["", "Mean [95 % confidence interval]. Distances: 0 = identical to the log."]
     return "\n".join(lines) + "\n"
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m bench", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--log", required=True, help="log original contra el qual es mesura la fidelitat")
-    parser.add_argument("--plan", required=True, help="arguments de main.py per al pla A (entre cometes)")
-    parser.add_argument("--vs", help="arguments de main.py per al pla B, per comparar-lo aparellat amb A")
+    parser.add_argument("--log", required=True, help="original log against which fidelity is measured")
+    parser.add_argument("--plan", required=True, help="main.py arguments for plan A (in quotes)")
+    parser.add_argument("--vs", help="main.py arguments for plan B, to compare it paired with A")
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--out", help="carpeta de resultats (per defecte, una de temporal)")
-    parser.add_argument("--no-fidelity", action="store_true", help="no mesurar la fidelitat")
-    parser.add_argument("--acceptance", action="store_true", help="mesurar l'acceptació contra la bankapp")
-    parser.add_argument("--bankapp-jar", help=".jar de la bankapp ja compilat")
+    parser.add_argument("--out", help="results folder (by default, a temporary one)")
+    parser.add_argument("--no-fidelity", action="store_true", help="do not measure fidelity")
+    parser.add_argument("--acceptance", action="store_true", help="measure acceptance against the bankapp")
+    parser.add_argument("--bankapp-jar", help="already built bankapp .jar")
     parser.add_argument("--bankapp-build", action="store_true",
-                        help="treure la bankapp d'origin/develop amb git archive i compilar-la")
-    parser.add_argument("--prop", action="append", default=[], help="propietat de JMeter, p. ex. duration=60")
+                        help="extract the bankapp from origin/develop with git archive and build it")
+    parser.add_argument("--prop", action="append", default=[], help="JMeter property, e.g. duration=60")
     opts = parser.parse_args(argv)
 
     out = Path(opts.out or tempfile.mkdtemp(prefix="storm-bench-")).resolve()
@@ -239,11 +239,11 @@ def main(argv=None):
         instrument(plans[label], bench_plans[label])
         options[label] = plan_options(args)
 
-    # absolut: la bankapp s'engega amb el directori de treball a la seva carpeta de resultats
+    # absolute: the bankapp is started with the working directory at its results folder
     jar = Path(opts.bankapp_jar).resolve() if opts.bankapp_jar else None
     if opts.acceptance and not jar:
         if not opts.bankapp_build:
-            parser.error("--acceptance necessita --bankapp-jar o --bankapp-build")
+            parser.error("--acceptance needs --bankapp-jar or --bankapp-build")
         directory, commit = bankapp.extract(out)
         jar = bankapp.build(directory)
         report["bankapp"] = {"ref": "origin/develop", "commit": commit}
@@ -255,7 +255,7 @@ def main(argv=None):
 
     runs = []
     for r in range(opts.runs):
-        order = labels if r % 2 == 0 else list(reversed(labels))   # alternat: A B, B A, ...
+        order = labels if r % 2 == 0 else list(reversed(labels))   # alternated: A B, B A, ...
         results = {}
         for label in order:
             folder = out / f"exec_{r + 1}" / label
@@ -266,7 +266,7 @@ def main(argv=None):
             if opts.acceptance:
                 result["acceptance"] = acceptance_run(plans[label], jar, folder / "acceptacio", properties)
             results[label] = result
-            print(f"execució {r + 1}/{opts.runs} pla {label}: fet", flush=True)
+            print(f"run {r + 1}/{opts.runs} plan {label}: done", flush=True)
         runs.append(results)
         (out / "execucions.json").write_text(json.dumps(runs, indent=1, default=str), encoding="utf-8")
 
@@ -274,5 +274,5 @@ def main(argv=None):
     (out / "resum.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     (out / "resum.md").write_text(markdown(report), encoding="utf-8")
     print(markdown(report))
-    print(f"Resultats a {out}")
+    print(f"Results in {out}")
     return report

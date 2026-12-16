@@ -1,4 +1,4 @@
-"""El banc de proves: mètriques, servidor eco, instrumentació i generació del pla. scipy només fa falta aquí."""
+"""The test bench: metrics, echo server, instrumentation and plan generation. scipy is only needed here."""
 import importlib.util
 import json
 import subprocess
@@ -20,9 +20,9 @@ from log_parser.parser import parse_logs
 
 from bench import metrics
 
-# Només les mètriques necessiten scipy; el servidor eco, la instrumentació i JMeter no
+# Only the metrics need scipy; the echo server, the instrumentation and JMeter do not
 needs_scipy = pytest.mark.skipif(importlib.util.find_spec("scipy") is None,
-                                 reason="les mètriques necessiten scipy (pip install scipy)")
+                                 reason="the metrics need scipy (pip install scipy)")
 
 
 def log_df(rows):
@@ -34,7 +34,7 @@ def log_df(rows):
 
 
 def canonical(text):
-    """Forma canònica (C14N 2.0) d'un .jmx, per comparar contingut sense mirar la forma."""
+    """Canonical form (C14N 2.0) of a .jmx, to compare content without looking at the form."""
     if text.startswith("<?xml"):
         text = text[text.index("?>") + 2:]
     return ET.canonicalize(xml_data=text)
@@ -89,7 +89,7 @@ def test_without_session_nothing_is_ignored():
 def test_hourly_needs_at_least_two_hours():
     short = metrics.requests(log_df([("2026-10-01T09:00:00Z", "a", "GET", "/x"), ("2026-10-01T09:40:00Z", "a", "GET", "/x")]))
     value, bins = metrics.hourly_distance(short, short)
-    assert bins == 1 and value != value   # NaN, no 0
+    assert bins == 1 and value != value   # NaN, not 0
     day = metrics.requests(log_df([("2026-10-01T09:00:00Z", "a", "GET", "/x"), ("2026-10-01T11:10:00Z", "a", "GET", "/x")]))
     flat = metrics.requests(log_df([("2026-10-01T09:00:00Z", "a", "GET", "/x"), ("2026-10-01T09:00:30Z", "a", "GET", "/x"),
                                     ("2026-10-01T09:01:00Z", "a", "GET", "/x")]))
@@ -139,8 +139,8 @@ def test_echo_server_log_is_readable_by_parse_logs(tmp_path):
 
 
 def test_generate_plan_is_main_py_without_flags(tmp_path):
-    """El banc fa el pla amb main.py i fixa ell mateix la llavor (la de fora la treu el conftest): amb els
-    mateixos arguments, el hash fixat de la prova en negatiu."""
+    """The bench makes the plan with main.py and fixes the seed itself (the outer one is removed by conftest): with the
+    same arguments, the fixed hash of the negative test."""
     args = INPUTS["logs+jar+session"]
     result = generate_plan(args, tmp_path / "pla_A.jmx")
     assert result["sha256"] == EXPECTED["logs+jar+session"]
@@ -152,7 +152,7 @@ def test_instrument_only_adds_the_bench_header(reference_plans, tmp_path):
     bench = tmp_path / "banc.jmx"
     instrument(plan, bench)
     root = jmx.read(bench).getroot()
-    managers = [m for m in root.iter("HeaderManager") if m.get("testname") == "Banc STORM: sessió"]
+    managers = [m for m in root.iter("HeaderManager") if m.get("testname") == "STORM bench: session"]
     assert len(managers) == 1
     thread_tree = jmx.child_tree(root, root.find(".//ThreadGroup"))
     first, second = list(thread_tree)[:2]
@@ -162,9 +162,9 @@ def test_instrument_only_adds_the_bench_header(reference_plans, tmp_path):
     assert canonical(ET.tostring(root, encoding="unicode")) == canonical(plan.read_text(encoding="utf-8"))
 
 
-@pytest.mark.skipif(not jmeter.jmeter_binary().exists(), reason="no hi ha JMeter local")
+@pytest.mark.skipif(not jmeter.jmeter_binary().exists(), reason="no local JMeter")
 def test_real_jmeter_accepts_the_instrumented_plan(reference_plans, tmp_path):
-    """Que sigui XML vàlid no vol dir que JMeter l'accepti: el pla instrumentat, a un JMeter real."""
+    """Being valid XML does not mean JMeter accepts it: the instrumented plan, to a real JMeter."""
     bench = tmp_path / "banc.jmx"
     instrument(reference_plans["logs+jar+session"], bench)
     port = free_port()

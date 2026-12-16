@@ -1,24 +1,24 @@
-"""El pla ingenu: el terra del banc de fidelitat (encàrrec T-FID).
+"""The naive plan: the floor of the fidelity bench (T-FID brief).
 
-    python -m bench.ingenu --log entrenament.jsonl --output ingenu.jmx [--seed 0] [-- <més arguments de main.py>]
+    python -m bench.ingenu --log entrenament.jsonl --output ingenu.jmx [--seed 0] [-- <more main.py arguments>]
 
-Un .jmx que fa peticions a l'atzar entre els endpoints del log d'entrenament, amb pauses fixes de 2 s. No
-sap res de l'ordre de les visites, ni de quines peticions són més freqüents, ni de quant duren les pauses.
+A .jmx that makes random requests among the endpoints of the training log, with fixed 2 s pauses. It
+knows nothing about the order of the visits, nor which requests are more frequent, nor how long the pauses last.
 
-Com es fa: s'escriu un log sintètic i se'n fa el pla amb `main.py --sin-ia`, la cadena de l'equip sense cap
-millora. Així el pla ingenu fa servir les mateixes peces que els altres dos (inici de sessió, ids de les
-rutes, bodies, correlació), i l'única diferència és el que ha après:
-- cada sessió sintètica tria cada pas a l'atzar, amb la mateixa probabilitat, entre els endpoints del log i
-  «acabar» (que compta com un endpoint més; el primer pas no pot acabar), fins a MAX_STEPS;
-- cada pas copia una petició del log d'entrenament d'aquell endpoint, triada a l'atzar (la ruta amb el seu
-  id, el body, el codi i l'usuari), perquè els ids i els bodies siguin dels que l'app coneix;
-- totes les peticions duren 0 ms i van separades exactament PAUSE_S segons: la pausa apresa és de 2 s.
+How it is made: a synthetic log is written and its plan is made with `main.py --sin-ia`, the team's chain without any
+improvement. That way the naive plan uses the same pieces as the other two (session start, path
+ids, bodies, correlation), and the only difference is what it has learned:
+- each synthetic session picks each step at random, with the same probability, among the endpoints of the log and
+  «end» (which counts as one more endpoint; the first step cannot end), up to MAX_STEPS;
+- each step copies a request of the training log for that endpoint, picked at random (the path with its
+  id, the body, the code and the user), so that the ids and the bodies are ones the app knows;
+- all the requests last 0 ms and are exactly PAUSE_S seconds apart: the learned pause is 2 s.
 
-Els usuaris i la durada no surten d'aquí: l'orquestrador (bench.fidelitat) passa a JMeter els mateixos
-usuaris (`-Jvusers`) i la mateixa durada que el pla de STORM.
+The users and the duration do not come from here: the orchestrator (bench.fidelitat) passes JMeter the same
+users (`-Jvusers`) and the same duration as the STORM plan.
 
-Les peticions d'inici i de final de sessió (`--session`) no entren al sorteig: main.py les treu del model. Les
-que l'orquestrador no compta (`--ignorar`) tampoc.
+The session start and end requests (`--session`) do not enter the draw: main.py removes them from the model. Nor do
+the ones the orchestrator does not count (`--ignorar`).
 """
 import argparse
 import json
@@ -31,23 +31,23 @@ from bench.run import generate_plan, plan_options, session_requests
 
 PAUSE_S = 2.0
 MAX_STEPS = 50
-SESSIONS = 2000           # prou sessions perquè les transicions apreses siguin gairebé iguals
+SESSIONS = 2000           # enough sessions for the learned transitions to be almost equal
 END = None
 
 
 def synthetic_rows(df, seed=0, sessions=SESSIONS, exclude=()):
-    """Les línies del log sintètic (diccionaris en el format JSON del projecte)."""
+    """The lines of the synthetic log (dictionaries in the project's JSON format)."""
     keys = df["method"] + " " + df["endpoint"]
     df = df.assign(key=keys)[~keys.isin(list(exclude))]
     endpoints = sorted(df["key"].unique())
     if not endpoints:
-        raise ValueError("el log d'entrenament no té cap petició per sortejar")
+        raise ValueError("the training log has no request to draw")
     rows_by_key = {key: group.to_dict("records") for key, group in df.groupby("key", sort=True)}
     rng = np.random.default_rng(seed)
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     lines = []
     for s in range(sessions):
-        moment = start + timedelta(seconds=s * (MAX_STEPS + 1) * PAUSE_S)   # sessions sense solapar-se
+        moment = start + timedelta(seconds=s * (MAX_STEPS + 1) * PAUSE_S)   # sessions without overlapping
         for step in range(MAX_STEPS):
             choices = endpoints if step == 0 else [*endpoints, END]
             pick = choices[rng.integers(len(choices))]
@@ -72,7 +72,7 @@ def synthetic_rows(df, seed=0, sessions=SESSIONS, exclude=()):
 
 
 def _plain(value):
-    """Els números de pandas/numpy a int de Python (i NaN a None), perquè json els escrigui."""
+    """The pandas/numpy numbers to Python int (and NaN to None), so that json writes them."""
     if value is None or value != value:
         return None
     try:
@@ -82,8 +82,8 @@ def _plain(value):
 
 
 def build(log, output, seed=0, extra_args=(), sessions=SESSIONS, exclude=()):
-    """Escriu el log sintètic al costat de `output` i en fa el pla; torna el que en diu generate_plan.
-    `exclude`: més peticions que no entren al sorteig (a més de les de --session)."""
+    """Writes the synthetic log next to `output` and makes its plan; returns what generate_plan says about it.
+    `exclude`: more requests that do not enter the draw (besides those of --session)."""
     from log_parser.parser import parse_logs
 
     output = Path(output)
@@ -101,10 +101,10 @@ def build(log, output, seed=0, extra_args=(), sessions=SESSIONS, exclude=()):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m bench.ingenu", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--log", required=True, help="log d'entrenament")
-    parser.add_argument("--output", required=True, help="el .jmx que s'escriu")
+    parser.add_argument("--log", required=True, help="training log")
+    parser.add_argument("--output", required=True, help="the .jmx that is written")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("extra", nargs=argparse.REMAINDER, help="després de --, més arguments de main.py")
+    parser.add_argument("extra", nargs=argparse.REMAINDER, help="after --, more main.py arguments")
     opts = parser.parse_args(argv)
     extra = opts.extra[1:] if opts.extra[:1] == ["--"] else opts.extra
     print(json.dumps(build(opts.log, opts.output, opts.seed, extra), indent=1, ensure_ascii=False))

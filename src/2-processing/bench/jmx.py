@@ -1,8 +1,8 @@
-"""Ajudes per llegir, tocar i escriure un .jmx (elements estàndard de JMeter 5.6.3).
+"""Helpers to read, touch and write a .jmx (standard JMeter 5.6.3 elements).
 
-El banc només les fa servir per fer-ne una còpia instrumentada (run.instrument): el pla de main.py no es
-toca mai. Llegir i tornar a escriure l'XML canvia la forma (cometes, etiquetes buides, escapament) però no
-el contingut.
+The bench only uses them to make an instrumented copy (run.instrument): the main.py plan is never
+touched. Reading and writing the XML back changes the form (quotes, empty tags, escaping) but not
+the content.
 """
 import xml.etree.ElementTree as ET
 
@@ -16,13 +16,13 @@ def write(tree, path):
 
 
 def child_tree(root, element):
-    """El <hashTree> que va just després d'un element (on viuen els seus fills, en format .jmx)."""
+    """The <hashTree> right after an element (where its children live, in .jmx format)."""
     parent = parent_of(root, element)
     siblings = list(parent)
     index = siblings.index(element)
     following = siblings[index + 1] if index + 1 < len(siblings) else None
     if following is None or following.tag != "hashTree":
-        raise ValueError(f"{element.tag} no té el seu <hashTree> al darrere")
+        raise ValueError(f"{element.tag} does not have its <hashTree> after it")
     return following
 
 
@@ -31,7 +31,7 @@ def parent_of(root, element):
         for child in parent:
             if child is element:
                 return parent
-    raise ValueError(f"{element.tag} no és dins del pla")
+    raise ValueError(f"{element.tag} is not inside the plan")
 
 
 def string_prop(name, value):
