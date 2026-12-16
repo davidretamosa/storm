@@ -1,15 +1,15 @@
-"""SOLO PARA LA DEMO: servidor de prueba que hace de "app del banco" para recibir el tráfico de JMeter.
+"""DEMO ONLY: test server that plays the "bank app" to receive JMeter's traffic.
 
-No es la app real: responde a todo con un JSON (GET -> 200 con {}; POST -> 201 con {"id": 100, 101...},
-como si hubiera creado algo, para poder probar la correlación). Sirve para:
-  1. Ver en directo cada petición que envía JMeter (con su pausa, sus ids y su body).
-  2. Al parar (Ctrl+C), comparar el % de cada petición recibida con el % que había en el log:
-     si el modelo funciona, deben parecerse (sin log, solo se enseña el % recibido).
+It is not the real app: it answers everything with a JSON (GET -> 200 with {}; POST -> 201 with {"id": 100, 101...},
+as if it had created something, to be able to test the correlation). It is used to:
+  1. See live each request JMeter sends (with its pause, its ids and its body).
+  2. When stopping (Ctrl+C), compare the % of each received request with the % there was in the log:
+     if the model works, they should look alike (without a log, only the received % is shown).
 
-Uso (desde src/2-processing):
+Usage (from src/2-processing):
     .venv/Scripts/python.exe tools/demo_server.py --logs samples/access_sample.log --jar samples/demo-bankapp.jar
-    añadir --stop-after 70 para que se pare solo a los 70 s (si no, Ctrl+C)
-Y en otra terminal, JMeter contra http://localhost:8080 (ver DEMO.md).
+    add --stop-after 70 so that it stops by itself after 70 s (otherwise, Ctrl+C)
+And in another terminal, JMeter against http://localhost:8080 (see DEMO.md).
 """
 import argparse
 import json
@@ -21,19 +21,19 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-# Para importar log_parser al ejecutarlo como script
+# To import log_parser when running it as a script
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jar_parser.parser import parse_jar  # noqa: E402
 from log_parser.parser import parse_logs  # noqa: E402
 
 received = Counter()
-next_id = [100]  # ids que "crea" el servidor (como la app real, empieza en 100)
+next_id = [100]  # ids the server "creates" (like the real app, it starts at 100)
 lock = threading.Lock()
 start_time = time.time()
 
 
 def to_endpoint(path, endpoints):
-    """'/api/accounts/3/deposit' -> '/api/accounts/{id}/deposit' (usando los endpoints del log)."""
+    """'/api/accounts/3/deposit' -> '/api/accounts/{id}/deposit' (using the endpoints of the log)."""
     path = path.split("?")[0]
     for endpoint in endpoints:
         pattern = "^" + re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(endpoint)) + "$"
@@ -44,7 +44,7 @@ def to_endpoint(path, endpoints):
 
 class Handler(BaseHTTPRequestHandler):
     endpoints = []
-    require_session = False  # --require-session: como la app del banco, sin X-Session-Id -> 400
+    require_session = False  # --require-session: like the bank app, without X-Session-Id -> 400
 
     def reply(self, status, response):
         self.send_response(status)
@@ -56,27 +56,27 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode("utf-8") if length else ""
-        try:  # para que se vean los acentos: {"name":"Laura Martí"} -> {"name":"Laura Martí"}
+        try:  # so that the accents can be seen: {"name":"Laura Martí"} -> {"name":"Laura Martí"}
             body = json.dumps(json.loads(body), ensure_ascii=False)
         except ValueError:
             pass
-        # Inicio de sesión (POST /api/sessions): devuelve un identificador de sesión
+        # Session start (POST /api/sessions): returns a session identifier
         if self.path.startswith("/api/sessions"):
             with lock:
                 session_id = f"sess-{next_id[0]}"
                 next_id[0] += 1
-                print(f"          inicio de sesión  {body}  ->  {session_id}", flush=True)
+                print(f"          session start  {body}  ->  {session_id}", flush=True)
             self.reply(201, json.dumps({"sessionId": session_id}).encode())
             return
-        # El "portero": sin sesión no se entra (como la app real)
+        # The "doorman": without a session you do not get in (like the real app)
         if self.require_session and not self.headers.get("X-Session-Id"):
             with lock:
-                received["SIN SESIÓN (400)"] += 1
+                received["NO SESSION (400)"] += 1
             self.reply(400, b'{"error": "Missing X-Session-Id"}')
             return
 
         key = self.command + " " + to_endpoint(self.path, self.endpoints)
-        with lock:  # varios usuarios a la vez: una línea cada vez para que no se mezclen
+        with lock:  # several users at once: one line at a time so that they do not get mixed
             received[key] += 1
             total = sum(received.values())
             seconds = time.time() - start_time
@@ -93,19 +93,19 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = handle_request
 
     def log_message(self, *args):
-        pass  # sin el log por defecto de http.server
+        pass  # without http.server's default log
 
 
 def print_summary(df):
-    """Tabla: % de cada petición en el log (si hay) vs % recibido de JMeter."""
+    """Table: % of each request in the log (if there is one) vs % received from JMeter."""
     in_log = {}
     if df is not None:
         in_log = (df["method"] + " " + df["endpoint"]).value_counts(normalize=True).to_dict()
     total = sum(received.values())
     print("\n" + "=" * 78)
-    print(f"RESUMEN: {total} peticiones recibidas de JMeter")
+    print(f"SUMMARY: {total} requests received from JMeter")
     print("=" * 78)
-    print(f"{'Petición':48} {'% en el log':>12} {'% recibido':>12}")  # sin log: 0.0% en el log
+    print(f"{'Request':48} {'% in the log':>12} {'% received':>12}")  # without a log: 0.0% in the log
     for key in sorted(set(in_log) | set(received)):
         log_pct = in_log.get(key, 0) * 100
         received_pct = received[key] / total * 100 if total else 0
@@ -113,25 +113,25 @@ def print_summary(df):
 
 
 def main():
-    args = argparse.ArgumentParser(description="Servidor de prueba para la demo (hace de app del banco).")
-    args.add_argument("--logs", help="log con el que se generó el .jmx (para comparar los %%)")
-    args.add_argument("--jar", help=".jar con el que se generó el .jmx (para reconocer sus endpoints)")
+    args = argparse.ArgumentParser(description="Test server for the demo (it plays the bank app).")
+    args.add_argument("--logs", help="log the .jmx was generated with (to compare the %%)")
+    args.add_argument("--jar", help=".jar the .jmx was generated with (to recognise its endpoints)")
     args.add_argument("--port", type=int, default=8080)
-    args.add_argument("--stop-after", type=int, help="parar solo tras estos segundos (si no, Ctrl+C)")
+    args.add_argument("--stop-after", type=int, help="stop by itself after these seconds (otherwise, Ctrl+C)")
     args.add_argument("--require-session", action="store_true",
-                      help="como la app del banco: rechaza (400) las peticiones sin cabecera X-Session-Id")
+                      help="like the bank app: rejects (400) the requests without an X-Session-Id header")
     opts = args.parse_args()
 
     df = parse_logs(opts.logs) if opts.logs else None
     known = set(df["endpoint"]) if df is not None else set()
     if opts.jar:
         known |= {e["endpoint"] for e in parse_jar(opts.jar)}
-    # Los más largos primero, para que /api/accounts/{id}/deposit no se confunda con /api/accounts/{id}
+    # The longest ones first, so that /api/accounts/{id}/deposit is not confused with /api/accounts/{id}
     Handler.endpoints = sorted(known, key=len, reverse=True)
     Handler.require_session = opts.require_session
 
     server = ThreadingHTTPServer(("127.0.0.1", opts.port), Handler)
-    print(f"Servidor de prueba escuchando en http://localhost:{opts.port}  (Ctrl+C para parar y ver el resumen)")
+    print(f"Test server listening on http://localhost:{opts.port}  (Ctrl+C to stop and see the summary)")
     if opts.stop_after:
         threading.Timer(opts.stop_after, server.shutdown).start()
     try:

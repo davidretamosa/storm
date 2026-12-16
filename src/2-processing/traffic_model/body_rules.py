@@ -1,24 +1,24 @@
-"""Bodies realistas (capa de IA, por defecto con --logs; se apaga con --no-realistic-bodies o --sin-ia): las tres reglas que se aprenden del log.
+"""Realistic bodies (AI layer, by default with --logs; turned off with --no-realistic-bodies or --sin-ia): the three rules learned from the log.
 
-Solo de las peticiones que la aplicación aceptó (2xx, traffic_model/status_filter.py). Son genéricas:
-ningún nombre de campo ni de ruta de ninguna aplicación.
+Only from the requests the application accepted (2xx, traffic_model/status_filter.py). They are generic:
+no field or path name of any application.
 
-  - cuantiles: de cada campo numérico, 21 cuantiles de los valores vistos. Así JMeter puede sacar
-               valores con la forma del log, no de un intervalo plano entre el mínimo y el máximo;
-  - distinto:  dos campos id del mismo body que, si fueran independientes, coincidirían a menudo y en
-               el log no coinciden nunca (p. ej. el origen y el destino de una operación);
-  - único:     campos de texto que no se repiten nunca. Se aprende su forma (lo que tienen en común al
-               principio y al final) para fabricar valores nuevos sin copiar ninguno del log.
+  - quantiles: for each numeric field, 21 quantiles of the seen values. That way JMeter can draw
+               values with the shape of the log, not from a flat interval between the minimum and the maximum;
+  - different: two id fields of the same body that, if they were independent, would often match and in
+               the log never match (e.g. the source and the target of an operation);
+  - unique:    text fields that never repeat. Their shape is learned (what they have in common at the
+               start and at the end) to make new values without copying any from the log.
 
-Las reglas viajan en este formato (el T-3.4 las lleva al .jmx):
+The rules travel in this format (T-3.4 takes them to the .jmx):
 
     {"POST /items": {"numbers":   {"size": {"q": [5.0, ..., 49.9], "decimals": 2}},
                      "different": [["sourceId", "targetId"]],
                      "unique":    {"code": {"prefix": "ref-", "suffix": ""}}}}
 
-Funciones que usa main.py:
-- learn_body_rules(tabla, bodies, dto_unique) -> {petición: reglas}
-- hide_unique_values(bodies, reglas)          -> los campos que las reglas marcan únicos ya no llevan los valores del log
+Functions main.py uses:
+- learn_body_rules(table, bodies, dto_unique) -> {request: rules}
+- hide_unique_values(bodies, rules)           -> the fields the rules mark as unique no longer carry the log values
 """
 import json
 from collections import Counter
@@ -32,23 +32,23 @@ from traffic_model.status_filter import successful_rows
 # 21 puntos: 0 %, 5 %, ..., 100 %
 QUANTILES = np.linspace(0, 1, 21)
 
-# «Distinto»: coincidencias que se esperarían si los dos campos fueran independientes. Con menos,
-# que no haya ninguna puede ser casualidad y no se aprende nada.
+# "Different": matches that would be expected if the two fields were independent. With fewer,
+# having none may be chance and nothing is learned.
 MIN_EXPECTED_MATCHES = 5
 
-# «Único»: valores vistos como mínimo (todos diferentes) para que no sea casualidad
+# "Unique": minimum values seen (all different) so that it is not chance
 MIN_UNIQUE_VALUES = 20
 
-# Prefijo de un valor único cuando los valores vistos no empiezan igual
+# Prefix of a unique value when the seen values do not start the same way
 DEFAULT_PREFIX = TEXT_PREFIX
 
 
 # ---------------------------------------------------------------------------
-# 1. Los bodies de cada petición
+# 1. The bodies of each request
 # ---------------------------------------------------------------------------
 
 def bodies_by_request(df):
-    """{"POST /items": [body, body, ...]} con los bodies que son diccionarios."""
+    """{"POST /items": [body, body, ...]} with the bodies that are dictionaries."""
     result = {}
     if df is None or df.empty or "body" not in df.columns:
         return result
@@ -60,28 +60,28 @@ def bodies_by_request(df):
 
 
 def is_number(value):
-    """int o float, pero no bool (en Python True es un int)."""
+    """int or float, but not bool (in Python True is an int)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def field_values(bodies, name):
-    """Los valores del campo `name` en los bodies que lo llevan."""
+    """The values of the field `name` in the bodies that carry it."""
     return [body[name] for body in bodies if name in body]
 
 
 # ---------------------------------------------------------------------------
-# 2. Cuantiles de los campos numéricos
+# 2. Quantiles of the numeric fields
 # ---------------------------------------------------------------------------
 
 def quantile_table(values):
-    """Los 21 cuantiles de una lista de números, de menor a mayor, redondeados a 6 decimales."""
+    """The 21 quantiles of a list of numbers, from lowest to highest, rounded to 6 decimals."""
     return [round(float(q), 6) for q in np.quantile(np.array(values, dtype=float), QUANTILES)]
 
 
 def numeric_quantiles(bodies, fields):
-    """{campo: {"q": cuantiles, "decimals": d}} de los campos que en `fields` (el modelo) son "number".
+    """{field: {"q": quantiles, "decimals": d}} of the fields that are "number" in `fields` (the model).
 
-    `d` son los decimales del modelo. Un campo "choice" (p. ej. un id) no tiene cuantiles.
+    `d` is the model's decimals. A "choice" field (e.g. an id) has no quantiles.
     """
     result = {}
     for name, spec in fields.items():
@@ -94,18 +94,18 @@ def numeric_quantiles(bodies, fields):
 
 
 # ---------------------------------------------------------------------------
-# 3. «Distinto»: dos campos id que no coinciden nunca
+# 3. "Different": two id fields that never match
 # ---------------------------------------------------------------------------
 
 def comparable(value):
-    """Valor para comparar: 1 y 1.0 son lo mismo; un texto, un objeto o una lista, por su JSON."""
+    """Value to compare: 1 and 1.0 are the same; a text, an object or a list, by its JSON."""
     if is_number(value):
         return float(value)
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
 def expected_matches(a_values, b_values):
-    """Coincidencias esperadas en n parejas si los dos campos fueran independientes: n · Σ p_a(v) · p_b(v)."""
+    """Expected matches in n pairs if the two fields were independent: n · Σ p_a(v) · p_b(v)."""
     n = len(a_values)
     if n == 0:
         return 0.0
@@ -115,10 +115,10 @@ def expected_matches(a_values, b_values):
 
 
 def different_pairs(bodies):
-    """[[a, b], ...]: parejas de campos id (en el orden en que aparecen) que no coinciden nunca.
+    """[[a, b], ...]: pairs of id fields (in the order they appear) that never match.
 
-    Solo se miran los bodies que llevan los dos campos (con valor). La pareja se guarda si, siendo
-    independientes, se esperarían al menos MIN_EXPECTED_MATCHES coincidencias.
+    Only the bodies that carry both fields (with a value) are looked at. The pair is kept if, being
+    independent, at least MIN_EXPECTED_MATCHES matches would be expected.
     """
     names = []
     for body in bodies:
@@ -141,14 +141,14 @@ def different_pairs(bodies):
 
 
 # ---------------------------------------------------------------------------
-# 4. «Único»: textos que no se repiten nunca, y su forma
+# 4. "Unique": texts that never repeat, and their shape
 # ---------------------------------------------------------------------------
 
 def common_prefix(texts):
-    """El principio común de todos los textos ("" si no hay)."""
+    """The common start of all the texts ("" if there is none)."""
     if not texts:
         return ""
-    # El primero y el último en orden alfabético son los más distintos: su principio común es el de todos
+    # The first and the last in alphabetical order are the most different: their common start is everybody's
     first, last = min(texts), max(texts)
     size = 0
     while size < min(len(first), len(last)) and first[size] == last[size]:
@@ -157,18 +157,18 @@ def common_prefix(texts):
 
 
 def text_form(texts):
-    """La forma de unos textos únicos: lo que tienen en común al principio y al final.
+    """The shape of some unique texts: what they have in common at the start and at the end.
 
     ["ana1@x.test", "pere7@x.test"] -> {"prefix": "storm-", "suffix": "@x.test"}
     ["ref-001", "ref-002"]          -> {"prefix": "ref-00", "suffix": ""}
 
-    - de una dirección de correo, el sufijo es solo el dominio (desde la @);
-    - si algún texto lleva @ y el sufijo no, el sufijo queda vacío;
-    - JMeter interpreta ${...}: un prefijo o un sufijo que lo lleve se vacía;
-    - sin prefijo común, DEFAULT_PREFIX.
+    - for an email address, the suffix is only the domain (from the @);
+    - if some text has an @ and the suffix does not, the suffix is left empty;
+    - JMeter interprets ${...}: a prefix or a suffix that contains it is emptied;
+    - without a common prefix, DEFAULT_PREFIX.
     """
     prefix = common_prefix(texts)
-    # El sufijo se busca en lo que queda después del prefijo, para que no se solapen
+    # The suffix is searched for in what is left after the prefix, so that they do not overlap
     suffix = common_prefix([text[len(prefix):][::-1] for text in texts])[::-1]
     if "@" in suffix:
         suffix = suffix[suffix.index("@"):]
@@ -182,9 +182,9 @@ def text_form(texts):
 
 
 def unique_fields(bodies):
-    """{campo: forma} de los campos con al menos MIN_UNIQUE_VALUES valores, todos textos no vacíos y diferentes.
+    """{field: shape} of the fields with at least MIN_UNIQUE_VALUES values, all non-empty and different texts.
 
-    Los campos id se quedan fuera: un id lo da la aplicación (o la correlación), el plan no lo inventa.
+    The id fields are left out: an id is provided by the application (or the correlation), the plan does not make it up.
     """
     names = []
     for body in bodies:
@@ -205,17 +205,17 @@ def unique_fields(bodies):
 
 
 # ---------------------------------------------------------------------------
-# 5. Las reglas de cada petición, y los valores únicos fuera del plan
+# 5. The rules of each request, and the unique values out of the plan
 # ---------------------------------------------------------------------------
 
 def learn_body_rules(df, bodies, dto_unique=None):
-    """{petición: {"numbers": ..., "different": ..., "unique": ...}}, aprendidas de las 2xx de `df`.
+    """{request: {"numbers": ..., "different": ..., "unique": ...}}, learned from the 2xx of `df`.
 
-    - `bodies` es el modelo ya construido: los cuantiles solo se hacen de sus campos "number";
-    - una petición solo tiene regla si alguna de las tres no está vacía;
-    - `dto_unique` ({petición: {campo: forma}}, del DTO del .jar) se junta con las del log, solo para
-      peticiones que están en `bodies` (si un campo ya es único en el log, se queda la forma del log);
-    - al final se quita la regla entera de cualquier petición cuyo JSON lleve ${ (JMeter lo interpretaría).
+    - `bodies` is the model already built: the quantiles are only made from its "number" fields;
+    - a request only has a rule if any of the three is not empty;
+    - `dto_unique` ({request: {field: shape}}, from the .jar's DTO) is merged with those of the log, only for
+      requests that are in `bodies` (if a field is already unique in the log, the log's shape stays);
+    - at the end the whole rule is removed from any request whose JSON contains ${ (JMeter would interpret it).
 
     No cambia `bodies`.
     """
@@ -245,14 +245,14 @@ def learn_body_rules(df, bodies, dto_unique=None):
 
 
 def hide_unique_values(bodies, rules):
-    """Cambia en `bodies` los valores de cada campo único por uno solo, fixed_value(forma).
+    """Replaces in `bodies` the values of each unique field with a single one, fixed_value(shape).
 
-    Así esos campos, en esa petición, ya no llevan al plan ningún valor del log, y el valor fijo ya
-    tiene la forma buena por si el PreProcessor del T-3.4 no actúa. Se mantiene la "presence" del campo.
-    Solo actúa sobre esos campos: no evita que los mismos textos lleguen al plan por otro camino, p. ej.
-    otra petición que los repite (un mismo código en un alta y en una consulta), una petición sin
-    ninguna 2xx con campos, un campo con algún valor vacío o null, o una regla quitada por un ${.
-    El valor fijo podría coincidir por azar con uno del log (si el log ya usa la misma forma).
+    That way those fields, in that request, no longer take any log value to the plan, and the fixed value already
+    has the right shape in case the T-3.4 PreProcessor does not act. The field's "presence" is kept.
+    It only acts on those fields: it does not stop the same texts reaching the plan another way, e.g.
+    another request that repeats them (the same code in a create and in a read), a request without
+    any 2xx with fields, a field with some empty or null value, or a rule removed because of a ${.
+    The fixed value could match one from the log by chance (if the log already uses the same shape).
     """
     for request, rule in rules.items():
         fields = bodies.get(request)

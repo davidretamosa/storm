@@ -4,7 +4,7 @@ import com.pae.bankapp.dto.TransactionDTO;
 import com.pae.bankapp.dto.TransferRequest;
 import org.springframework.web.bind.annotation.*;
 
-// SOLO PARA PRUEBAS del jar_parser: copia la API de la app del banco, pero no hace nada.
+// FOR jar_parser TESTS ONLY: it copies the API of the bank app, but does nothing.
 @RestController
 @RequestMapping("/api/transfers")
 public class TransferController {

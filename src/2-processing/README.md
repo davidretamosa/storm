@@ -342,7 +342,7 @@ Three improvements that go **on top of** the chain above, **on by default**: `ma
 
 - **What it does:** the values of the path `{id}`s come only from requests that went well (2xx; a 404 to an account that does not exist is no longer repeated). It also computes, with the log as read, the duration of each request (p50 and p95), its share of 4xx and 5xx errors and the **hourly curve** (how many sessions were open in each slice of the log). The curve goes into the plan, **off**; the rest goes to a file next to the plan.
 - **What `main.py` prints:** at the end, `Habitual traffic: <plan>.jmx.ai.json`.
-- **What changes in the `.jmx`:** the `path_params` (2xx only) and, if the log has sessions, a `Flow Control Action` «STORM-IA: curva horaria» with a Groovy timer that only acts with `-Jcurva_horaria=1`.
+- **What changes in the `.jmx`:** the `path_params` (2xx only) and, if the log has sessions, a `Flow Control Action` «STORM-AI: hourly curve» with a Groovy timer that only acts with `-Jcurva_horaria=1`.
 - **Files:** `traffic_model/habitual.py`, `traffic_model/status_filter.py`, `traffic_model/payloads.py` (`only_2xx`), `jmx_generator/templates/hourly_curve.groovy`.
 
 **The hourly curve.** Off unless JMeter is launched with `-Jcurva_horaria=1`, which is what the lab's `habitual` scenario does (any other value, or none: off, and the plan applies the usual constant load). When on:
@@ -372,14 +372,14 @@ jmeter -n -t plan.jmx -q ../3-execution/k8s/escenarios/habitual.properties   # t
 
 - **What it does:** describes each session of the log with numbers (which requests it makes and how many, how many in total, the pause, the 4xx share and whether it creates something) and groups them with KMeans (scikit-learn), trying 2 to 8 groups and keeping the one with the best silhouette (fixed seed). Then it merges groups that navigate the same way and those with fewer than 10 sessions, and **only keeps the groups if they predict new sessions better** than a single chain (5-fold validation). With more than one group, it builds a Markov model for each (start, transitions, pauses and transitions per HTTP code with at least 20 cases).
 - **What `main.py` prints:** `Visit groups: <n> (<sizes> sessions)` and, below, the group models; or `1 (<reason>); the plan is the chain's`, or `none (the log has no sessions)`.
-- **What changes in the `.jmx`:** with more than one group, a `JSR223 PreProcessor` «Elegir grupo de visita» that, at the start of each session, picks a group according to its weight and puts its model in `stormModel`. With one group, or without sessions, the plan is the chain's.
+- **What changes in the `.jmx`:** with more than one group, a `JSR223 PreProcessor` «Pick visit group» that, at the start of each session, picks a group according to its weight and puts its model in `stormModel`. With one group, or without sessions, the plan is the chain's.
 - **Files:** `traffic_model/visit_groups.py`, `jmx_generator/templates/visit_group.groovy`.
 
 ### `--realistic-bodies` — realistic bodies
 
 - **What it does:** the body model comes only from 2xx requests. With `--jar`, the requests that have no fields in the logs are built from the `.jar`'s DTO, with synthetic values that respect the standard Java validations (`@Email`, `@Size`, `@Min`/`@Max`…). From the log it learns three rules per request: **quantiles** of each number, **different fields** (e.g. source ≠ destination) and **unique fields** (texts that are not repeated). JMeter fixes each body with those rules right before sending it; if something fails, the body is left untouched.
 - **What `main.py` prints:** `Realistic bodies: <n> requests with the body from the .jar's DTO.` (with `--jar`) and `Realistic bodies: rules in <n> requests (... with quantiles, ... with different fields, ... with unique fields).`
-- **What changes in the `.jmx`:** the model's `bodies` and a `JSR223 PreProcessor` «STORM-IA: corregir el body», the first child of the session loop, with the rules inside.
+- **What changes in the `.jmx`:** the model's `bodies` and a `JSR223 PreProcessor` «STORM-AI: fix the body», the first child of the session loop, with the rules inside.
 - **Files:** `traffic_model/status_filter.py`, `traffic_model/dto_bodies.py`, `traffic_model/body_rules.py`, `jmx_generator/templates/body_fix.groovy`.
 
 ### `factor_pausa` and `factor_rapido`

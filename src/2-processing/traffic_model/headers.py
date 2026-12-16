@@ -1,11 +1,11 @@
-"""Aprendizaje de las cabeceras HTTP observadas en los logs."""
+"""Learning of the HTTP headers observed in the logs."""
 
 from log_parser.headers import normalize_headers
 from traffic_model.payloads import distribution
 
 
 def build_header_models(df, allowed_headers=None):
-    """Aprende las combinaciones de cabeceras por petición."""
+    """Learns the combinations of headers per request."""
 
     result = {}
 

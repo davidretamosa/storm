@@ -1,4 +1,4 @@
-// Tras cada petición: elige la siguiente según model.transitions y la pausa hasta ella
+// After each request: picks the next one according to model.transitions and the pause until it
 def current = vars.get("stormState")
 
 rememberCreatedId(current, prev)
@@ -8,15 +8,15 @@ rememberNotFoundIds(current, prev)
 int steps = Integer.parseInt(vars.get("stormSteps")) + 1
 vars.put("stormSteps", String.valueOf(steps))
 
-// Código HTTP de la petición anterior
+// HTTP code of the previous request
 def status = prev.getResponseCode()
 
-// Buscar transiciones condicionadas al código HTTP
+// Look for transitions conditioned on the HTTP code
 def conditioned = model.status_transitions
     ?.get(current)
     ?.get(status)
 
-// Si no hay información específica, utilizar el modelo original
+// If there is no specific information, use the original model
 def distribution = conditioned ?: model.transitions[current] ?: [END: 1]
 
 if (steps >= model.max_steps) {
@@ -24,8 +24,8 @@ if (steps >= model.max_steps) {
     return
 }
 
-// Si a la petición elegida le falta un id, se salta solo esa y se elige otra desde el mismo estado
-// (como mucho MAX_SKIPPED seguidas; después se acaba la visita)
+// If the picked request is missing an id, only that one is skipped and another is picked from the same state
+// (at most MAX_SKIPPED in a row; after that the visit ends)
 int skipped = 0
 while (true) {
     def next = pick(distribution)
@@ -36,7 +36,7 @@ while (true) {
     }
 
     if (pickParams(next) == null) {
-        log.warn("STORM: Petición omitida sin identificador (la visita sigue): " + next)
+        log.warn("STORM: Request skipped, it has no id (the visit goes on): " + next)
         skipped++
         if (tooManySkipped(skipped)) {
             return
@@ -44,14 +44,14 @@ while (true) {
         continue
     }
 
-    // Calcular y aplicar la pausa antes de preparar la petición
+    // Compute and apply the pause before preparing the request
     def pauses = model.think_time_ms[current]?.get(next)
 
     long pauseMs = pauses ?
         (pauses[ThreadLocalRandom.current().nextInt(pauses.size())] as long) : 0L
 
-    // Escalar la pausa con las propiedades del laboratorio (por defecto 1 = pausa observada):
-    // los primeros usuarios_rapidos hilos usan factor_rapido y el resto factor_pausa (0 = sin pausas)
+    // Scale the pause with the lab properties (default 1 = observed pause):
+    // the first usuarios_rapidos threads use factor_rapido and the rest factor_pausa (0 = no pauses)
     double pauseFactor = Double.parseDouble(
         Integer.parseInt(props.getProperty("usuarios_rapidos", "0")) > ctx.getThreadNum()
             ? props.getProperty("factor_rapido", "1")
@@ -68,7 +68,7 @@ while (true) {
         }
     }
 
-    // Seleccionar los identificadores después de la pausa (otro hilo puede haber borrado el id)
+    // Select the ids after the pause (another thread may have deleted the id)
     if (goTo(next)) {
         return
     }

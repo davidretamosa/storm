@@ -1,46 +1,46 @@
-"""Pausas entre peticiones (think time) observadas en las sesiones."""
+"""Pauses between requests (think time) observed in the sessions."""
 import numpy as np
 
 from traffic_model.markov import END, get_steps
 
-# Sin datos no sabemos cuánto espera el usuario: suposición habitual en pruebas de carga,
-# una pausa al azar de 1 a 3 s (JMeter elige uno de estos valores). Se cambia con --default-pause.
+# Without data we do not know how long the user waits: usual assumption in load tests,
+# a random pause of 1 to 3 s (JMeter picks one of these values). Changed with --default-pause.
 DEFAULT_PAUSE_MS = [1000, 1500, 2000, 2500, 3000]
 
 
 def build_think_times(df, samples=20, max_ms=120_000):
-    """Milisegundos que pasan entre una petición y la siguiente, para cada transición.
+    """Milliseconds between one request and the next, for each transition.
 
-    Devuelve {actual: {siguiente: [ms, ms, ...]}}, p. ej.
+    Returns {current: {next: [ms, ms, ...]}}, e.g.
     {"GET /api/accounts/{id}": {"POST /api/transfers": [2100, 3400, ..., 18000]}}.
 
-    Se guardan `samples` cuantiles de las pausas observadas en vez de la media:
-    al simular se elige uno al azar, así se respeta la forma real (pausas cortas
-    frecuentes y alguna larga). Las pausas mayores que `max_ms` se recortan.
+    `samples` quantiles of the observed pauses are kept instead of the mean:
+    when simulating one is picked at random, so the real shape is respected (frequent short
+    pauses and some long one). Pauses longer than `max_ms` are trimmed.
     """
     if df is None or df.empty:
         return {}
 
-    # Si los logs no tienen identificadores de sesión,
-    # no podemos calcular el tiempo entre peticiones del mismo usuario.
-    # Se utilizarán las pausas por defecto configuradas en main.py.
+    # If the logs have no session ids,
+    # we cannot compute the time between requests of the same user.
+    # The default pauses configured in main.py will be used.
     if "session_id" not in df.columns or df["session_id"].isna().all():
         return {}
 
     steps = get_steps(df)
 
-    # Hora de la siguiente petición de la misma sesión (igual que next_key, pero con la hora)
+    # Time of the next request of the same session (like next_key, but with the time)
     steps["next_timestamp"] = steps.groupby("session_id")["timestamp"].shift(-1)
 
-    # Diferencia temporal entre peticiones consecutivas
+    # Time difference between consecutive requests
     steps["gap_ms"] = (
         steps["next_timestamp"] - steps["timestamp"]
     ).dt.total_seconds() * 1000
 
-    # Corregir la pausa según el significado del timestamp
+    # Correct the pause according to the meaning of the timestamp
     if "duration_ms" in steps.columns and "timestamp_kind" in steps.columns:
 
-        # Sustituir duraciones infinitas por valores ausentes
+        # Replace infinite durations with missing values
         duration = (
             steps["duration_ms"]
             .replace([np.inf, -np.inf], np.nan)
@@ -56,27 +56,27 @@ def build_think_times(df, samples=20, max_ms=120_000):
             "session_id"
         )["timestamp_kind"].shift(-1)
 
-        # Si el timestamp actual es de inicio,
-        # descontar la duración de la petición actual.
+        # If the current timestamp is a start one,
+        # subtract the duration of the current request.
         steps.loc[
             steps["timestamp_kind"] == "start", "gap_ms"
         ] -= duration
 
-        # Si el timestamp siguiente es de final,
-        # descontar la duración de la petición siguiente.
+        # If the next timestamp is an end one,
+        # subtract the duration of the next request.
         steps.loc[
             next_kind == "end", "gap_ms"
         ] -= next_duration
 
-    # Limitar las pausas al intervalo permitido
+    # Limit the pauses to the allowed interval
     steps["gap_ms"] = steps["gap_ms"].clip(
         lower=0, upper=max_ms
     )
 
-    # La última petición de cada sesión no tiene pausa
+    # The last request of each session has no pause
     pairs = steps.dropna(subset=["next_key"])
 
-    # Para cada pareja (actual, siguiente): `samples` cuantiles de sus pausas, del mínimo al máximo
+    # For each (current, next) pair: `samples` quantiles of its pauses, from the minimum to the maximum
     quantiles = np.linspace(0, 1, samples)
     think_times = {}
     for (source, target), group in pairs.groupby(["key", "next_key"]):
@@ -92,8 +92,8 @@ def add_default_pauses(
     model,
     default_pause_ms=DEFAULT_PAUSE_MS
 ):
-    """Añade pausas por defecto a las transiciones sin tiempos observados,
-    tanto generales como condicionadas al código HTTP.
+    """Adds default pauses to the transitions without observed times,
+    both general and conditioned on the HTTP code.
     """
 
     def add_pauses(source, targets):
@@ -112,7 +112,7 @@ def add_default_pauses(
     for source, targets in model["transitions"].items():
         add_pauses(source, targets)
 
-    # Transiciones condicionadas al código HTTP
+    # Transitions conditioned on the HTTP code
     for source, statuses in model.get("status_transitions", {}).items():
         for status, targets in statuses.items():
             add_pauses(source, targets)

@@ -1,20 +1,20 @@
-"""Capa de IA (IA-07): inferir las sesiones de las peticiones que el log trae sin session_id.
+"""AI layer (IA-07): infer the sessions of the requests that come in the log without a session_id.
 
-Sin session_id la cadena pierde la memoria de Markov, las pausas, el número de usuarios, los grupos de visita
-y la curva horaria. Aquí se reconstruyen las sesiones a partir de una clave (quién hace la petición) y del
-tiempo entre peticiones:
+Without session_id the chain loses the Markov memory, the pauses, the number of users, the visit groups
+and the hourly curve. Here the sessions are rebuilt from a key (who makes the request) and from the
+time between requests:
 
-- Solo se infiere en los logs SIN NINGUNA sesión real (session_id vacío en todas las filas: None, NaN o texto
-  en blanco). En un log con alguna sesión, no se toca nada, con ninguna clave (decisión de la central, 04-12):
-  en un log mixto, inventar sesiones para quien no las tiene cambiaría el plan del equipo sin haberlo medido.
-- La clave es el user_id. Si ninguna fila vacía lo trae y el DataFrame tiene client_ip, la clave es
-  client_ip + user_agent. Sin clave, la fila se queda sin sesión.
-- Para cada clave, en orden de tiempo, empieza una sesión nueva tras un hueco de más de gap_minutes
-  o con una petición de login (POST a uno de los login_endpoints).
-- Los ids son deterministas: inf-<clave>-<n>, con n = 1, 2, ... por clave.
-- Aviso (no cambia nada): una clave con sesiones de más de SHARED_FACTOR veces la mediana de peticiones por
-  sesión inferida es posiblemente un usuario compartido (p. ej. una cuenta de pruebas de carga), y sus sesiones
-  pueden juntar visitas concurrentes.
+- It only infers in logs WITHOUT ANY real session (empty session_id in every row: None, NaN or blank
+  text). In a log with some session, nothing is touched, with any key (decision of the hub, 04-12):
+  in a mixed log, making up sessions for those who have none would change the team's plan without having measured it.
+- The key is the user_id. If no empty row carries it and the DataFrame has client_ip, the key is
+  client_ip + user_agent. Without a key, the row is left without a session.
+- For each key, in time order, a new session starts after a gap of more than gap_minutes
+  or with a login request (POST to one of the login_endpoints).
+- The ids are deterministic: inf-<key>-<n>, with n = 1, 2, ... per key.
+- Warning (it changes nothing): a key with sessions of more than SHARED_FACTOR times the median of requests per
+  inferred session is possibly a shared user (e.g. a load testing account), and its sessions
+  may merge concurrent visits.
 """
 import hashlib
 
@@ -22,36 +22,36 @@ import pandas as pd
 
 DEFAULT_LOGIN_ENDPOINTS = ("/api/sessions",)
 SHARED_FACTOR = 10
-SHARED_WARNING = "posible usuario compartido: las sesiones inferidas pueden juntar visitas concurrentes"
+SHARED_WARNING = "possible shared user: the inferred sessions may merge concurrent visits"
 
 
 def _is_empty(series):
-    """True en las filas sin sesión: None, NaN o texto en blanco."""
+    """True on the rows without a session: None, NaN or blank text."""
     return series.isna() | series.map(lambda value: isinstance(value, str) and not value.strip())
 
 
 def _present(series):
-    """True donde hay una clave: ni None, ni NaN, ni texto en blanco (un userId "" no es un usuario)."""
+    """True where there is a key: not None, not NaN, not blank text (a userId "" is not a user)."""
     return ~_is_empty(series)
 
 
 def _user_key(value):
-    """El user_id como texto estable: 12.0 -> '12'."""
+    """The user_id as stable text: 12.0 -> '12'."""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
 
 
 def _ip_key(ip, agent):
-    """client_ip + un resumen corto del user_agent (el texto entero es largo y con espacios)."""
+    """client_ip + a short summary of the user_agent (the whole text is long and has spaces)."""
     agent = "" if agent is None or (isinstance(agent, float) and pd.isna(agent)) else str(agent)
     return f"{ip}+{hashlib.sha1(agent.encode('utf-8')).hexdigest()[:8]}"
 
 
 def _choose_key(df, empty):
-    """(nombre de la clave, Serie con la clave de CADA fila o None), o (None, None) si no hay clave.
+    """(name of the key, Series with the key of EACH row or None), or (None, None) if there is no key.
 
-    La clave se elige para todo el log, mirando las filas vacías: user_id si alguna lo trae; si no, client_ip.
+    The key is chosen for the whole log, looking at the empty rows: user_id if any carries it; otherwise, client_ip.
     """
     if "user_id" in df.columns and _present(df.loc[empty, "user_id"]).any():
         users = df["user_id"]
@@ -66,33 +66,33 @@ def _choose_key(df, empty):
 
 
 def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
-    """Rellena el session_id de las filas que no lo tienen. Devuelve (df, informe).
+    """Fills in the session_id of the rows that do not have it. Returns (df, report).
 
-    El informe: filled (filas rellenadas), sessions (sesiones creadas), key (la clave usada o None),
-    not_inferred (filas vacías que se quedan sin sesión), reason (por qué, si no se ha inferido nada) y
-    shared_keys (claves con alguna sesión de más de SHARED_FACTOR veces la mediana de peticiones por sesión).
-    Si no se rellena ninguna fila, el df que se devuelve es el mismo objeto, sin copiar.
+    The report: filled (filled rows), sessions (created sessions), key (the key used or None),
+    not_inferred (empty rows left without a session), reason (why, if nothing has been inferred) and
+    shared_keys (keys with some session of more than SHARED_FACTOR times the median of requests per session).
+    If no row is filled, the df returned is the same object, not a copy.
     """
     report = {"filled": 0, "sessions": 0, "key": None, "not_inferred": 0, "reason": None, "shared_keys": []}
     if df is None or df.empty:
-        report["reason"] = "log vacío"
+        report["reason"] = "empty log"
         return df, report
     if "session_id" in df.columns:
         empty = _is_empty(df["session_id"])
     else:
         empty = pd.Series(True, index=df.index)
     if not empty.any():
-        report["reason"] = "todas las peticiones traen sesión"
+        report["reason"] = "every request carries a session"
         return df, report
     if not empty.all():
         report["not_inferred"] = int(empty.sum())
-        report["reason"] = "el log ya trae sesiones: solo se infieren en un log sin ninguna"
+        report["reason"] = "the log already has sessions: they are only inferred in a log without any"
         return df, report
 
     key_name, keys = _choose_key(df, empty)
     if key_name is None:
         report["not_inferred"] = int(empty.sum())
-        report["reason"] = "las peticiones sin sesión no traen user_id ni client_ip"
+        report["reason"] = "the requests without a session carry neither user_id nor client_ip"
         return df, report
     report["key"] = key_name
     keys = keys.dropna()
@@ -128,13 +128,13 @@ def infer_sessions(df, gap_minutes=30, login_endpoints=DEFAULT_LOGIN_ENDPOINTS):
 
 
 def describe_inference(report):
-    """Una línea con el informe de infer_sessions, para el resumen de main.py."""
+    """A line with the infer_sessions report, for main.py's summary."""
     if report["filled"] == 0:
-        return f"ninguna ({report['reason']}; {report['not_inferred']} peticiones sin sesión)"
-    text = (f"{report['filled']} peticiones en {report['sessions']} sesiones (clave {report['key']}); "
-            f"{report['not_inferred']} peticiones sin clave se quedan sin sesión")
+        return f"none ({report['reason']}; {report['not_inferred']} requests without a session)"
+    text = (f"{report['filled']} requests in {report['sessions']} sessions (key {report['key']}); "
+            f"{report['not_inferred']} requests without a key are left without a session")
     shared = report.get("shared_keys") or []
     if shared:
         shown = ", ".join(shared[:5]) + (", ..." if len(shared) > 5 else "")
-        text += f". AVISO, {SHARED_WARNING} ({len(shared)} claves: {shown})"
+        text += f". WARNING, {SHARED_WARNING} ({len(shared)} keys: {shown})"
     return text

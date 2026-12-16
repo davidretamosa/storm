@@ -1,11 +1,11 @@
-// STORM-IA (capa de IA, bodies realistas; por defecto con --logs, se apaga con --no-realistic-bodies o --sin-ia): corrige el body de la petición actual justo antes de enviarla.
-// Va como JSR223 PreProcessor, primer hijo del While: corre antes de cada petición, cuando el PostProcessor
-// «Elegir siguiente petición (Markov)» (o «Elegir primera petición») ya ha dejado stormState y stormBody.
-// Reglas aprendidas del log y del .jar (traffic_model/body_rules.py), por petición:
-//   numbers    vuelve a sortear cada número con los cuantiles de las peticiones que fueron bien (2xx)
-//   different  si dos campos coinciden, vuelve a sortear el que no ha fijado la correlación
-//   unique     pone un testigo único (ejecución-contador) dentro de la forma aprendida
-// Si algo falla, stormBody queda intacto (solo se escribe al final) y sale una línea de error en el jmeter.log.
+// STORM-AI (AI layer, realistic bodies; by default with --logs, turned off with --no-realistic-bodies or --sin-ia): fixes the body of the current request right before sending it.
+// It goes as a JSR223 PreProcessor, first child of the While: it runs before each request, when the PostProcessor
+// «Pick next request (Markov)» (or «Pick first request») has already set stormState and stormBody.
+// Rules learned from the log and the .jar (traffic_model/body_rules.py), per request:
+//   numbers    re-draws each number with the quantiles of the requests that went well (2xx)
+//   different  if two fields match, re-draws the one the correlation has not fixed
+//   unique     puts a unique token (run-counter) inside the learned shape
+// If something fails, stormBody stays untouched (it is only written at the end) and an error line goes to jmeter.log.
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.math.RoundingMode
@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 def state = null
 try {
-    // Las reglas se leen una vez por hilo
+    // The rules are read once per thread
     def rules = vars.getObject("stormBodyRules")
     if (rules == null) {
         rules = new JsonSlurper().parseText('''__BODY_RULES_JSON__''')
@@ -28,7 +28,7 @@ try {
         return
     }
 
-    // Un body que no es un objeto JSON no se toca (y no es un error)
+    // A body that is not a JSON object is not touched (and it is not an error)
     def body
     try {
         body = new JsonSlurper().parseText(text)
@@ -42,8 +42,8 @@ try {
     def random = ThreadLocalRandom.current()
     def model = vars.getObject("stormModel")
 
-    // Campos que ha fijado la correlación: la misma condición con la que markov_common.groovy los pone
-    // (el campo está en el body, la sesión tiene un id de ese recurso y ese id no está entre los eliminados)
+    // Fields the correlation has fixed: the same condition with which markov_common.groovy sets them
+    // (the field is in the body, the session has an id of that resource and that id is not among the deleted ones)
     def ids = vars.getObject("stormIds")
     def deleted = props.get("stormDeletedIds")
     def fixed = [] as Set
@@ -57,8 +57,8 @@ try {
             }
         }
     }
-    // Y las referencias niadas ("pet": {"id": …}): markov_common.groovy las pone siempre (el id de la sesión o
-    // uno disponible); si no tiene ninguno, la petición se salta y no llega aquí. Así que todas están fijadas.
+    // And the nested references ("pet": {"id": …}): markov_common.groovy always sets them (the session's id or
+    // an available one); if it has none, the request is skipped and does not get here. So all of them are fixed.
     def nestedLinks = model?.correlation?.nested_body_resources?.get(state)
     if (nestedLinks) {
         nestedLinks.each { field, link ->
@@ -66,7 +66,7 @@ try {
         }
     }
 
-    // 1. Números: CDF inversa con los cuantiles (interpolación lineal entre dos cuantiles seguidos)
+    // 1. Numbers: inverse CDF with the quantiles (linear interpolation between two consecutive quantiles)
     (rule.numbers ?: [:]).each { name, spec ->
         if (!body.containsKey(name) || fixed.contains(name)) {
             return
@@ -81,8 +81,8 @@ try {
         body[name] = decimals == 0 ? Math.round(x) : new BigDecimal(x).setScale(decimals, RoundingMode.HALF_UP)
     }
 
-    // 2. «Distinto»: si coinciden, se vuelve a sortear el campo que no ha fijado la correlación,
-    //    entre los valores del modelo que no son el del otro campo (con sus pesos normalizados)
+    // 2. "Different": if they match, the field the correlation has not fixed is re-drawn,
+    //    among the model values that are not the other field's (with their weights normalised)
     (rule.different ?: []).each { pair ->
         def a = pair[0]
         def b = pair[1]
@@ -112,14 +112,14 @@ try {
         body[target] = chosen
     }
 
-    // 3. «Único»: prefijo + testigo + sufijo. El contador es de toda la JVM (todos los hilos) y el testigo
-    //    lleva la hora de arranque en base 36, así que tampoco se repite entre ejecuciones (salvo en el modo
-    //    «solo contador», donde no cabe la hora: ahí cada ejecución vuelve a empezar por 1).
-    //    Con longitud máxima: si testigo + sufijo no caben, el valor es solo el contador en base 36 + sufijo,
-    //    sin prefijo (un prefijo recortado según la longitud del contador haría repetir valores: "sto" + "1"
-    //    y "st" + "o1"); si caben, el prefijo se acorta hasta donde quepa. Con longitud mínima: se rellena
-    //    con "x" después del prefijo; en el modo «solo contador» el relleno acaba en "-", porque la "x" también
-    //    es una cifra de la base 36 ("xxx" + "1" y "xx" + "x1" darían lo mismo).
+    // 3. "Unique": prefix + token + suffix. The counter is JVM-wide (all threads) and the token
+    //    carries the start time in base 36, so it is not repeated between runs either (except in the
+    //    "counter only" mode, where the time does not fit: there each run starts again at 1).
+    //    With a maximum length: if token + suffix do not fit, the value is just the base-36 counter + suffix,
+    //    without a prefix (a prefix trimmed according to the counter length would repeat values: "sto" + "1"
+    //    and "st" + "o1"); if they fit, the prefix is shortened as far as needed. With a minimum length: it is padded
+    //    with "x" after the prefix; in "counter only" mode the padding ends in "-", because "x" is also
+    //    a base-36 digit ("xxx" + "1" and "xx" + "x1" would give the same).
     (rule.unique ?: [:]).each { name, form ->
         if (!body.containsKey(name) || fixed.contains(name)) {
             return
@@ -149,7 +149,7 @@ try {
         }
         String value = prefix + token + suffix
         if (form.max != null && value.length() > (form.max as int)) {
-            // Ni el contador solo y el sufijo caben: se corta por el final (el testigo, al principio, se queda)
+            // Not even the counter alone and the suffix fit: it is cut at the end (the token, at the start, stays)
             value = value.substring(0, form.max as int)
         }
         body[name] = value

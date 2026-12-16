@@ -1,16 +1,16 @@
 
-"""Correlación: que cada usuario virtual reutilice los ids que le devuelve la app.
+"""Correlation: each virtual user reuses the ids the app returns to it.
 
-La correlación admite dos estilos de API:
+The correlation supports two API styles:
 
-1. REST clásico:
+1. Classic REST:
    POST /api/accounts -> GET /api/accounts/{id}
 
-2. APIs con verbos en las rutas:
+2. APIs with verbs in the paths:
    POST /api/events/addevent -> GET /api/events/getevent/{event_id}
 
-También admite parámetros genéricos como {id}, comparando los recursos
-presentes en las rutas de creación y consulta.
+It also supports generic parameters such as {id}, comparing the resources
+present in the create and read paths.
 """
 
 import re
@@ -18,7 +18,7 @@ import re
 from traffic_model.payloads import ID_FIELD, PATH_PARAM
 
 
-# Verbos habituales que aparecen dentro de las rutas de las APIs.
+# Common verbs that appear inside API paths.
 OPERATION_PREFIXES = (
     "create",
     "add",
@@ -36,9 +36,9 @@ OPERATION_PREFIXES = (
 
 
 def created_resource(state):
-    """Identifica los POST que crean recursos.
+    """Identifies the POSTs that create resources.
 
-    Ejemplos:
+    Examples:
         POST /api/accounts
             -> /api/accounts
 
@@ -49,18 +49,18 @@ def created_resource(state):
             -> None
 
         POST /api/owners/{ownerId}/pets
-            -> /api/owners/{ownerId}/pets   (colección bajo un padre: crea una mascota)
+            -> /api/owners/{ownerId}/pets   (collection under a parent: creates a pet)
     """
     method, endpoint = state.split(" ", 1)
 
     if method != "POST":
         return None
 
-    # Los POST sin parámetros mantienen el comportamiento anterior.
+    # POSTs without parameters keep the previous behaviour.
     if not PATH_PARAM.search(endpoint):
         return endpoint
 
-    # Eliminamos los parámetros para analizar los segmentos de la ruta.
+    # We remove the parameters to analyse the path segments.
     route = PATH_PARAM.sub("", endpoint).rstrip("/")
     segments = route.strip("/").split("/")
 
@@ -70,7 +70,7 @@ def created_resource(state):
     action = segments[-1].lower()
     parent = segments[-2].lower()
 
-    # Solo aceptamos verbos que indiquen creación.
+    # We only accept verbs that indicate creation.
     creation_prefixes = ("create", "add", "register")
 
     for prefix in creation_prefixes:
@@ -78,7 +78,7 @@ def created_resource(state):
             action_resource = singularize(action[len(prefix):])
             parent_resource = singularize(parent)
 
-            # El nombre del recurso debe coincidir con el segmento anterior.
+            # The resource name must match the previous segment.
             if action_resource == parent_resource:
                 return route
 
@@ -86,11 +86,11 @@ def created_resource(state):
 
 
 def nested_collection(endpoint):
-    """POST a una colección bajo un padre: /x/{xId}/hijos crea un hijo.
+    """POST to a collection under a parent: /x/{xId}/children creates a child.
 
-    El último trozo de la ruta tiene que ser un nombre en plural, no un {parámetro}
-    ni una acción en singular (/accounts/{id}/deposit, /employees/{id}/delete).
-    El recurso es la ruta tal cual, con sus parámetros: /api/owners/{ownerId}/pets.
+    The last piece of the path has to be a plural name, not a {parameter}
+    nor a singular action (/accounts/{id}/deposit, /employees/{id}/delete).
+    The resource is the path as is, with its parameters: /api/owners/{ownerId}/pets.
     """
     last = endpoint.rstrip("/").split("/")[-1]
 
@@ -101,7 +101,7 @@ def nested_collection(endpoint):
 
 
 def _is_plural_noun(segment):
-    """pets, visits, addresses: sí. deposit, delete, status, analysis: no."""
+    """pets, visits, addresses: yes. deposit, delete, status, analysis: no."""
     word = segment.lower()
 
     if not word.isalpha() or word.endswith(("ss", "us", "is")):
@@ -127,7 +127,7 @@ def singularize(word):
 
 
 def _split_words(value):
-    """Separa palabras en snake_case, camelCase y rutas."""
+    """Splits words in snake_case, camelCase and paths."""
     value = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
     return [
         word.lower()
@@ -137,7 +137,7 @@ def _split_words(value):
 
 
 def _param_resource_name(param):
-    """Extrae el nombre del recurso de event_id, eventId, venue_id, etc."""
+    """Extracts the resource name from event_id, eventId, venue_id, etc."""
     name = param.lower()
 
     name = re.sub(r"(_id|id)$", "", name)
@@ -146,9 +146,9 @@ def _param_resource_name(param):
 
 
 def _resource_tokens(resource):
-    """Obtiene los nombres posibles de un recurso creador.
+    """Gets the possible names of a creating resource.
 
-    Ejemplo:
+    Example:
         /api/events/addevent -> {'event', 'events'}
         /api/venue/createvenue -> {'venue'}
     """
@@ -182,10 +182,10 @@ def _resource_tokens(resource):
 
 
 def _creator_tokens(resource):
-    """Los nombres de lo que crea un POST.
+    """The names of what a POST creates.
 
-    Un creador niado (/api/owners/{ownerId}/pets) solo crea su último trozo:
-    pets, no owners. Los demás mantienen todos sus trozos.
+    A nested creator (/api/owners/{ownerId}/pets) only creates its last piece:
+    pets, not owners. The others keep all their pieces.
     """
     if PATH_PARAM.search(resource):
         return _resource_tokens(resource.rstrip("/").split("/")[-1])
@@ -194,7 +194,7 @@ def _creator_tokens(resource):
 
 
 def _shared_prefix(endpoint, resource):
-    """Cuántos trozos iniciales (sin los {parámetros}) comparten la petición y el creador."""
+    """How many leading pieces (without the {parameters}) the request and the creator share."""
     def parts(route):
         return [part for part in route.strip("/").split("/") if part and not PATH_PARAM.fullmatch(part)]
 
@@ -208,10 +208,10 @@ def _shared_prefix(endpoint, resource):
 
 
 def _is_parent_param(endpoint, param, resource):
-    """¿El {param} de la petición es el padre que lleva en su ruta el creador niado `resource`?
+    """Is the request's {param} the parent that the nested creator `resource` carries in its path?
 
-    Lo es si la ruta del creador empieza igual que la petición hasta {param} incluido
-    (los mismos trozos, y un {parámetro} donde la petición tiene {param}) y sigue después.
+    It is if the creator's path starts like the request up to {param} included
+    (the same pieces, and a {parameter} where the request has {param}) and goes on after it.
     """
     mine = [part for part in endpoint.strip("/").split("/") if part]
     theirs = [part for part in resource.strip("/").split("/") if part]
@@ -235,7 +235,7 @@ def _is_parent_param(endpoint, param, resource):
 
 
 def _closest_by_prefix(endpoint, resources):
-    """De varios creadores empatados, los que comparten más trozos iniciales con la petición."""
+    """Out of several tied creators, those that share the most leading pieces with the request."""
     if len(resources) < 2:
         return resources
 
@@ -245,7 +245,7 @@ def _closest_by_prefix(endpoint, resources):
 
 
 def _route_tokens(endpoint):
-    """Extrae los posibles nombres de recurso de una ruta."""
+    """Extracts the possible resource names from a path."""
     endpoint = PATH_PARAM.sub("", endpoint)
 
     tokens = set()
@@ -257,31 +257,31 @@ def _route_tokens(endpoint):
 
 
 def resource_of_param(endpoint, param, resources=None):
-    """Identifica el recurso al que pertenece un parámetro de ruta.
+    """Identifies the resource a path parameter belongs to.
 
-    Primero intenta identificarlo por el nombre del parámetro.
-    Si no es posible (por ejemplo, {id}), compara los nombres presentes
-    en la ruta con los recursos que crean los POST.
+    First it tries to identify it by the parameter name.
+    If that is not possible (for example, {id}), it compares the names present
+    in the path with the resources the POSTs create.
 
-    Sin resources mantiene el comportamiento REST anterior.
+    Without resources it keeps the previous REST behaviour.
     """
 
     if not resources:
         before = endpoint.split("{" + param + "}")[0]
         return before.rstrip("/")
 
-    # Un creador niado no es nunca el origen del {id} de su propio padre:
-    # en /api/owners/{id}/pets/..., el {id} es del dueño, no de la mascota.
+    # A nested creator is never the source of the {id} of its own parent:
+    # in /api/owners/{id}/pets/..., the {id} is the owner's, not the pet's.
     resources = [
         resource for resource in resources
         if not _is_parent_param(endpoint, param, resource)
     ]
 
-    # Si no queda ningún creador, lo mismo que sin creadores: la ruta REST
+    # If no creator is left, the same as without creators: the REST path
     if not resources:
         return endpoint.split("{" + param + "}")[0].rstrip("/")
 
-    # 1. Intentar identificar el recurso mediante el nombre del parámetro.
+    # 1. Try to identify the resource by the parameter name.
     param_name = _param_resource_name(param)
 
     if param_name:
@@ -291,29 +291,29 @@ def resource_of_param(endpoint, param, resources=None):
             if param_name in _creator_tokens(resource)
         ]
 
-        # Si varios encajan, gana el que lleva el nombre en su último trozo
+        # If several fit, the one with the name in its last piece wins
         if len(matches) > 1:
             matches = [
                 resource for resource in matches
                 if param_name in _resource_tokens(resource.rstrip("/").split("/")[-1])
             ]
 
-        # Y si aún empatan, el que comparte más trozos iniciales con la petición
+        # And if they are still tied, the one that shares the most leading pieces with the request
         matches = _closest_by_prefix(endpoint, matches)
 
         if len(matches) == 1:
             return matches[0]
 
-        # {ownerId}, {petId}...: el nombre dice de qué recurso es. Si nadie crea ese recurso, no se
-        # adivina por el resto de la ruta (en /owners/{ownerId}/pets/{petId}/visits se acababa
-        # usando el id de una visita para el dueño y para la mascota). Se saltará la petición.
+        # {ownerId}, {petId}...: the name says which resource it is. If nobody creates that resource, it is not
+        # guessed from the rest of the path (in /owners/{ownerId}/pets/{petId}/visits it ended up
+        # using a visit's id for the owner and for the pet). The request will be skipped.
         if re.search(r"(_id|id)$", param.lower()):
             return None
 
-    # 2. Si el parámetro es genérico, comparar los nombres de las rutas.
+    # 2. If the parameter is generic, compare the names of the paths.
     route_tokens = _route_tokens(endpoint)
 
-    # Damos más importancia al último segmento de la ruta.
+    # We give more weight to the last segment of the path.
     route_without_param = PATH_PARAM.sub("", endpoint).rstrip("/")
     last_segment = route_without_param.split("/")[-1]
     last_tokens = _resource_tokens(last_segment)
@@ -329,8 +329,8 @@ def resource_of_param(endpoint, param, resources=None):
 
         terminal_matches = last_tokens & resource_tokens
 
-        # Primero gana el mayor número de coincidencias.
-        # Después, la coincidencia con el último segmento.
+        # First the highest number of matches wins.
+        # Then, the match with the last segment.
         score = (len(common), len(terminal_matches))
 
         candidates.append((score, resource))
@@ -345,11 +345,11 @@ def resource_of_param(endpoint, param, resources=None):
         if score == best_score
     ]
 
-    # Desempate: gana el creador que comparte más trozos iniciales con la petición
-    # (/api/employees/{id} es de POST /api/employees; /employees/{id}, de POST /employees).
+    # Tie-break: the creator that shares the most leading pieces with the request wins
+    # (/api/employees/{id} belongs to POST /api/employees; /employees/{id}, to POST /employees).
     best_matches = _closest_by_prefix(endpoint, best_matches)
 
-    # No adivinamos si siguen empatados.
+    # We do not guess if they are still tied.
     if len(best_matches) != 1:
         return None
 
@@ -357,7 +357,7 @@ def resource_of_param(endpoint, param, resources=None):
 
 
 def deleted_resource(state, resources=None):
-    """Identifica el recurso y el parámetro de una operación DELETE."""
+    """Identifies the resource and the parameter of a DELETE operation."""
     method, endpoint = state.split(" ", 1)
 
     if method != "DELETE":
@@ -382,7 +382,7 @@ def deleted_resource(state, resources=None):
 
 
 def resource_of_field(field, resources):
-    """Identifica el recurso asociado a un campo id del body."""
+    """Identifies the resource associated with an id field of the body."""
     base = re.sub(r"(_id|Id|ID)$", "", field).lower()
 
     if not base:
@@ -399,7 +399,7 @@ def resource_of_field(field, resources):
 
 
 def _object_values(spec):
-    """Los valores de un campo del body si todos son objetos JSON; si no, una lista vacía."""
+    """The values of a body field if they are all JSON objects; otherwise, an empty list."""
     if not isinstance(spec, dict) or spec.get("type") != "choice":
         return []
 
@@ -412,7 +412,7 @@ def _object_values(spec):
 
 
 def _nested_id_key(objects):
-    """La clave del id dentro del objeto: "id" si está, si no la única «…Id»; None si no hay ninguna o hay varias."""
+    """The key of the id inside the object: "id" if present, otherwise the only "…Id"; None if there is none or there are several."""
     keys = {key for value in objects for key in value}
 
     if "id" in keys:
@@ -424,9 +424,9 @@ def _nested_id_key(objects):
 
 
 def _nested_resources(field, resources):
-    """Los recursos cuyo nombre es exactamente el del campo ("pet" → .../pets), ordenados.
+    """The resources whose name is exactly the field's ("pet" → .../pets), sorted.
 
-    Más estricto que resource_of_field (que acepta el final del nombre): "carpet" no es una mascota.
+    Stricter than resource_of_field (which accepts the end of the name): "carpet" is not a pet.
     """
     name = singularize(re.sub(r"[^a-z0-9]", "", field.lower()))
 
@@ -439,18 +439,18 @@ def _nested_resources(field, resources):
 
 
 def parent_child_map(creates, path_resources, body_resources, nested_body_resources):
-    """#5 (T-B5): qué recursos son padres de cuáles, según lo que lleva el POST que crea al hijo.
+    """#5 (T-B5): which resources are parents of which, according to what the POST that creates the child carries.
 
-    Un recurso es padre del que crea un POST si ese POST lleva su id: en un {parámetro} de la ruta
-    (POST /api/attendees/addattendee/{eventId} → el attendee es hijo del event), en un campo «…Id» del
-    body (body_resources) o en una referencia niada ("owner": {"id": 7}, nested_body_resources).
+    A resource is the parent of the one a POST creates if that POST carries its id: in a path {parameter}
+    (POST /api/attendees/addattendee/{eventId} → the attendee is a child of the event), in a "…Id" field of the
+    body (body_resources) or in a nested reference ("owner": {"id": 7}, nested_body_resources).
 
-    Devuelve {padre: {POST que crea al hijo: de dónde sale el id del padre}}, con
-        {"param": p}             el {p} de la ruta del POST,
-        {"field": f}             el campo f del body,
-        {"field": f, "key": k}   el campo k dentro del objeto f del body.
-    El hijo es creates[POST]. Un recurso no es padre de sí mismo. Si el POST lleva el id del mismo padre
-    por varios sitios, vale el primero: ruta, después campo, después referencia niada.
+    Returns {parent: {POST that creates the child: where the parent's id comes from}}, with
+        {"param": p}             the {p} of the POST's path,
+        {"field": f}             the field f of the body,
+        {"field": f, "key": k}   the field k inside the object f of the body.
+    The child is creates[POST]. A resource is not its own parent. If the POST carries the id of the same parent
+    in several places, the first one counts: path, then field, then nested reference.
     """
     children = {}
 
@@ -471,33 +471,33 @@ def parent_child_map(creates, path_resources, body_resources, nested_body_resour
 
 
 def build_correlation(model, bodies):
-    """Calcula las relaciones entre recursos creados y sus identificadores.
+    """Computes the relationships between created resources and their ids.
 
     Returns:
         creates:
-            POST que crean recursos.
+            POSTs that create resources.
 
         path_resources:
-            Parámetros de ruta que pueden reutilizar IDs creados.
+            Path parameters that can reuse created IDs.
 
         body_resources:
-            Campos ID de los cuerpos que pueden reutilizar IDs creados.
+            ID fields of the bodies that can reuse created IDs.
 
         nested_body_resources:
-            Campos objeto del body que son una referencia a un recurso creado
-            ("pet": {"id": 1}): {estado: {campo: {"key": "id", "resources": [recursos]}}}.
-            Varios recursos si varios POST crean lo mismo (/api/pets y /api/owners/{ownerId}/pets):
-            el id es el del primero que tenga la sesión.
+            Object fields of the body that are a reference to a created resource
+            ("pet": {"id": 1}): {state: {field: {"key": "id", "resources": [resources]}}}.
+            Several resources if several POSTs create the same thing (/api/pets and /api/owners/{ownerId}/pets):
+            the id is that of the first one the session has.
 
         deletes:
-            Operaciones DELETE y sus recursos asociados.
+            DELETE operations and their associated resources.
 
         children:
-            El mapa padre→hijo (parent_child_map): un DELETE no borra un padre mientras
-            la sesión tenga hijos suyos sin borrar.
+            The parent→child map (parent_child_map): a DELETE does not delete a parent while
+            the session has undeleted children of it.
     """
 
-    # 1. Identificar las peticiones que crean recursos.
+    # 1. Identify the requests that create resources.
     creates = {}
 
     for state in model["states"]:
@@ -508,7 +508,7 @@ def build_correlation(model, bodies):
 
     resources = set(creates.values())
 
-    # 2. Identificar los parámetros de ruta correlacionables.
+    # 2. Identify the path parameters that can be correlated.
     path_resources = {}
 
     for state in model["states"]:
@@ -520,7 +520,7 @@ def build_correlation(model, bodies):
             if resource:
                 path_resources.setdefault(state, {})[param] = resource
 
-    # 3. Correlacionar campos ID de los cuerpos.
+    # 3. Correlate ID fields of the bodies.
     body_resources = {}
 
     for state, fields in bodies.items():
@@ -536,8 +536,8 @@ def build_correlation(model, bodies):
                 used.add(resource)
                 body_resources.setdefault(state, {})[name] = resource
 
-    # 3b. Referencias niadas: un campo objeto cuyo nombre es un recurso creado ("pet": {"id": 1}).
-    #     Los campos «…Id» del primer nivel siguen arriba, como antes.
+    # 3b. Nested references: an object field whose name is a created resource ("pet": {"id": 1}).
+    #     The first-level "…Id" fields are still handled above, as before.
     nested_body_resources = {}
 
     for state, fields in bodies.items():
@@ -550,11 +550,11 @@ def build_correlation(model, bodies):
             objects = _object_values(spec)
             key = _nested_id_key(objects)
 
-            # Solo un objeto que lleva su id es una referencia ("address": {"street": …} no lo es)
+            # Only an object that carries its id is a reference ("address": {"street": …} is not)
             if not key:
                 continue
 
-            # Un POST no se referencia a sí mismo: el recurso que crea aún no tiene id
+            # A POST does not reference itself: the resource it creates has no id yet
             linked = [resource for resource in _nested_resources(name, resources) if resource != own]
 
             if linked:
@@ -586,10 +586,10 @@ CREATE_VERBS = ("create", "add", "new", "register", "save", "insert")
 
 
 def strip_own_ids(bodies, correlation):
-    """Quita de los POST que crean algo el campo con su propio id ('id', 'event_id'...): lo pone la app.
+    """Removes from the POSTs that create something the field with their own id ('id', 'event_id'...): the app sets it.
 
-    Si se manda, la app cree que se actualiza algo que no existe (ObjectOptimisticLockingFailure).
-    Los ids de OTROS recursos (petId en POST /api/visits) se quedan.
+    If it is sent, the app thinks something that does not exist is being updated (ObjectOptimisticLockingFailure).
+    The ids of OTHER resources (petId in POST /api/visits) stay.
     """
     cleaned = {}
     for state, fields in bodies.items():
@@ -615,10 +615,10 @@ def _is_own_id(name, own, starts_with_verb):
 
 
 def unlinked_params(model, correlation, path_params):
-    """Las peticiones con algún {parámetro} que no sale de un POST que lo cree ni de los logs.
+    """The requests with some {parameter} that comes neither from a POST that creates it nor from the logs.
 
-    Durante la prueba se salta solo esa petición (no hay id que poner) y la visita sigue
-    con otra: estas peticiones no se estarían probando.
+    During the test only that request is skipped (there is no id to put) and the visit goes on
+    with another one: these requests would not be tested.
     """
     missing = []
     for state in model["states"]:

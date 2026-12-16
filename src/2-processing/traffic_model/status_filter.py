@@ -1,10 +1,10 @@
-"""Filtro de peticiones por código de respuesta HTTP."""
+"""Filter of requests by HTTP response code."""
 
 
 def successful_rows(df):
-    """Filas que la aplicación aceptó (2xx) y filas sin código de respuesta.
+    """Rows the application accepted (2xx) and rows without a response code.
 
-    Si el log no tiene la columna `status`, o la tiene vacía, lo devuelve tal cual.
+    If the log does not have the `status` column, or has it empty, it returns it as is.
     """
     if df is None or df.empty or "status" not in df.columns or df["status"].isna().all():
         return df

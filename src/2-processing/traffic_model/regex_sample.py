@@ -1,13 +1,13 @@
-"""Genera un texto que cumple una expresión regular (para los @Pattern de los DTO).
+"""Generates a text that matches a regular expression (for the @Pattern of the DTOs).
 
-Se apoya en el analizador de expresiones regulares de Python: lee la expresión como un árbol
-(literales, clases de caracteres, repeticiones...) y construye un texto que encaja.
-Si la expresión usa algo que Python no entiende (p. ej. \\p{Alpha} de Java) devuelve None.
+It relies on Python's regular expression parser: it reads the expression as a tree
+(literals, character classes, repetitions...) and builds a text that fits.
+If the expression uses something Python does not understand (e.g. Java's \\p{Alpha}) it returns None.
 """
 import re
 
 try:
-    from re import _parser as sre_parse          # Python 3.11 o más
+    from re import _parser as sre_parse          # Python 3.11 or later
     from re import _constants as sre_constants
 except ImportError:                              # Python 3.10 o menos
     import sre_parse
@@ -17,7 +17,7 @@ OPS = sre_constants
 
 
 def _in_set(items, rep):
-    """Un carácter de una clase [..]: el primero que sirva."""
+    """A character of a class [..]: the first one that works."""
     if items and items[0][0] == OPS.NEGATE:
         banned = set()
         for op, value in items[1:]:
@@ -79,12 +79,12 @@ def _build(tree, rep, groups):
             out.append("".join(_build(sub, rep, groups) for _ in range(count)))
         elif op == OPS.GROUPREF:
             out.append(groups.get(value, ""))
-        # AT (^, $, \b) y ASSERT (mirar adelante/atrás) no escriben nada
+        # AT (^, $, \b) and ASSERT (look ahead/behind) write nothing
     return "".join(out)
 
 
 def sample(pattern, min_len=0, max_len=None):
-    """Un texto que cumple `pattern` y, si se puede, mide entre min_len y max_len. None si no hay forma."""
+    """A text that matches `pattern` and, if possible, is between min_len and max_len long. None if there is no way."""
     try:
         tree = sre_parse.parse(pattern)
         compiled = re.compile(pattern)

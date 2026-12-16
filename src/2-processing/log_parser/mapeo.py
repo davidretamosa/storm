@@ -1,32 +1,32 @@
-"""El mapa de campos (--mapa-campos <fichero .yaml o .json>): cómo leer un log de formato desconocido.
+"""The field map (--mapa-campos <.yaml or .json file>): how to read a log in an unknown format.
 
-Dice qué columna (CSV) o qué campo (JSON Lines) es cada dato, sin tocar el código. Ejemplo documentado:
-samples/mapa_campos_ejemplo.yaml. Claves (todas opcionales salvo timestamp, metodo y ruta):
+It says which column (CSV) or which field (JSON Lines) is each piece of data, without touching the code. Documented example:
+samples/mapa_campos_ejemplo.yaml. Keys (all optional except timestamp, metodo and ruta):
 
-    formato            csv | json           (si no se dice, se detecta)
-    separador          el separador del CSV (si no se dice, se detecta)
-    timestamp          columna/campo con la fecha y hora de la petición          (obligatoria)
-    formato_timestamp  formato strptime de esa fecha, p. ej. "%d/%m/%Y %H:%M:%S" (si no, ISO 8601 o epoch)
-    metodo             columna/campo con el método HTTP                          (obligatoria)
-    ruta               columna/campo con la ruta (/api/accounts/3?x=1)           (obligatoria)
-    endpoint           columna/campo con la plantilla (/api/accounts/{id}); si no, sale de la ruta
-    estado             código de respuesta HTTP
-    duracion           duración de la petición
-    unidad_duracion    ms | s | us (si no se dice, se adivina)
-    sesion             identificador de sesión
-    usuario            identificador de usuario
-    ip                 IP del cliente
-    user_agent         User-Agent del cliente
+    formato            csv | json           (if not given, it is detected)
+    separador          the CSV separator (if not given, it is detected)
+    timestamp          column/field with the date and time of the request       (required)
+    formato_timestamp  strptime format of that date, e.g. "%d/%m/%Y %H:%M:%S" (otherwise, ISO 8601 or epoch)
+    metodo             column/field with the HTTP method                         (required)
+    ruta               column/field with the path (/api/accounts/3?x=1)          (required)
+    endpoint           column/field with the template (/api/accounts/{id}); otherwise, it comes from the path
+    estado             HTTP response code
+    duracion           duration of the request
+    unidad_duracion    ms | s | us (if not given, it is guessed)
+    sesion             session identifier
+    usuario            user identifier
+    ip                 client IP
+    user_agent         client User-Agent
 
-Con un access log de texto (que ya se lee solo con --lector-universal) basta un mapa con
-unidad_duracion para fijar la unidad de la duración: las obligatorias solo hacen falta cuando el
-mapa es el que lee el log (CSV o JSON).
+With a text access log (which is already read only with --lector-universal) a map with
+unidad_duracion is enough to fix the duration unit: the required keys are only needed when the
+map is what reads the log (CSV or JSON).
 
-En JSON, un campo anidado se escribe con puntos ("request.method"); si existe una clave con el punto
-literal ("http.method") se usa esa primero.
+In JSON, a nested field is written with dots ("request.method"); if there is a key with the literal
+dot ("http.method") that one is used first.
 
-El fichero puede ser JSON o un YAML sencillo (una "clave: valor" por línea, con # comentarios). Si está
-instalado PyYAML se usa; si no, se lee ese YAML sencillo sin dependencias.
+The file can be JSON or a simple YAML (one "key: value" per line, with # comments). If
+PyYAML is installed it is used; otherwise, that simple YAML is read without dependencies.
 """
 import csv
 import json
@@ -35,7 +35,7 @@ from pathlib import Path
 
 from log_parser.tabla import base_row, template_path, to_frame, to_ms
 
-# Clave del mapa -> columna del DataFrame
+# Map key -> DataFrame column
 FIELDS = {
     "timestamp": "timestamp",
     "metodo": "method",
@@ -51,7 +51,7 @@ FIELDS = {
 OPTIONS = {"formato", "separador", "formato_timestamp", "unidad_duracion"}
 REQUIRED = ("timestamp", "metodo", "ruta")
 
-# Nombres de columna habituales (en minúsculas) para un CSV sin mapa: clave del mapa -> alias
+# Usual column names (in lowercase) for a CSV without a map: map key -> aliases
 ALIASES = {
     "timestamp": ["timestamp", "time", "datetime", "date", "fecha", "@timestamp", "ts"],
     "metodo": ["method", "http_method", "verb", "metodo", "método"],
@@ -68,7 +68,7 @@ ALIASES = {
 
 
 class MapaError(ValueError):
-    """El mapa de campos no vale (fichero ilegible, claves desconocidas o faltan las obligatorias)."""
+    """The field map is not valid (unreadable file, unknown keys or missing required ones)."""
 
 
 def _simple_yaml(text):
@@ -79,7 +79,7 @@ def _simple_yaml(text):
             continue
         key, sep, value = line.partition(":")
         if not sep:
-            raise MapaError(f"línea {number}: se esperaba «clave: valor»")
+            raise MapaError(f"line {number}: expected «key: value»")
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
@@ -88,16 +88,16 @@ def _simple_yaml(text):
 
 
 def load_mapa(path):
-    """Lee y valida el mapa -> dict con las claves de FIELDS y OPTIONS."""
+    """Reads and validates the map -> dict with the keys of FIELDS and OPTIONS."""
     try:
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
-        raise MapaError(f"no se puede leer {path}: {error}") from None
+        raise MapaError(f"cannot read {path}: {error}") from None
     if Path(path).suffix.lower() == ".json":
         try:
             mapa = json.loads(text)
         except ValueError as error:
-            raise MapaError(f"{path} no es JSON válido: {error}") from None
+            raise MapaError(f"{path} is not valid JSON: {error}") from None
     else:
         try:
             import yaml
@@ -105,26 +105,26 @@ def load_mapa(path):
         except ImportError:
             mapa = _simple_yaml(text)
     if not isinstance(mapa, dict):
-        raise MapaError(f"{path}: el mapa tiene que ser un diccionario «clave: valor»")
+        raise MapaError(f"{path}: the map has to be a «key: value» dictionary")
     unknown = set(mapa) - set(FIELDS) - OPTIONS
     if unknown:
-        raise MapaError(f"{path}: claves desconocidas {sorted(unknown)}; válidas: {sorted(set(FIELDS) | OPTIONS)}")
+        raise MapaError(f"{path}: unknown keys {sorted(unknown)}; valid: {sorted(set(FIELDS) | OPTIONS)}")
     if mapa.get("formato") not in (None, "csv", "json"):
-        raise MapaError(f"{path}: formato tiene que ser csv o json")
+        raise MapaError(f"{path}: formato has to be csv or json")
     if mapa.get("unidad_duracion") not in (None, "ms", "s", "us"):
-        raise MapaError(f"{path}: unidad_duracion tiene que ser ms, s o us")
+        raise MapaError(f"{path}: unidad_duracion has to be ms, s or us")
     return {key: (str(value) if key in FIELDS else value) for key, value in mapa.items()}
 
 
-def check_required(mapa, path="el mapa"):
-    """Las claves obligatorias, cuando el mapa es el que lee el log."""
+def check_required(mapa, path="the map"):
+    """The required keys, when the map is what reads the log."""
     missing = [key for key in REQUIRED if not mapa.get(key)]
     if missing:
-        raise MapaError(f"{path}: faltan las claves obligatorias {missing}")
+        raise MapaError(f"{path}: the required keys {missing} are missing")
 
 
 def guess_mapa(columns):
-    """Mapa por nombres habituales para un CSV sin --mapa-campos (o None si faltan las obligatorias)."""
+    """Map by usual names for a CSV without --mapa-campos (or None if the required ones are missing)."""
     lower = {name.strip().lower(): name for name in columns}
     mapa = {}
     for key, aliases in ALIASES.items():
@@ -136,7 +136,7 @@ def guess_mapa(columns):
 
 
 def _timestamp(value, fmt):
-    """Fecha del log -> ISO 8601 en UTC (o None). Acepta strptime, ISO 8601 o epoch (s, ms, us o ns)."""
+    """Log date -> ISO 8601 in UTC (or None). It accepts strptime, ISO 8601 or epoch (s, ms, us or ns)."""
     if value is None or value == "":
         return None
     text = str(value).strip()
@@ -162,7 +162,7 @@ def _timestamp(value, fmt):
 
 
 def _get(entry, key):
-    """entry[key], o el campo anidado con puntos, o None."""
+    """entry[key], or the nested field with dots, or None."""
     if key in entry:
         return entry[key]
     value = entry
@@ -181,7 +181,7 @@ def _text(value):
 
 
 def rows_from_records(records, mapa):
-    """Registros (dicts de CSV o JSON) + mapa -> (filas del contrato, descartadas, unidad de la duración)."""
+    """Records (CSV or JSON dicts) + map -> (contract rows, discarded, duration unit)."""
     rows, durations, discarded = [], [], 0
     for record in records:
         if not isinstance(record, dict):
@@ -215,7 +215,7 @@ def rows_from_records(records, mapa):
 
 
 def read_csv_records(path, separator=None):
-    """Las filas de un CSV con cabecera como dicts, y las columnas."""
+    """The rows of a CSV with a header as dicts, and the columns."""
     with open(path, encoding="utf-8", errors="replace", newline="") as f:
         sample = f.read(64 * 1024)
         f.seek(0)
@@ -229,7 +229,7 @@ def read_csv_records(path, separator=None):
 
 
 def read_json_records(path):
-    """Las líneas JSON del fichero (las que no lo son, None) y cuántas líneas no vacías hay."""
+    """The JSON lines of the file (those that are not, None) and how many non-empty lines there are."""
     records = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -243,7 +243,7 @@ def read_json_records(path):
 
 
 def read_with_mapa(path, mapa, formato=None):
-    """Lee el log con el mapa -> (DataFrame del contrato, {"lineas", "descartadas", "unidad_duracion"})."""
+    """Reads the log with the map -> (contract DataFrame, {"lineas", "descartadas", "unidad_duracion"})."""
     check_required(mapa)
     formato = mapa.get("formato") or formato or "csv"
     if formato == "json":
