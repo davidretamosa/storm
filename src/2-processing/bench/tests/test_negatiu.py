@@ -20,15 +20,18 @@ from bench.tests.support import INPUTS, generate, sha256
 
 # Where the hashes were measured (with --sin-ia on the 5 inputs, Addenda 5 of D-8).
 # New base (Addenda 6 of D-8): the fixed #4-#7 chain (nc2-borrado), measured twice on 2026-12-04 (with T-B8 and its addenda 1)
-MEASURED_WITH = {"python": "3.15.2", "numpy": "2.5.5", "pandas": "3.1.2", "scipy": "1.18.1", "jinja2": "3.1.6",
-                 "scikit-learn": "1.9.1"}
+# Re-measured twice on 2026-12-16, after translating the code to English: the hashes of 2026-12-04 were already
+# stale before that change, and the new plans are identical to those of the original develop except for the
+# testnames, the Groovy comments and the log messages (same lines, same models).
+MEASURED_WITH = {"python": "3.14.7", "numpy": "2.5.5", "pandas": "3.1.2", "scipy": "1.18.1", "jinja2": "3.1.6",
+                 "scikit-learn": "1.10.0"}
 
 EXPECTED = {
-    "logs": "783c3393aba6a20824fec4d58ced8a9c22fc4aa3eea80475bb595d28f16aeee7",
-    "jar": "1815cb7f0ef3d3ca0ea3c36f665f2913385dd715d9f740f625156ad33c8f8a5e",
-    "logs+jar": "f6c3d0c7c55b34896b16daf4c4a7f9321daed65e0148a218a56a4780dc64a1cc",
-    "logs+jar+session": "0575b7adcedcee3d2bc39457b7d39027949bd48a837166813d73bc5916dbd51b",
-    "bankapp+session": "66606b3b7dc1a122f90a0039fae05033fa95926a05acc4de57f2a0c6da6a9a57",
+    "logs": "7372914486b6767a754925a8f28a0f2eebe62282159a08250cde4de3f70eb8c8",
+    "jar": "4ca19ccc4d9ee54d5469e9e116d410c12fab5b0286a8594f9a5434ddbdf32add",
+    "logs+jar": "2394d31a768a2919820bd6c8a834a3ef658935f701983b0ccb2c5dd8870d6fc7",
+    "logs+jar+session": "0c1240628d86adaf0d5da13adbee56b4e8689af2ca71f6b0e7e64413282327cc",
+    "bankapp+session": "140850c2fea5470935f93f7b19fcd57065d4fe3a838bc05530a5be1bdbb0508e",
 }
 
 
