@@ -1,15 +1,15 @@
-# Construye las imágenes del laboratorio de 3-execution y las publica en GitHub Container
-# Registry (ghcr.io), para que cualquier clúster (kind, la nube...) las pueda descargar sin
-# construirlas en un PC. Usa el token interno de GitHub: no hace falta ninguna credencial.
+# Builds the 3-execution lab images and publishes them to GitHub Container
+# Registry (ghcr.io), so that any cluster (kind, the cloud...) can pull them without
+# building them on a PC. It uses GitHub's internal token: no credentials are needed.
 #
-#   ghcr.io/<dueño del repo>/storm-bankapp      la bankapp (src/1-input/java-app-mock)
-#   ghcr.io/<dueño del repo>/storm-lab-app      la app de prueba (src/3-execution/lab-jmeter/app)
-#   ghcr.io/<dueño del repo>/storm-lab-jmeter   JMeter, para el master y los workers
+#   ghcr.io/<repo owner>/storm-bankapp      the bankapp (src/1-input/java-app-mock)
+#   ghcr.io/<repo owner>/storm-lab-app      the test app (src/3-execution/lab-jmeter/app)
+#   ghcr.io/<repo owner>/storm-lab-jmeter   JMeter, for the master and the workers
 #
-# Etiquetas: "latest" = lo último de develop; además, el nombre de la rama y el commit (sha-xxxxxxx).
-# Se ejecuta al cambiar el código de alguna imagen en develop, o a mano desde la pestaña Actions.
-# Para desplegar con ellas: REGISTRO=ghcr.io/<dueño> ./desplegar.sh   (ver src/3-execution/k8s/README.md)
-name: Imágenes del laboratorio
+# Tags: "latest" = the latest from develop; also, the branch name and the commit (sha-xxxxxxx).
+# It runs when the code of any image changes on develop, or by hand from the Actions tab.
+# To deploy with them: REGISTRO=ghcr.io/<owner> ./desplegar.sh   (see src/3-execution/k8s/README.md)
+name: Lab images
 
 on:
   push:
@@ -25,7 +25,7 @@ on:
 
 permissions:
   contents: read
-  packages: write   # publicar en ghcr.io con el token interno (GITHUB_TOKEN)
+  packages: write   # publish to ghcr.io with the internal token (GITHUB_TOKEN)
 
 jobs:
   imagen:
@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # BuildKit: hace falta para la caché de Maven del Dockerfile de la bankapp
+      # BuildKit: needed for the Maven cache in the bankapp Dockerfile
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
@@ -59,7 +59,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Nombre (en minúsculas, como exige ghcr.io) y etiquetas de la imagen
+      # Image name (lowercase, as ghcr.io requires) and tags
       - id: meta
         uses: docker/metadata-action@v5
         with:
